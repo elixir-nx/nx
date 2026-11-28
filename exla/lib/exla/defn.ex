@@ -59,6 +59,8 @@ defmodule EXLA.Defn do
     {executable, {used_inputs, outputs, outfeed, _input_typespecs?}} =
       compile(key, vars, fun, compile_options, 0, [], callback)
 
+    executable = bind_device(executable, compile_options)
+
     case compile_options[:module_compilation] do
       :to_mlir ->
         throw({:mlir_module, executable.ref, MapSet.new(Map.keys(used_inputs)), outputs})
@@ -231,6 +233,21 @@ defmodule EXLA.Defn do
   defp run_key(%{client: %{platform: :host}, device_id: device_id}), do: [:host | device_id]
   defp run_key(%{client: %{ref: ref}, device_id: device_id}), do: [ref | device_id]
 
+  # Single-device host executables are compiled as portable, so one compilation
+  # can run on any host device; only the device it runs on varies per call.
+  defp bind_device(%{client: %{platform: :host}, device_id: id, mesh: nil} = executable, options)
+       when id >= 0 do
+    %{
+      executable
+      | device_id: Keyword.get(options, :device_id, executable.client.default_device_id)
+    }
+  end
+
+  defp bind_device(executable, _options), do: executable
+
+  defp device_agnostic(options, %{platform: :host}, nil), do: Keyword.delete(options, :device_id)
+  defp device_agnostic(options, _client, _mesh), do: options
+
   ## Compile
 
   defp compile(
@@ -329,7 +346,10 @@ defmodule EXLA.Defn do
       end
 
       outfeed = Outfeed.new(hooks, defined_io_calls)
-      comp_key = {ref, client.name, outfeed.used_io_call_names, lazy_transfers, options}
+
+      comp_key =
+        {ref, client.name, outfeed.used_io_call_names, lazy_transfers,
+         device_agnostic(options, client, mesh)}
 
       {comp_time, {evaled, {xla_time, executable, inputs_and_typespecs, outfeed}}} =
         :timer.tc(fn ->
@@ -1135,6 +1155,8 @@ defmodule EXLA.Defn do
 
     {call_body, cache} =
       block_computation(block_subfunction_description(struct), call_args, expr, state, cache)
+
+    call_args = [state.callback_pid_value | call_args]
 
     if token = get_token(cache) do
       typespecs = [Typespec.token() | container_to_typespecs(expr)]
@@ -2163,7 +2185,8 @@ defmodule EXLA.Defn do
   defp block_computation(description, args, expr, %{builder: %Function{}} = state, cache) do
     %Function{module: module, name: name} = subbuilder(state.builder, description)
 
-    arg_typespecs = Enum.map(args, &Value.get_typespec/1)
+    callback_pid_typespec = EXLA.Executable.callback_server_pid_typespec()
+    arg_typespecs = [callback_pid_typespec | Enum.map(args, &Value.get_typespec/1)]
     out_typespecs = container_to_typespecs(expr)
 
     outer_token = get_token(cache)
@@ -2187,13 +2210,15 @@ defmodule EXLA.Defn do
         {nil, args}
       end
 
+    [callback_pid_value | args] = args
     params = Enum.with_index(args, fn param, i -> {i, param} end)
 
     state = %{
       state
       | builder: function,
         params: Map.new(params),
-        scope_ids: Tree.scope_ids(expr)
+        scope_ids: Tree.scope_ids(expr),
+        callback_pid_value: callback_pid_value
     }
 
     comp_cache = lower_io_calls_in_order(expr, state, reset_token(cache, inner_token))
