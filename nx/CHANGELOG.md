@@ -1,12 +1,17 @@
 # Changelog
 
+## Unreleased
+
+### Enhancements
+
+  * [Nx.Defn] Add `grad_checkpoint/2`, which recomputes a function's intermediate results in the backward pass instead of keeping them
+
 ## v1.1.0 (2026-11-27)
 
 ### Enhancements
 
   * [Nx.Defn.Evaluator] Mark values as donatable at their last use, so backends that run operations eagerly can reuse their buffers
   * [Nx] Accept containers of tensors as `Nx.block/4` arguments
-  * [Nx.Defn] Add `grad_checkpoint/2`, which recomputes a function's intermediate results in the backward pass instead of keeping them
 
 ### Bug fixes
 
