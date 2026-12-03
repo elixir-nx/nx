@@ -314,9 +314,14 @@ defmodule Nx.Shared do
       expm1:
         {"exponential minus one",
          quote do
-           var!(x)
-           |> Complex.exp()
-           |> Complex.subtract(1)
+           case var!(x) do
+             x when is_float(x) and abs(x) <= 0.5 ->
+               # exp(x) - 1 = sinh(x) * (1 + tanh(x/2)), without subtracting near one.
+               :math.sinh(x) * (1.0 + :math.tanh(x / 2.0))
+
+             x ->
+               Complex.subtract(Complex.exp(x), 1)
+           end
          end, "$$expm1(z) = e^z - 1$$"},
       log:
         {"natural log", quote(do: Complex.log(var!(x))),

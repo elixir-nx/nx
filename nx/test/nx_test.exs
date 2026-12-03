@@ -1718,6 +1718,23 @@ defmodule NxTest do
     end
   end
 
+  describe "expm1/1" do
+    test "preserves tiny real inputs, including the sign of zero" do
+      tiny = :math.pow(2, -54)
+
+      for {type, bits} <- [{:f32, :u32}, {:f64, :u64}] do
+        input = Nx.tensor([tiny, -tiny, 0.0, -0.0], type: type)
+        assert_equal(Nx.bitcast(Nx.expm1(input), bits), Nx.bitcast(input, bits))
+      end
+    end
+
+    test "retains f64 precision when exp rounds near one" do
+      input = Nx.tensor([1.0e-12, -1.0e-12], type: :f64)
+      expected = Nx.tensor([1.0000000000005e-12, -9.999999999995e-13], type: :f64)
+      assert_all_close(Nx.expm1(input), expected, atol: 0.0, rtol: 4.0e-16)
+    end
+  end
+
   describe "abs/1" do
     test "changes nothing for unsigned types" do
       t = Nx.tensor(10, type: {:u, 8})
