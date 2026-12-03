@@ -2425,6 +2425,29 @@ defmodule NxTest do
     end
   end
 
+  describe "log1p/1" do
+    test "preserves tiny real inputs, including the sign of zero" do
+      tiny = :math.pow(2, -54)
+
+      for {type, bits} <- [{:f32, :u32}, {:f64, :u64}] do
+        input = Nx.tensor([tiny, -tiny, 0.0, -0.0], type: type)
+        assert_equal(Nx.bitcast(Nx.log1p(input), bits), Nx.bitcast(input, bits))
+      end
+    end
+
+    test "retains f64 precision when one plus the input rounds" do
+      input = Nx.tensor([1.0e-12, -1.0e-12], type: :f64)
+      expected = Nx.tensor([9.999999999995e-13, -1.0000000000005e-12], type: :f64)
+      assert_all_close(Nx.log1p(input), expected, atol: 0.0, rtol: 4.0e-16)
+    end
+
+    test "handles real inputs at and below minus one" do
+      input = Nx.tensor([:neg_infinity, -2.0, -1.0], type: :f64)
+      expected = Nx.tensor([:nan, :nan, :neg_infinity], type: :f64)
+      assert_all_close(Nx.log1p(input), expected, equal_nan: true)
+    end
+  end
+
   describe "log2/1" do
     test "equals log/2 with base 2" do
       for type <- [f: 16, f: 64, c: 64] do

@@ -326,8 +326,26 @@ defmodule Nx.Shared do
          $$log(z) = ln(r) + i\theta,\quad\text{if }z = re^{i\theta} \in \Complex$$
          """},
       log1p:
-        {"natural log plus one", quote(do: Complex.log(Complex.add(var!(x), 1))),
-         "$$log1p(z) = log(z + 1)$$"},
+        {"natural log plus one",
+         quote do
+           case var!(x) do
+             x when is_float(x) and x > -1.0 ->
+               sum = 1.0 + x
+
+               if sum == 1.0 do
+                 x
+               else
+                 # Correct log(sum) for the rounding error in 1 + x.
+                 :math.log(sum) - (sum - 1.0 - x) / sum
+               end
+
+             :neg_infinity ->
+               :nan
+
+             x ->
+               Complex.log(Complex.add(x, 1))
+           end
+         end, "$$log1p(z) = log(z + 1)$$"},
       sigmoid:
         {"sigmoid",
          quote do
