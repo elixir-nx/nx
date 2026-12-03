@@ -320,7 +320,9 @@ defmodule Nx.Shared do
                :math.sinh(x) * (1.0 + :math.tanh(x / 2.0))
 
              x ->
-               Complex.subtract(Complex.exp(x), 1)
+               x
+               |> Complex.exp()
+               |> Complex.subtract(1)
            end
          end, "$$expm1(z) = e^z - 1$$"},
       log:
