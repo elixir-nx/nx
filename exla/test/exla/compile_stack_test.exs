@@ -9,7 +9,9 @@ defmodule EXLA.CompileStackTest do
   # is set, and the autotuner keeps that fusion when its backends are only cuDNN. XLA reads
   # XLA_FLAGS once per OS process, so the dot compiles on a peer node that starts with the flags.
   # Without a compile on a larger stack, the peer node crashes, and the call fails with
-  # :noconnection instead of the whole test run. The HLO dump shows the cuDNN fusion.
+  # :noconnection instead of the whole test run. The HLO dump shows the cuDNN fusion. The dot
+  # has two different operands: XLA merges equal operands into one fusion parameter, and its
+  # cuDNN fusion cannot use one tensor on both sides of a dot.
   @tag :tmp_dir
   test "a dot compiles as a cuDNN GEMM fusion on the stack of the compile", %{tmp_dir: tmp_dir} do
     flags =
@@ -28,10 +30,13 @@ defmodule EXLA.CompileStackTest do
 
       a = Nx.iota({512, 512}, type: :f32, backend: Nx.BinaryBackend)
       a = Nx.divide(a, Nx.tensor(512 * 512, type: :f32, backend: Nx.BinaryBackend))
-      result = :erpc.call(node, EXLAHelpers, :dot_on_cuda, [Nx.as_type(a, :f16)])
+      b = Nx.transpose(a)
+
+      result =
+        :erpc.call(node, EXLAHelpers, :dot_on_cuda, [Nx.as_type(a, :f16), Nx.as_type(b, :f16)])
 
       expected =
-        EXLA.jit_apply(&Nx.dot(&1, &1), [a], client: :host) |> Nx.backend_copy(Nx.BinaryBackend)
+        EXLA.jit_apply(&Nx.dot/2, [a, b], client: :host) |> Nx.backend_copy(Nx.BinaryBackend)
 
       assert_all_close(Nx.as_type(result, :f32), expected, atol: 1.0e-2, rtol: 1.0e-2)
 
