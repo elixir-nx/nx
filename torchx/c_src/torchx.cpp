@@ -1297,15 +1297,15 @@ REGISTER_TENSOR_NIF(cumulative_max);
 // cholesky - arity 1 and 2 versions
 fine::Ok<fine::ResourcePtr<TorchTensor>>
 cholesky_1(ErlNifEnv *env, fine::ResourcePtr<TorchTensor> t) {
-  return tensor_ok(torch::cholesky(get_tensor(t)));
+  return tensor_ok(torch::linalg_cholesky(get_tensor(t)));
 }
 
 fine::Ok<fine::ResourcePtr<TorchTensor>>
 cholesky_2(ErlNifEnv *env, fine::ResourcePtr<TorchTensor> t, bool upper) {
   if (upper) {
-    return tensor_ok(torch::cholesky(get_tensor(t)).mH());
+    return tensor_ok(torch::linalg_cholesky(get_tensor(t)).mH());
   }
-  return tensor_ok(torch::cholesky(get_tensor(t)));
+  return tensor_ok(torch::linalg_cholesky(get_tensor(t)));
 }
 
 REGISTER_TENSOR_NIF_ARITY(cholesky, cholesky_1);

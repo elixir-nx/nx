@@ -14,6 +14,15 @@ defmodule TorchxTest do
   end
 
   describe "operations" do
+    test "cholesky returns lower and upper factors" do
+      matrix = Torchx.from_nx(Nx.tensor([[4.0, 2.0], [2.0, 5.0]]))
+      lower = Nx.tensor([[2.0, 0.0], [1.0, 2.0]])
+
+      assert_all_close(Torchx.to_nx(Torchx.cholesky(matrix)), lower)
+      assert_all_close(Torchx.to_nx(Torchx.cholesky(matrix, false)), lower)
+      assert_all_close(Torchx.to_nx(Torchx.cholesky(matrix, true)), Nx.transpose(lower))
+    end
+
     test "dot" do
       a = Torchx.arange(0, 3, 1, :float, :cpu)
       b = Torchx.arange(4, 7, 1, :float, :cpu)
