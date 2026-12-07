@@ -138,6 +138,78 @@ defmodule EXLA.ExecutableTest do
     end
   end
 
+  describe "out of memory" do
+    test "run returns the status code and the message" do
+      typespec = Typespec.tensor({:f, 32}, {100_000_000, 100_000_000})
+
+      executable =
+        compile([], [], [typespec], fn builder -> [Value.iota(builder, 0, typespec)] end)
+
+      assert {:error, :resource_exhausted, message} = Executable.run(executable, [[]])
+      assert message =~ "40000000000000000 bytes"
+    end
+
+    test "build reads the requested size and leaves the limit empty on the host" do
+      error =
+        EXLA.OutOfMemoryError.build(
+          client(),
+          0,
+          "Out of memory while trying to allocate 117964800 bytes."
+        )
+
+      assert error.requested_bytes == 117_964_800
+      assert error.device_id == 0
+      assert error.limit_bytes == nil
+      assert error.platform == :host
+
+      message = Exception.message(error)
+      assert message =~ "117964800"
+      assert message =~ "smaller batch"
+      assert message =~ "Nx.backend_deallocate/1"
+      assert message =~ "Out of memory while trying to allocate 117964800 bytes."
+      refute message =~ "memory_fraction"
+    end
+
+    test "build keeps a message without a size" do
+      error = EXLA.OutOfMemoryError.build(client(), 0, "Out of memory.")
+
+      assert error.requested_bytes == nil
+      assert Exception.message(error) =~ "Out of memory."
+    end
+
+    test "message formats a struct with no size, no statistics and a negative device id" do
+      error = %EXLA.OutOfMemoryError{
+        requested_bytes: nil,
+        device_id: -1,
+        allocated_bytes: nil,
+        limit_bytes: nil,
+        status_message: "Out of memory.",
+        platform: :host
+      }
+
+      message = Exception.message(error)
+      assert message =~ "Out of memory."
+      refute message =~ "device -1"
+    end
+
+    test "message gives the allocator limit and the CUDA options" do
+      error = %EXLA.OutOfMemoryError{
+        requested_bytes: 1024,
+        device_id: 0,
+        allocated_bytes: 0,
+        limit_bytes: 2048,
+        status_message: "Out of memory.",
+        platform: :cuda
+      }
+
+      message = Exception.message(error)
+      assert message =~ "device 0"
+      assert message =~ "0 bytes of a 2048 byte"
+      assert message =~ ":memory_fraction"
+      assert message =~ "preallocate: false"
+    end
+  end
+
   describe "introspection" do
     test "memory stats, optimized program and cost analysis" do
       executable =

@@ -528,6 +528,18 @@ defmodule EXLA.Defn.APITest do
     end
   end
 
+  describe "out of memory" do
+    test "raises EXLA.OutOfMemoryError when the run needs more memory than the device has" do
+      error =
+        assert_raise EXLA.OutOfMemoryError, fn ->
+          EXLA.jit(fn -> Nx.iota({100_000_000, 100_000_000}, type: :f32) |> Nx.add(1) end).()
+        end
+
+      assert error.requested_bytes == 40_000_000_000_000_000
+      assert error.status_message =~ "40000000000000000 bytes"
+    end
+  end
+
   describe "runtime raise" do
     defn maybe_raise(value, predicate) do
       if predicate do
