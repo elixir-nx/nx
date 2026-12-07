@@ -178,6 +178,14 @@ defmodule EXLA do
   client configuration, as specified above. You may also use
   `:memory_fraction` to control how much is preallocated.
 
+  ### Out of memory errors
+
+  A program that runs out of memory while it executes raises
+  `EXLA.OutOfMemoryError`, which gives the requested size, the device and
+  the memory EXLA holds, so you can rescue it and retry with a smaller batch.
+  Compiling a program and moving data to a device raise `RuntimeError`
+  instead. `:preallocate` and `:memory_fraction` apply to CUDA clients.
+
   ### GPU Runtime Issues
 
   GPU Executions run in dirty IO threads, which have a considerably smaller

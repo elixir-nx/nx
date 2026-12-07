@@ -22,7 +22,9 @@ defmodule EXLA.Executable do
   @doc """
   Runs the given executable with a list of lists as inputs and the given options.
 
-  Returns `{:ok, results}` or `{:error, message}`. Works across nodes.
+  Returns `{:ok, results}` or `{:error, code, message}`, where `code` is the
+  lowercase name of the status the runtime failed with, such as
+  `:resource_exhausted` when the device runs out of memory. Works across nodes.
   """
   def run(executable, inputs, options \\ [])
 
@@ -48,8 +50,8 @@ defmodule EXLA.Executable do
     inputs = prepare_runtime_callback_inputs(inputs, callback_server_pid)
 
     case run(client, ref, device_id, inputs, options) do
-      {:error, message} ->
-        {:error, IO.iodata_to_binary(message)}
+      {:error, code, message} ->
+        {:error, code, IO.iodata_to_binary(message)}
 
       results ->
         {:ok,

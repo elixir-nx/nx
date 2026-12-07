@@ -599,7 +599,7 @@ FINE_NIF(get_supported_platforms, 0);
 
 // ExlaExecutable Functions
 
-std::variant<ExlaExecutable::RunResult, fine::Error<std::string>>
+std::variant<ExlaExecutable::RunResult, fine::Error<fine::Atom, std::string>>
 run(ErlNifEnv *env, fine::ResourcePtr<ExlaExecutable> executable,
     ExlaExecutable::RunArguments arguments, int64_t device_id,
     std::optional<ErlNifPid> callback_server_pid) {
@@ -613,13 +613,21 @@ run(ErlNifEnv *env, fine::ResourcePtr<ExlaExecutable> executable,
   }
 
   if (!status_or.ok()) {
-    return fine::Error(std::string(status_or.status().message()));
+    auto code = absl::AsciiStrToLower(
+        absl::StatusCodeToString(status_or.status().code()));
+
+    if (code.empty()) {
+      code = "unknown";
+    }
+
+    return fine::Error(fine::Atom(code),
+                       std::string(status_or.status().message()));
   }
 
   return std::move(status_or.value());
 }
 
-std::variant<ExlaExecutable::RunResult, fine::Error<std::string>>
+std::variant<ExlaExecutable::RunResult, fine::Error<fine::Atom, std::string>>
 run_cpu(ErlNifEnv *env, fine::ResourcePtr<ExlaExecutable> executable,
         ExlaExecutable::RunArguments arguments, int64_t device_id,
         std::optional<ErlNifPid> callback_server_pid) {
@@ -628,7 +636,7 @@ run_cpu(ErlNifEnv *env, fine::ResourcePtr<ExlaExecutable> executable,
 
 FINE_NIF(run_cpu, ERL_NIF_DIRTY_JOB_CPU_BOUND);
 
-std::variant<ExlaExecutable::RunResult, fine::Error<std::string>>
+std::variant<ExlaExecutable::RunResult, fine::Error<fine::Atom, std::string>>
 run_io(ErlNifEnv *env, fine::ResourcePtr<ExlaExecutable> executable,
        ExlaExecutable::RunArguments arguments, int64_t device_id,
        std::optional<ErlNifPid> callback_server_pid) {

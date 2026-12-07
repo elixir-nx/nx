@@ -92,8 +92,14 @@ defmodule EXLAHelpers do
     exec = compile(Enum.map(args, & &1.typespec), opts, output, fun)
 
     case EXLA.Executable.run(exec, [args], opts) do
-      {:ok, [result]} -> result
-      {:error, message} -> raise RuntimeError, message: message
+      {:ok, [result]} ->
+        result
+
+      {:error, :resource_exhausted, message} ->
+        raise EXLA.OutOfMemoryError.build(exec.client, exec.device_id, message)
+
+      {:error, _code, message} ->
+        raise RuntimeError, message: message
     end
   end
 
