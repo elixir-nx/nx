@@ -69,7 +69,7 @@ Since `grad` sums the outputs, weighting each output by the cotangent before sum
 Here `f` maps three numbers to two, so its Jacobian has shape `{2, 3}` and the cotangent has two entries:
 
 ```elixir
-defmodule Vjp do
+defmodule VJP do
   import Nx.Defn
 
   defn f(x) do
@@ -84,7 +84,7 @@ end
 x = Nx.tensor([0.3, 0.7, 1.1], type: :f64)
 cotangent = Nx.tensor([1.0, -2.0], type: :f64)
 
-Vjp.vjp(x, cotangent)
+VJP.vjp(x, cotangent)
 ```
 
 The cotangent is an argument of `vjp`, not of the function that is differentiated, so it is treated as a constant.
@@ -104,7 +104,7 @@ Multiplying it with the direction $v$ and differentiating with respect to $u$ gi
 The cotangent starts as zeros of the output shape. Since the expression is linear in it, the value does not matter.
 
 ```elixir
-defmodule Jvp do
+defmodule JVP do
   import Nx.Defn
 
   defn f(x) do
@@ -124,7 +124,7 @@ end
 x = Nx.tensor([0.3, 0.7, 1.1], type: :f64)
 direction = Nx.tensor([1.0, 0.0, 0.5], type: :f64)
 
-Jvp.jvp(x, direction)
+JVP.jvp(x, direction)
 ```
 
 A later section checks this result against finite differences.
@@ -140,7 +140,7 @@ For a large input you rarely want the whole matrix. A Hessian-vector product is 
 Differentiate the gradient in the direction of a vector. That is, take the gradient of `sum(grad(f)(x) * v)`:
 
 ```elixir
-defmodule Hvp do
+defmodule HVP do
   import Nx.Defn
 
   defn loss(x) do
@@ -155,7 +155,7 @@ end
 x = Nx.tensor([0.3, 0.7, 1.1], type: :f64)
 direction = Nx.tensor([1.0, 0.0, 0.5], type: :f64)
 
-Hvp.hvp(x, direction)
+HVP.hvp(x, direction)
 ```
 
 The second entry of the result is zero because the direction has no component along the second input, and this loss does not mix inputs.
@@ -436,18 +436,18 @@ end
 ```
 
 To check the Hessian-vector product, apply it to the gradient of the loss: the derivative of `sum(grad(loss)(x) * direction)` is the product we computed.
-Compare with the result of `Hvp.hvp/2`:
+Compare with the result of `HVP.hvp/2`:
 
 ```elixir
 x = Nx.tensor([0.3, 0.7, 1.1], type: :f64)
 direction = Nx.tensor([1.0, 0.0, 0.5], type: :f64)
 
 directional_grad = fn x ->
-  Nx.sum(Nx.multiply(Nx.Defn.grad(x, &Hvp.loss/1), direction))
+  Nx.sum(Nx.multiply(Nx.Defn.grad(x, &HVP.loss/1), direction))
 end
 
 expected = FiniteDifference.grad(directional_grad, x)
-actual = Hvp.hvp(x, direction)
+actual = HVP.hvp(x, direction)
 
 {actual, expected, Nx.all_close(actual, expected, atol: 1.0e-6)}
 ```
@@ -458,10 +458,10 @@ The vector-Jacobian product is checked the same way, once the output is weighted
 x = Nx.tensor([0.3, 0.7, 1.1], type: :f64)
 cotangent = Nx.tensor([1.0, -2.0], type: :f64)
 
-weighted_output = fn x -> Nx.sum(Nx.multiply(Vjp.f(x), cotangent)) end
+weighted_output = fn x -> Nx.sum(Nx.multiply(VJP.f(x), cotangent)) end
 
 expected = FiniteDifference.grad(weighted_output, x)
-actual = Vjp.vjp(x, cotangent)
+actual = VJP.vjp(x, cotangent)
 
 {actual, expected, Nx.all_close(actual, expected, atol: 1.0e-6)}
 ```
@@ -473,10 +473,10 @@ x = Nx.tensor([0.3, 0.7, 1.1], type: :f64)
 direction = Nx.tensor([1.0, 0.0, 0.5], type: :f64)
 epsilon = 1.0e-6
 
-upper = Jvp.f(Nx.add(x, Nx.multiply(epsilon, direction)))
-lower = Jvp.f(Nx.subtract(x, Nx.multiply(epsilon, direction)))
+upper = JVP.f(Nx.add(x, Nx.multiply(epsilon, direction)))
+lower = JVP.f(Nx.subtract(x, Nx.multiply(epsilon, direction)))
 expected = Nx.divide(Nx.subtract(upper, lower), 2 * epsilon)
-actual = Jvp.jvp(x, direction)
+actual = JVP.jvp(x, direction)
 
 {actual, expected, Nx.all_close(actual, expected, atol: 1.0e-6)}
 ```
