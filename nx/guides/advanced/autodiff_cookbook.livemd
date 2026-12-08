@@ -53,9 +53,11 @@ NonScalar.grad_f(Nx.tensor([2.0, 5.0]))
 This is the same as asking for the gradient of `Nx.sum(f(x))`.
 The next recipe shows how to use weights other than all ones.
 
-**Watch out:** nothing warns you when the output is not a scalar.
-If you expected a Jacobian, you got its column sums.
-Reduce the output yourself, or use one of the recipes below, to make the intent explicit.
+> #### No warning for non-scalar outputs {: .warning}
+>
+> Nothing warns you when the output is not a scalar.
+> If you expected a Jacobian, you got its column sums.
+> Reduce the output yourself, or use one of the recipes below, to make the intent explicit.
 
 ## Vector-Jacobian product with a chosen cotangent
 
@@ -213,8 +215,10 @@ grads = PerExample.grad_loss(params, vectorized_examples, vectorized_targets)
 grads["w"]
 ```
 
-**Watch out:** on Nx 1.1 the result above is not vectorized.
-It has the shape `{3}` and is the **sum** of the four per-example gradients, which you can check against the loop:
+> #### The result is not vectorized {: .warning}
+>
+> On Nx 1.1 the result above is not vectorized.
+> It has the shape `{3}` and is the **sum** of the four per-example gradients, which you can check against the loop:
 
 ```elixir
 Nx.sum(per_example_loop, axes: [0])
@@ -277,7 +281,9 @@ x = Nx.tensor([1.0, 2.0])
 {StopGrad.grad_with_stop(x), StopGrad.grad_without_stop(x)}
 ```
 
-**Watch out:** the forward value does not change, so a mistaken `stop_grad` is invisible until you look at the gradients.
+> #### Mistakes are invisible in the forward value {: .warning}
+>
+> The forward value does not change, so a mistaken `stop_grad` is invisible until you look at the gradients.
 
 ### custom_grad
 
@@ -342,8 +348,10 @@ x = Nx.tensor([0.5, 3.0])
 {ClipGradient.grad_plain(x), ClipGradient.grad_clipped(x)}
 ```
 
-**Watch out:** Nx does not check the function you give to `custom_grad`. If it disagrees with the true derivative, training silently follows the wrong direction.
-Test it against finite differences, as shown in the last section.
+> #### custom_grad is not checked {: .warning}
+>
+> Nx does not check the function you give to `custom_grad`. If it disagrees with the true derivative, training silently follows the wrong direction.
+> Test it against finite differences, as shown in the last section.
 
 ## Gradients through while and cond
 
