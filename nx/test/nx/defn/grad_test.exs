@@ -3785,14 +3785,22 @@ defmodule Nx.Defn.GradTest do
 
       positive = Nx.greater(Nx.sum(input), 0)
 
+      # Each gradient keeps its own vectorized axis and sums over the other one.
+      scale_total = scale |> Nx.devectorize(keep_names: false) |> Nx.sum()
+
       expected_input =
         Nx.multiply(
           Nx.select(positive, Nx.multiply(2, input), Nx.multiply(3, Nx.pow(input, 2))),
-          scale
+          scale_total
         )
 
-      expected_scale = Nx.sum(Nx.select(positive, Nx.pow(input, 2), Nx.pow(input, 3)))
-      [expected_input, expected_scale] = Nx.broadcast_vectors([expected_input, expected_scale])
+      expected_scale =
+        Nx.select(positive, Nx.pow(input, 2), Nx.pow(input, 3))
+        |> Nx.sum()
+        |> Nx.devectorize(keep_names: false)
+        |> Nx.sum()
+        |> Nx.broadcast({3})
+        |> Nx.vectorize(:sample)
 
       assert_equal(input_gradient, expected_input)
       assert_equal(scale_gradient, expected_scale)
@@ -6343,8 +6351,76 @@ defmodule Nx.Defn.GradTest do
     Nx.sum(Nx.select(Nx.greater(x, 0.0), x, -x))
   end
 
+  defn vectorized_data_cond(param, data) do
+    scaled =
+      if Nx.sum(data) > 2.0 do
+        Nx.multiply(param, data)
+      else
+        Nx.multiply(Nx.multiply(param, param), data)
+      end
+
+    Nx.sum(scaled)
+  end
+
+  defn vectorized_data_while(param, data) do
+    {_i, _param, result} =
+      while {i = 0, param, acc = Nx.multiply(param, data)}, Nx.less(i, 2) do
+        {i + 1, param, Nx.multiply(acc, param)}
+      end
+
+    Nx.sum(result)
+  end
+
   describe "vectorization" do
     @vec_atol 1.0e-4
+
+    # Gradients of an unvectorized parameter are summed over the vectorized
+    # axes of the output. Compares them with the sum of the per-entry gradients
+    # computed one entry of `data` at a time.
+    defp check_summed_grad(param, data, fun) do
+      entries = Nx.axis_size(data, 0)
+
+      expected =
+        0..(entries - 1)
+        |> Enum.map(fn i -> Nx.Defn.grad(param, &fun.(&1, data[i])) end)
+        |> Nx.stack()
+        |> Nx.sum(axes: [0])
+
+      actual = Nx.Defn.grad(param, &fun.(&1, Nx.vectorize(data, :example)))
+
+      assert actual.vectorized_axes == []
+      assert actual.shape == param.shape
+      Nx.Testing.assert_all_close(actual, expected, atol: @vec_atol)
+    end
+
+    # Differentiates `op` for an unvectorized input where the cotangent is
+    # vectorized with one entry per output element. The result must be the
+    # sum of the gradients obtained with each cotangent entry on its own.
+    defp check_summed_cotangent_grad(input, op) do
+      output_shape = Nx.shape(op.(input))
+      entries = Nx.size(output_shape)
+
+      cotangents =
+        entries
+        |> Nx.eye(type: :f32)
+        |> Nx.reshape(Tuple.insert_at(output_shape, 0, entries))
+
+      expected =
+        0..(entries - 1)
+        |> Enum.map(fn i ->
+          cotangent = cotangents[i]
+          Nx.Defn.grad(input, fn x -> Nx.sum(Nx.multiply(op.(x), cotangent)) end)
+        end)
+        |> Nx.stack()
+        |> Nx.sum(axes: [0])
+
+      vectorized_cotangents = Nx.vectorize(cotangents, :entry)
+      actual = Nx.Defn.grad(input, fn x -> Nx.sum(Nx.multiply(op.(x), vectorized_cotangents)) end)
+
+      assert actual.vectorized_axes == []
+      assert actual.shape == input.shape
+      Nx.Testing.assert_all_close(actual, expected, atol: @vec_atol)
+    end
 
     # Compares vectorized grad against the grads for each vector entry
     defp check_vectorized_grad(tensor, fun, opts \\ []) do
@@ -6385,7 +6461,7 @@ defmodule Nx.Defn.GradTest do
 
       grad = Nx.Defn.grad(y, fn y -> Nx.add(x, y) end)
 
-      assert grad == Nx.tensor([3.0, 3.0]) |> Nx.vectorize([:x])
+      assert_equal(grad, Nx.tensor(6.0))
     end
 
     test "supports combination of vectorized and non-vectorized tensors over composed function" do
@@ -6393,7 +6469,7 @@ defmodule Nx.Defn.GradTest do
       y = 1
 
       grad = Nx.Defn.grad(y, fn y -> Nx.add(y, Nx.sin(x)) end)
-      assert grad == Nx.tensor([3.0, 3.0]) |> Nx.vectorize([:x])
+      assert_equal(grad, Nx.tensor(6.0))
 
       grad = Nx.Defn.grad(x, fn x -> Nx.add(y, Nx.sin(x)) end)
       assert grad == Nx.cos(x)
@@ -6406,9 +6482,8 @@ defmodule Nx.Defn.GradTest do
       {grad_x, grad_y} =
         Nx.Defn.grad({x_vec, y_vec}, fn {a, b} -> Nx.multiply(a, b) end)
 
-      union = [x: 2, y: 2]
-      assert grad_x.vectorized_axes == union
-      assert grad_y.vectorized_axes == union
+      assert_equal(grad_x, Nx.broadcast(30.0, {2, 3}) |> Nx.vectorize(:x))
+      assert_equal(grad_y, Nx.tensor([21.0, 21.0]) |> Nx.vectorize(:y))
     end
 
     test "supports same-axis vectorization combinations" do
@@ -6461,7 +6536,7 @@ defmodule Nx.Defn.GradTest do
       y = Nx.tensor([1.0, 1.0])
 
       grad = Nx.Defn.grad(y, fn y -> Nx.sum(Nx.add(x_vec, y)) end)
-      assert grad.vectorized_axes == [batch: 2]
+      assert_equal(grad, Nx.tensor([2.0, 2.0]))
     end
 
     test "rename vectorized axes inside grad" do
@@ -6570,7 +6645,7 @@ defmodule Nx.Defn.GradTest do
       y = Nx.tensor(2.0)
 
       grad = Nx.Defn.grad(y, fn y -> Nx.sum(Nx.multiply(x_vec, y)) end)
-      assert grad.vectorized_axes == [batch: 2]
+      assert_equal(grad, Nx.tensor(10.0))
     end
 
     test "grad w.r.t. tuple of vectorized and non-vectorized" do
@@ -6580,8 +6655,8 @@ defmodule Nx.Defn.GradTest do
       {grad_x, grad_y} =
         Nx.Defn.grad({x, y}, fn {a, b} -> Nx.sum(Nx.multiply(a, b)) end)
 
-      assert grad_x.vectorized_axes == [batch: 2]
-      assert grad_y.vectorized_axes == [batch: 2]
+      assert_equal(grad_x, Nx.tensor([[2.0, 2.0], [2.0, 2.0]]) |> Nx.vectorize(:batch))
+      assert_equal(grad_y, Nx.tensor(10.0))
     end
 
     test "finite difference of a vectorized cosine" do
@@ -6599,21 +6674,19 @@ defmodule Nx.Defn.GradTest do
       x_vec = Nx.tensor([[1.0, 2.0], [3.0, 4.0]]) |> Nx.vectorize(:x)
       y_vec = Nx.tensor([10.0, 20.0]) |> Nx.vectorize(:y)
       {grad_x, grad_y} = Nx.Defn.grad({x_vec, y_vec}, fn {a, b} -> Nx.add(a, b) end)
-      union = [x: 2, y: 2]
-      assert grad_x.vectorized_axes == union
-      assert grad_y.vectorized_axes == union
+      assert_equal(grad_x, Nx.tensor([[2.0, 2.0], [2.0, 2.0]]) |> Nx.vectorize(:x))
+      assert_equal(grad_y, Nx.tensor([4.0, 4.0]) |> Nx.vectorize(:y))
     end
 
     test "mixed vectorized axes with multiply" do
       x_vec = Nx.tensor([[1.0, 2.0], [3.0, 4.0]]) |> Nx.vectorize(:x)
       y_vec = Nx.tensor([10.0, 20.0]) |> Nx.vectorize(:y)
       {grad_x, grad_y} = Nx.Defn.grad({x_vec, y_vec}, fn {a, b} -> Nx.multiply(a, b) end)
-      union = [x: 2, y: 2]
-      assert grad_x.vectorized_axes == union
-      assert grad_y.vectorized_axes == union
+      assert_equal(grad_x, Nx.tensor([[30.0, 30.0], [30.0, 30.0]]) |> Nx.vectorize(:x))
+      assert_equal(grad_y, Nx.tensor([10.0, 10.0]) |> Nx.vectorize(:y))
     end
 
-    test "heterogenous vec grad: multiply (per-instance partials)" do
+    test "heterogenous vec grad: multiply (sums over the other axis)" do
       x_vec = Nx.tensor([2.0, 5.0]) |> Nx.vectorize(:foo)
       y_vec = Nx.tensor([3.0, 4.0]) |> Nx.vectorize(:bar)
 
@@ -6622,14 +6695,11 @@ defmodule Nx.Defn.GradTest do
           Nx.sum(Nx.multiply(x, y))
         end)
 
-      assert grad_x ==
-               Nx.tensor([[3.0, 4.0], [3.0, 4.0]]) |> Nx.vectorize(foo: 2, bar: 2)
-
-      assert grad_y ==
-               Nx.tensor([[2.0, 2.0], [5.0, 5.0]]) |> Nx.vectorize(foo: 2, bar: 2)
+      assert_equal(grad_x, Nx.tensor([7.0, 7.0]) |> Nx.vectorize(:foo))
+      assert_equal(grad_y, Nx.tensor([7.0, 7.0]) |> Nx.vectorize(:bar))
     end
 
-    test "heterogenous vec grad: add (constant per-instance partials)" do
+    test "heterogenous vec grad: add (sums over the other axis)" do
       x_vec = Nx.tensor([2.0, 5.0]) |> Nx.vectorize(:foo)
       y_vec = Nx.tensor([3.0, 4.0, 6.0]) |> Nx.vectorize(:bar)
 
@@ -6638,12 +6708,11 @@ defmodule Nx.Defn.GradTest do
           Nx.sum(Nx.add(x, y))
         end)
 
-      ones = Nx.tensor([[1.0, 1.0, 1.0], [1.0, 1.0, 1.0]])
-      assert grad_x == ones |> Nx.vectorize(foo: 2, bar: 3)
-      assert grad_y == ones |> Nx.vectorize(foo: 2, bar: 3)
+      assert_equal(grad_x, Nx.tensor([3.0, 3.0]) |> Nx.vectorize(:foo))
+      assert_equal(grad_y, Nx.tensor([2.0, 2.0, 2.0]) |> Nx.vectorize(:bar))
     end
 
-    test "heterogenous vec grad: sin(add) (per-instance partials)" do
+    test "heterogenous vec grad: sin(add) (sums over the other axis)" do
       x_vec = Nx.tensor([0.5, 1.0]) |> Nx.vectorize(:foo)
       y_vec = Nx.tensor([0.0, 0.3]) |> Nx.vectorize(:bar)
 
@@ -6652,20 +6721,20 @@ defmodule Nx.Defn.GradTest do
           Nx.sum(Nx.sin(Nx.add(x, y)))
         end)
 
-      expected =
+      partials =
         Nx.tensor([
           [:math.cos(0.5), :math.cos(0.8)],
           [:math.cos(1.0), :math.cos(1.3)]
         ])
 
-      assert grad_x.vectorized_axes == [foo: 2, bar: 2]
-      assert grad_y.vectorized_axes == [foo: 2, bar: 2]
+      assert grad_x.vectorized_axes == [foo: 2]
+      assert grad_y.vectorized_axes == [bar: 2]
 
-      assert_all_close(Nx.devectorize(grad_x), expected, atol: 1.0e-6)
-      assert_all_close(Nx.devectorize(grad_y), expected, atol: 1.0e-6)
+      assert_all_close(Nx.devectorize(grad_x), Nx.sum(partials, axes: [1]), atol: 1.0e-6)
+      assert_all_close(Nx.devectorize(grad_y), Nx.sum(partials, axes: [0]), atol: 1.0e-6)
     end
 
-    test "heterogenous vec grad: x^2 * y (asymmetric per-instance partials)" do
+    test "heterogenous vec grad: x^2 * y (asymmetric, sums over the other axis)" do
       x_vec = Nx.tensor([2.0, 5.0]) |> Nx.vectorize(:foo)
       y_vec = Nx.tensor([3.0, 4.0]) |> Nx.vectorize(:bar)
 
@@ -6674,11 +6743,8 @@ defmodule Nx.Defn.GradTest do
           Nx.sum(Nx.multiply(Nx.pow(x, 2), y))
         end)
 
-      assert grad_x ==
-               Nx.tensor([[12.0, 16.0], [30.0, 40.0]]) |> Nx.vectorize(foo: 2, bar: 2)
-
-      assert grad_y ==
-               Nx.tensor([[4.0, 4.0], [25.0, 25.0]]) |> Nx.vectorize(foo: 2, bar: 2)
+      assert_equal(grad_x, Nx.tensor([28.0, 70.0]) |> Nx.vectorize(:foo))
+      assert_equal(grad_y, Nx.tensor([29.0, 29.0]) |> Nx.vectorize(:bar))
     end
 
     test "hidden vec axes inside grad: rename to different names and lengths" do
@@ -6908,10 +6974,9 @@ defmodule Nx.Defn.GradTest do
           Nx.add(Nx.multiply(a, b), c)
         end)
 
-      union = [x: 2, y: 2, z: 1]
-      assert grad_x.vectorized_axes == union
-      assert grad_y.vectorized_axes == union
-      assert grad_z.vectorized_axes == union
+      assert_equal(grad_x, Nx.tensor([[30.0, 30.0], [30.0, 30.0]]) |> Nx.vectorize(:x))
+      assert_equal(grad_y, Nx.tensor([10.0, 10.0]) |> Nx.vectorize(:y))
+      assert_equal(grad_z, Nx.tensor([8.0]) |> Nx.vectorize(:z))
     end
 
     test "two vectorized inputs through sin(add)" do
@@ -6921,9 +6986,23 @@ defmodule Nx.Defn.GradTest do
       {grad_x, grad_y} =
         Nx.Defn.grad({x_vec, y_vec}, fn {a, b} -> Nx.sin(Nx.add(a, b)) end)
 
-      union = [x: 2, y: 2]
-      assert grad_x.vectorized_axes == union
-      assert grad_y.vectorized_axes == union
+      partials =
+        Nx.add(
+          Nx.reshape(Nx.devectorize(x_vec, keep_names: false), {2, 2, 1}),
+          Nx.tensor([0.5, 1.0])
+        )
+        |> Nx.cos()
+
+      assert grad_x.vectorized_axes == [x: 2]
+      assert grad_y.vectorized_axes == [y: 2]
+
+      assert_all_close(Nx.devectorize(grad_x, keep_names: false), Nx.sum(partials, axes: [2]),
+        atol: 1.0e-6
+      )
+
+      assert_all_close(Nx.devectorize(grad_y, keep_names: false), Nx.sum(partials, axes: [0, 1]),
+        atol: 1.0e-6
+      )
     end
 
     # ── check_vectorized_grad tests (from vectorized_grad_test) ──────
@@ -7069,6 +7148,333 @@ defmodule Nx.Defn.GradTest do
       check_vectorized_grad(x, fn x ->
         Nx.sum(Nx.sigmoid(Nx.add(Nx.dot(x, w), b)))
       end)
+    end
+
+    defp example_vector, do: Nx.tensor([0.3, 0.7, 1.1])
+
+    defp example_matrix, do: Nx.tensor([[0.3, 0.7], [1.1, -0.2], [0.5, 0.4]])
+
+    defp example_wide_matrix, do: Nx.tensor([[0.3, 0.7, 1.1], [0.2, -0.4, 0.9]])
+
+    defp example_weights, do: Nx.tensor([[1.0, 2.0], [0.5, -1.0], [0.3, 0.8]])
+
+    defp example_data do
+      Nx.tensor([[1.0, 2.0, 3.0], [0.5, -1.0, 2.0], [0.1, 0.2, 0.3], [2.0, 1.0, 0.0]])
+    end
+
+    test "unvectorized parameter, elementwise operations" do
+      p = example_vector()
+      c = example_data()
+      check_summed_grad(p, c, fn p, c -> Nx.sum(Nx.multiply(p, c)) end)
+      check_summed_grad(p, c, fn p, c -> Nx.sum(Nx.sin(Nx.multiply(p, c))) end)
+      check_summed_grad(p, c, fn p, c -> Nx.sum(Nx.outer(p, c)) end)
+    end
+
+    test "unvectorized parameter, grad is the sum over the vectorized entries" do
+      p = example_vector()
+      c = example_data()
+      grad = Nx.Defn.grad(p, fn p -> Nx.sum(Nx.multiply(p, Nx.vectorize(c, :example))) end)
+      assert_equal(grad, Nx.sum(c, axes: [0]))
+    end
+
+    test "unvectorized parameter, scalar" do
+      c = example_data()
+      s = Nx.tensor(0.7)
+      check_summed_grad(s, c, fn s, c -> Nx.sum(Nx.sin(Nx.multiply(s, c))) end)
+
+      check_summed_grad(s, c, fn s, c ->
+        Nx.sum(Nx.multiply(Nx.stack([s, Nx.multiply(s, 2.0), s]), c))
+      end)
+    end
+
+    test "unvectorized parameter, dot with a vector" do
+      p = example_vector()
+      c = example_data()
+      check_summed_grad(p, c, fn p, c -> Nx.dot(c, p) end)
+      check_summed_grad(p, c, fn p, c -> Nx.pow(Nx.dot(c, p), 2) end)
+    end
+
+    test "unvectorized parameter, dot with a matrix" do
+      matrix = example_matrix()
+      c = example_data()
+      check_summed_grad(matrix, c, fn m, c -> Nx.sum(Nx.pow(Nx.dot(c, m), 2)) end)
+      check_summed_grad(matrix, c, fn m, c -> Nx.sum(Nx.tanh(Nx.dot(c, m))) end)
+
+      check_summed_grad(matrix, c, fn m, c ->
+        Nx.sum(Nx.dot(Nx.sin(Nx.dot(c, m)), Nx.tensor([1.0, -2.0])))
+      end)
+    end
+
+    test "unvectorized parameter, stack" do
+      p = example_vector()
+      c = example_data()
+
+      check_summed_grad(p, c, fn p, c ->
+        Nx.sum(Nx.multiply(Nx.stack([p[0], p[1], p[2]]), c))
+      end)
+    end
+
+    test "unvectorized parameter, concatenate, pad and put_slice" do
+      p = example_vector()
+      c = example_data()
+
+      check_summed_grad(p, c, fn p, c ->
+        padded = Nx.put_slice(Nx.broadcast(0.0, {5}), [1], p)
+        joined = Nx.concatenate([Nx.pad(padded, 0.0, [{1, 1, 0}]), p])
+        Nx.sum(Nx.multiply(Nx.slice(joined, [0], [3]), c))
+      end)
+    end
+
+    test "unvectorized parameter, cumulative_sum" do
+      p = example_vector()
+      c = example_data()
+      check_summed_grad(p, c, fn p, c -> Nx.sum(Nx.multiply(Nx.cumulative_sum(p), c)) end)
+    end
+
+    test "unvectorized parameter, sort, take and gather" do
+      p = example_vector()
+      c = example_data()
+      check_summed_grad(p, c, fn p, c -> Nx.sum(Nx.multiply(Nx.sort(p), c)) end)
+
+      check_summed_grad(p, c, fn p, c ->
+        Nx.sum(Nx.multiply(Nx.take(Nx.sort(Nx.cumulative_sum(p)), Nx.tensor([2, 0, 0])), c))
+      end)
+
+      check_summed_grad(p, c, fn p, c ->
+        Nx.sum(Nx.multiply(Nx.gather(p, Nx.tensor([[2], [0], [1]])), c))
+      end)
+    end
+
+    test "unvectorized parameter, slicing" do
+      matrix = example_matrix()
+      c = example_data()
+      check_summed_grad(matrix, c, fn m, c -> Nx.sum(Nx.multiply(m[0], c[0..1])) end)
+      check_summed_grad(matrix, c, fn m, c -> Nx.sum(Nx.slice(Nx.dot(c, m), [0], [1])) end)
+    end
+
+    test "unvectorized parameter, reductions and windows" do
+      p = example_vector()
+      matrix = example_matrix()
+      c = example_data()
+
+      check_summed_grad(matrix, c, fn m, c ->
+        Nx.sum(Nx.multiply(Nx.reduce_max(m, axes: [1]), c))
+      end)
+
+      check_summed_grad(p, c, fn p, c ->
+        Nx.sum(Nx.multiply(Nx.window_sum(p, {2}), c[0..1]))
+      end)
+    end
+
+    test "unvectorized parameter, a kernel shared by every input of a convolution" do
+      kernel = Nx.tensor([[[0.5, -0.2, 0.1]]])
+      inputs = Nx.iota({4, 1, 1, 6}, type: :f32) |> Nx.divide(10)
+
+      check_summed_grad(kernel, inputs, fn kernel, input -> Nx.sum(Nx.conv(input, kernel)) end)
+    end
+
+    test "unvectorized parameter, linear algebra" do
+      c = example_data()
+      lower = Nx.tensor([[2.0, 0.0, 0.0], [0.5, 3.0, 0.0], [0.1, 0.2, 4.0]])
+      rhs = Nx.iota({4, 3, 2}, type: :f32)
+      scales = Nx.tensor([1.0, 2.0, 3.0, 0.5])
+      identity = Nx.multiply(Nx.eye(3), 5.0)
+
+      check_summed_grad(lower, rhs, fn a, b ->
+        Nx.sum(Nx.LinAlg.triangular_solve(Nx.tril(a), b))
+      end)
+
+      check_summed_grad(Nx.tensor([1.0, 2.0, 0.5]), c, fn b, a ->
+        Nx.sum(
+          Nx.pow(Nx.LinAlg.triangular_solve(Nx.add(Nx.tril(Nx.outer(a, a)), Nx.eye(3)), b), 2)
+        )
+      end)
+
+      check_summed_grad(lower, scales, fn a, scale ->
+        Nx.sum(Nx.LinAlg.cholesky(Nx.add(Nx.multiply(a, scale), identity)))
+      end)
+
+      check_summed_grad(lower, scales, fn a, scale ->
+        {q, r} = Nx.LinAlg.qr(Nx.add(Nx.multiply(a, scale), identity))
+        Nx.add(Nx.sum(q), Nx.sum(r))
+      end)
+    end
+
+    test "unvectorized parameter, cond and while" do
+      p = example_vector()
+      c = example_data()
+      check_summed_grad(p, c, &vectorized_data_cond/2)
+      check_summed_grad(p, c, &vectorized_data_while/2)
+    end
+
+    test "unvectorized parameter, a vectorized output with more than one vectorized axis" do
+      p = example_vector()
+      data = Nx.iota({2, 3, 3}, type: :f32) |> Nx.divide(5)
+      fun = fn p, c -> Nx.sum(Nx.sin(Nx.multiply(Nx.dot(c, p), p))) end
+
+      expected =
+        for i <- 0..1, j <- 0..2 do
+          Nx.Defn.grad(p, &fun.(&1, data[i][j]))
+        end
+        |> Nx.stack()
+        |> Nx.sum(axes: [0])
+
+      grad = Nx.Defn.grad(p, &fun.(&1, Nx.vectorize(data, [:a, :b])))
+
+      assert grad.vectorized_axes == []
+      assert_all_close(grad, expected, atol: @vec_atol)
+    end
+
+    test "unvectorized parameter, a vectorized axis of size one" do
+      p = example_vector()
+      data = Nx.tensor([[1.0, 2.0, 3.0]]) |> Nx.vectorize(:example)
+
+      assert_equal(Nx.Defn.grad(p, fn p -> Nx.dot(data, p) end), Nx.tensor([1.0, 2.0, 3.0]))
+    end
+
+    test "unvectorized parameter, value_and_grad keeps the value vectorized and sums the gradient" do
+      p = example_vector()
+      c = example_data()
+      data = Nx.vectorize(c, :example)
+      {value, grad} = Nx.Defn.value_and_grad(p, fn p -> Nx.dot(data, p) end)
+
+      assert value.vectorized_axes == [example: 4]
+      assert_equal(grad, Nx.sum(c, axes: [0]))
+    end
+
+    test "unvectorized parameter, tuple of unvectorized and vectorized inputs" do
+      p = example_vector()
+      c = example_data()
+      data = Nx.vectorize(c, :example)
+
+      {grad_param, grad_data} =
+        Nx.Defn.grad({p, data}, fn {p, data} -> Nx.sum(Nx.sin(Nx.dot(data, p))) end)
+
+      cosines = c |> Nx.dot(p) |> Nx.cos() |> Nx.new_axis(1)
+
+      assert grad_param.vectorized_axes == []
+      assert_all_close(grad_param, Nx.sum(Nx.multiply(cosines, c), axes: [0]), atol: @vec_atol)
+
+      assert grad_data.vectorized_axes == [example: 4]
+
+      assert_all_close(
+        Nx.devectorize(grad_data, keep_names: false),
+        Nx.multiply(cosines, p),
+        atol: @vec_atol
+      )
+    end
+
+    test "unvectorized parameter, second order gradient" do
+      p = example_vector()
+      c = example_data()
+      data = Nx.vectorize(c, :example)
+
+      fun = fn p, data ->
+        Nx.sum(Nx.Defn.grad(p, fn q -> Nx.sum(Nx.pow(Nx.dot(data, q), 3)) end))
+      end
+
+      expected =
+        0..3
+        |> Enum.map(fn i -> Nx.Defn.grad(p, &fun.(&1, c[i])) end)
+        |> Nx.stack()
+        |> Nx.sum(axes: [0])
+
+      grad = Nx.Defn.grad(p, &fun.(&1, data))
+
+      assert grad.vectorized_axes == []
+      assert_all_close(grad, expected, atol: @vec_atol)
+    end
+
+    test "unvectorized parameter, a vectorized axis created inside the function" do
+      matrix = example_matrix()
+      grad = Nx.Defn.grad(matrix, fn m -> Nx.sum(Nx.pow(Nx.vectorize(m, :row), 2)) end)
+
+      assert grad.vectorized_axes == []
+      assert_all_close(grad, Nx.multiply(matrix, 2), atol: @vec_atol)
+    end
+
+    test "cotangent through elementwise operations" do
+      x = example_vector()
+      check_summed_cotangent_grad(x, &Nx.sin/1)
+      check_summed_cotangent_grad(x, &Nx.multiply(&1, Nx.tensor([1.0, 2.0, 3.0])))
+      check_summed_cotangent_grad(x, &Nx.select(Nx.greater(&1, 0.5), &1, Nx.multiply(&1, 2)))
+      check_summed_cotangent_grad(x, &Nx.clip(&1, 0.4, 1.0))
+    end
+
+    test "cotangent through shape operations" do
+      x = example_vector()
+      matrix = example_wide_matrix()
+      check_summed_cotangent_grad(x, &Nx.reverse/1)
+      check_summed_cotangent_grad(matrix, &Nx.reshape(&1, {3, 2}))
+      check_summed_cotangent_grad(matrix, &Nx.transpose/1)
+      check_summed_cotangent_grad(x, &Nx.stack([&1[0], &1[1], &1[2]]))
+      check_summed_cotangent_grad(x, &Nx.concatenate([&1, &1]))
+    end
+
+    test "cotangent through slicing and padding" do
+      x = example_vector()
+      check_summed_cotangent_grad(x, &Nx.slice(&1, [0], [2]))
+      check_summed_cotangent_grad(x, &Nx.pad(&1, 0.0, [{1, 1, 0}]))
+      check_summed_cotangent_grad(x, &Nx.put_slice(Nx.broadcast(0.0, {4}), [1], &1))
+    end
+
+    test "cotangent through indexing and sorting" do
+      x = example_vector()
+      check_summed_cotangent_grad(x, &Nx.take(&1, Nx.tensor([2, 0, 0])))
+      check_summed_cotangent_grad(x, &Nx.gather(&1, Nx.tensor([[2], [0]])))
+      check_summed_cotangent_grad(x, &Nx.sort/1)
+      check_summed_cotangent_grad(x, &Nx.cumulative_sum/1)
+    end
+
+    test "cotangent through dot and outer" do
+      x = example_vector()
+      matrix = example_wide_matrix()
+      weights = example_weights()
+      check_summed_cotangent_grad(x, &Nx.dot(&1, weights))
+      check_summed_cotangent_grad(matrix, &Nx.dot(&1, weights))
+      check_summed_cotangent_grad(x, &Nx.outer(&1, &1))
+    end
+
+    test "cotangent through reductions and windows" do
+      x = example_vector()
+      matrix = example_wide_matrix()
+      check_summed_cotangent_grad(matrix, &Nx.reduce_max(&1, axes: [1]))
+      check_summed_cotangent_grad(x, &Nx.reduce_max(&1, axes: [0], keep_axes: true))
+      check_summed_cotangent_grad(x, &Nx.window_sum(&1, {2}))
+    end
+
+    test "broadcast_vectors gives one gradient per entry" do
+      p = example_vector()
+      c = example_data()
+      data = Nx.vectorize(c, :example)
+      [param, _data] = Nx.broadcast_vectors([p, data])
+
+      assert_equal(Nx.Defn.grad(param, fn p -> Nx.dot(data, p) end), data)
+
+      assert_equal(
+        Nx.Defn.grad(param, fn p -> Nx.sum(Nx.multiply(Nx.stack([p[0], p[1], p[2]]), data)) end),
+        data
+      )
+    end
+
+    test "per-entry gradients add up to the unvectorized gradient" do
+      p = example_vector()
+      c = example_data()
+      data = Nx.vectorize(c, :example)
+      [param, _data] = Nx.broadcast_vectors([p, data])
+      fun = fn p -> Nx.sum(Nx.tanh(Nx.dot(data, p))) end
+
+      per_entry = Nx.Defn.grad(param, fun)
+      summed = Nx.Defn.grad(p, fun)
+
+      assert per_entry.vectorized_axes == [example: 4]
+      assert summed.vectorized_axes == []
+
+      assert_all_close(
+        Nx.sum(Nx.devectorize(per_entry, keep_names: false), axes: [0]),
+        summed,
+        atol: @vec_atol
+      )
     end
   end
 

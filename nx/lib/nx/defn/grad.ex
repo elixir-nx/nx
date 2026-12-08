@@ -5,8 +5,6 @@ defmodule Nx.Defn.Grad do
   alias Nx.Tensor, as: T
 
   def transform(to_grad, fun, transform) do
-    to_grad = apply_boundary_broadcast(to_grad)
-
     {to_grad, ids} =
       Composite.traverse(to_grad, %{}, fn to_grad, ids ->
         to_grad =
@@ -93,7 +91,9 @@ defmodule Nx.Defn.Grad do
     batch_count = length(output_vectorized_axes)
     to_grad_ids = {to_grad, ids, batch_count}
 
-    # Seed the backward pass in devectorized space.
+    # Seed the backward pass in devectorized space. There, vectorized axes are
+    # ordinary leading dimensions, so a variable that lacks some of the output's
+    # vectorized axes gets its gradient summed over them.
     devec_expr = Nx.devectorize(transformed_expr, keep_names: false)
     grads = %{transformed_expr.data.id => [constant(1.0, devec_expr)]}
 
@@ -102,7 +102,7 @@ defmodule Nx.Defn.Grad do
         to_grad,
         {nodes, grads},
         fn node, acc ->
-          to_grad(node, to_grad_ids, parents, acc, output_vectorized_axes)
+          to_grad(node, to_grad_ids, parents, acc)
         end
       )
 
@@ -112,21 +112,6 @@ defmodule Nx.Defn.Grad do
   defp constant(float, %T{shape: shape} = t) do
     names = List.duplicate(nil, tuple_size(shape))
     Expr.constant(%{t | names: names, type: Nx.Type.to_floating(t.type)}, float, [])
-  end
-
-  # Align heterogenous vectorized inputs to the union of vec axes — matching
-  # the implicit alignment the forward pass already performs, so the grad
-  # recursion sees a homogeneous case.
-  defp apply_boundary_broadcast(to_grad) do
-    case Composite.flatten_list([to_grad]) do
-      [_ | _] = flat ->
-        broadcast = Nx.broadcast_vectors(flat)
-        {result, []} = Composite.traverse(to_grad, broadcast, fn _, [h | t] -> {h, t} end)
-        result
-
-      _ ->
-        to_grad
-    end
   end
 
   defp validate_expr!(%T{data: %Expr{}} = expr) do
@@ -275,7 +260,7 @@ defmodule Nx.Defn.Grad do
 
   ## Recursion
 
-  defp to_grad(arg, to_grad_ids, parents, acc, output_vectorized_axes) do
+  defp to_grad(arg, to_grad_ids, parents, acc) do
     id = arg.data.id
     acc = traverse_parents(__MODULE__, to_grad_ids, parents, acc)
     acc = traverse_parents(id, to_grad_ids, parents, acc)
@@ -310,11 +295,6 @@ defmodule Nx.Defn.Grad do
             true ->
               Nx.vectorize(res, arg.vectorized_axes)
           end
-
-        arg.vectorized_axes == [] and output_vectorized_axes != [] and
-            (tuple_size(res.shape) > tuple_size(arg.shape) or
-               Enum.any?(res.names, &(&1 in Keyword.keys(output_vectorized_axes)))) ->
-          Nx.revectorize(res, output_vectorized_axes, revec_opts)
 
         true ->
           # In rare cases (notably cond), we can get a devectorized gradient (res)
@@ -449,7 +429,7 @@ defmodule Nx.Defn.Grad do
       {grad_body, _} =
         [arg]
         |> Composite.flatten_list()
-        |> Enum.map_reduce({nodes, while_grads}, &to_grad(&1, {arg, %{}, 0}, parents, &2, []))
+        |> Enum.map_reduce({nodes, while_grads}, &to_grad(&1, {arg, %{}, 0}, parents, &2))
 
       {grad_args, pos_after_grads, grad_body}
     end
@@ -542,12 +522,6 @@ defmodule Nx.Defn.Grad do
 
     to_grad_list = Composite.flatten_list([to_grad])
 
-    output_vectorized_axes =
-      case to_grad_list do
-        [%{vectorized_axes: axes} | _] -> axes
-        _ -> []
-      end
-
     clauses =
       Enum.map([{true, last} | clauses], fn {head, body} ->
         {parents, nodes} = parents_tree(body, ids, keep_names: false)
@@ -561,7 +535,7 @@ defmodule Nx.Defn.Grad do
           Enum.map_reduce(
             to_grad_list,
             {nodes, grads},
-            &to_grad(&1, to_grad_ids, parents, &2, output_vectorized_axes)
+            &to_grad(&1, to_grad_ids, parents, &2)
           )
 
         {head, graded}
@@ -688,13 +662,13 @@ defmodule Nx.Defn.Grad do
     [{expr, g}]
   end
 
-  defp grad(:select, [pred, on_true, on_false], ans, g, batch_count) do
+  defp grad(:select, [pred, on_true, on_false], ans, g, _batch_count) do
     d_on_true = Nx.select(pred, g, Expr.tensor(0.0))
     d_on_false = Nx.select(pred, Expr.tensor(0.0), g)
 
     [
-      unbroadcast(on_true, d_on_true, ans, batch_count),
-      unbroadcast(on_false, d_on_false, ans, batch_count)
+      unbroadcast(on_true, d_on_true, ans),
+      unbroadcast(on_false, d_on_false, ans)
     ]
   end
 
@@ -735,16 +709,8 @@ defmodule Nx.Defn.Grad do
     [{x, Nx.broadcast(g, x.shape, axes: Nx.axes(x.shape) -- axes)}]
   end
 
-  defp grad(:reshape, [x], _ans, g, batch_count) do
-    g =
-      if batch_count > 0 and Nx.size(g) > Nx.size(x) do
-        batch_dims = g.shape |> Tuple.to_list() |> Enum.take(batch_count)
-        Nx.reshape(g, List.to_tuple(batch_dims ++ Tuple.to_list(x.shape)))
-      else
-        Nx.reshape(g, x)
-      end
-
-    [{x, g}]
+  defp grad(:reshape, [x], _ans, g, _batch_count) do
+    [{x, Nx.reshape(g, x)}]
   end
 
   defp grad(:transpose, [x, axes], _ans, g, _batch_count) do
@@ -1003,49 +969,49 @@ defmodule Nx.Defn.Grad do
     [{t, g}]
   end
 
-  defp grad(:add, [x, y], ans, g, batch_count) do
+  defp grad(:add, [x, y], ans, g, _batch_count) do
     if x.data.id == y.data.id do
       [{x, Nx.multiply(g, 2.0)}]
     else
-      [unbroadcast(x, g, ans, batch_count), unbroadcast(y, g, ans, batch_count)]
+      [unbroadcast(x, g, ans), unbroadcast(y, g, ans)]
     end
   end
 
-  defp grad(:subtract, [x, y], ans, g, batch_count) do
-    [unbroadcast(x, g, ans, batch_count), unbroadcast(y, Nx.negate(g), ans, batch_count)]
+  defp grad(:subtract, [x, y], ans, g, _batch_count) do
+    [unbroadcast(x, g, ans), unbroadcast(y, Nx.negate(g), ans)]
   end
 
-  defp grad(:multiply, [x, y], ans, g, batch_count) do
+  defp grad(:multiply, [x, y], ans, g, _batch_count) do
     if x.data.id == y.data.id do
       [{x, Nx.multiply(g, Nx.multiply(2.0, x))}]
     else
       [
-        unbroadcast(x, Nx.multiply(g, y), ans, batch_count),
-        unbroadcast(y, Nx.multiply(g, x), ans, batch_count)
+        unbroadcast(x, Nx.multiply(g, y), ans),
+        unbroadcast(y, Nx.multiply(g, x), ans)
       ]
     end
   end
 
-  defp grad(:divide, [x, y], ans, g, batch_count) do
+  defp grad(:divide, [x, y], ans, g, _batch_count) do
     [
-      unbroadcast(x, Nx.divide(g, y), ans, batch_count),
-      unbroadcast(y, Nx.multiply(g, Nx.negate(Nx.divide(ans, y))), ans, batch_count)
+      unbroadcast(x, Nx.divide(g, y), ans),
+      unbroadcast(y, Nx.multiply(g, Nx.negate(Nx.divide(ans, y))), ans)
     ]
   end
 
-  defp grad(:remainder, [x, y], ans, g, batch_count) do
+  defp grad(:remainder, [x, y], ans, g, _batch_count) do
     [
-      unbroadcast(x, g, ans, batch_count),
-      unbroadcast(y, Nx.multiply(g, Nx.negate(Nx.floor(Nx.divide(x, y)))), ans, batch_count)
+      unbroadcast(x, g, ans),
+      unbroadcast(y, Nx.multiply(g, Nx.negate(Nx.floor(Nx.divide(x, y)))), ans)
     ]
   end
 
-  defp grad(:pow, [x, y], ans, g, batch_count) do
+  defp grad(:pow, [x, y], ans, g, _batch_count) do
     case y do
       %T{data: %Expr{op: :constant, args: [y]}} ->
         exponent = if y == 0.0, do: 1.0, else: y - 1.0
         gx = Nx.multiply(y, Nx.pow(x, exponent))
-        [unbroadcast(x, Nx.multiply(g, gx), ans, batch_count)]
+        [unbroadcast(x, Nx.multiply(g, gx), ans)]
 
       %{} ->
         exponent = Nx.select(Nx.equal(y, 0.0), 1.0, Nx.subtract(y, 1.0))
@@ -1055,22 +1021,22 @@ defmodule Nx.Defn.Grad do
         gy = Nx.multiply(Nx.log(base), ans)
 
         [
-          unbroadcast(x, Nx.multiply(g, gx), ans, batch_count),
-          unbroadcast(y, Nx.multiply(g, gy), ans, batch_count)
+          unbroadcast(x, Nx.multiply(g, gx), ans),
+          unbroadcast(y, Nx.multiply(g, gy), ans)
         ]
     end
   end
 
-  defp grad(:atan2, [x, y], ans, g, batch_count) do
+  defp grad(:atan2, [x, y], ans, g, _batch_count) do
     den = Nx.add(Nx.multiply(x, x), Nx.multiply(y, y))
 
     [
-      unbroadcast(x, Nx.multiply(g, Nx.divide(y, den)), ans, batch_count),
-      unbroadcast(y, Nx.multiply(g, Nx.negate(Nx.divide(x, den))), ans, batch_count)
+      unbroadcast(x, Nx.multiply(g, Nx.divide(y, den)), ans),
+      unbroadcast(y, Nx.multiply(g, Nx.negate(Nx.divide(x, den))), ans)
     ]
   end
 
-  defp grad(op, [x, y], ans, g, batch_count) when op in [:min, :max] do
+  defp grad(op, [x, y], ans, g, _batch_count) when op in [:min, :max] do
     lhs =
       Nx.divide(
         Nx.select(Nx.equal(x, ans), 1.0, 0.0),
@@ -1084,8 +1050,8 @@ defmodule Nx.Defn.Grad do
       )
 
     [
-      unbroadcast(x, Nx.multiply(g, lhs), ans, batch_count),
-      unbroadcast(y, Nx.multiply(g, rhs), ans, batch_count)
+      unbroadcast(x, Nx.multiply(g, lhs), ans),
+      unbroadcast(y, Nx.multiply(g, rhs), ans)
     ]
   end
 
@@ -1706,36 +1672,14 @@ defmodule Nx.Defn.Grad do
 
   ## General helpers
 
-  defp unbroadcast(%{shape: shape} = x, res, %{shape: shape}, _batch_count), do: {x, res}
+  defp unbroadcast(%{shape: shape} = x, res, %{shape: shape}), do: {x, res}
 
-  defp unbroadcast(x, res, %{shape: new_shape}, batch_count) do
-    # Preserve batch dims when x doesn't already have them: fewer dims than
-    # batch_count, or leading 1s that expand against a larger batch. Leading 1s
-    # that already match the result are a real size-1 vec prefix — leave them.
-    batch_offset =
-      cond do
-        batch_count == 0 ->
-          0
-
-        tuple_size(x.shape) < batch_count ->
-          batch_count
-
-        tuple_size(new_shape) >= batch_count and
-            Enum.all?(
-              0..(batch_count - 1)//1,
-              &(elem(x.shape, &1) == 1 and elem(new_shape, &1) > 1)
-            ) ->
-          batch_count
-
-        true ->
-          0
-      end
-
+  defp unbroadcast(x, res, %{shape: new_shape}) do
     axes = Nx.Shape.broadcast_axes(x.shape, new_shape)
-    {x, grad_broadcast(x, new_shape, axes, res, batch_offset)}
+    {x, grad_broadcast(x, new_shape, axes, res)}
   end
 
-  defp grad_broadcast(x, shape, axes, g, batch_offset \\ 0) do
+  defp grad_broadcast(x, shape, axes, g) do
     implicit_axes =
       for {a, i} <- Enum.with_index(axes),
           elem(shape, a) != 1 and elem(x.shape, i) == 1,
@@ -1743,10 +1687,6 @@ defmodule Nx.Defn.Grad do
 
     {implicit_axes, broadcast_axes} = Enum.unzip(implicit_axes)
     explicit_axes = Nx.axes(shape) -- axes
-
-    # Skip batch dims — they should be preserved, not summed
-    implicit_axes = Enum.filter(implicit_axes, &(&1 >= batch_offset))
-    explicit_axes = Enum.filter(explicit_axes, &(&1 >= batch_offset))
 
     g =
       case explicit_axes ++ implicit_axes do
@@ -1757,14 +1697,6 @@ defmodule Nx.Defn.Grad do
     case broadcast_axes do
       [] ->
         g
-
-      _ when batch_offset > 0 ->
-        # g has batch dims that x.shape doesn't — broadcast inner dims only
-        batch_dims = g.shape |> Tuple.to_list() |> Enum.take(batch_offset)
-        inner_target = List.to_tuple(batch_dims ++ Tuple.to_list(x.shape))
-        inner_axes = Enum.map(Nx.axes(x.shape), &(&1 + batch_offset))
-        keep_axes = inner_axes -- Enum.map(broadcast_axes, &(&1 + batch_offset))
-        Nx.broadcast(g, inner_target, axes: Enum.to_list(0..(batch_offset - 1)) ++ keep_axes)
 
       _ ->
         Nx.broadcast(g, x.shape, axes: Nx.axes(x.shape) -- broadcast_axes)
