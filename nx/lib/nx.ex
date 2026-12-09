@@ -5938,8 +5938,21 @@ defmodule Nx do
 
         target_names = List.duplicate(nil, n + size) ++ names
 
+        # The reshape below only adds axes of size 1, so the vectorized
+        # axes of the tensor must already be in canonical order.
+        current_names = Keyword.keys(current_axes)
+        offset = length(current_names)
+
+        canonical_order =
+          for {name, _} <- canonical_vectorized_axes,
+              index = Enum.find_index(current_names, &(&1 == name)),
+              do: index
+
+        inner_axes = Enum.to_list(offset..(offset + tuple_size(shape) - 1)//1)
+
         t
-        |> devectorize()
+        |> devectorize(keep_names: false)
+        |> transpose(axes: canonical_order ++ inner_axes)
         |> reshape(target_shape, names: target_names)
     end)
   end

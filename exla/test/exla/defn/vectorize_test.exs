@@ -137,16 +137,26 @@ defmodule EXLA.Defn.VectorizeTest do
       base_2 = Nx.iota({1, 2, 3, 1, 3})
       v2 = base_2 |> Nx.vectorize(:x) |> Nx.vectorize(:y) |> Nx.vectorize(:rows)
 
-      base = Nx.concatenate([base, base], axis: 1) |> Nx.reshape({1, 2, 3, 1, 3})
-
+      # v2 has its axes in the order [x, y, rows], the result has [rows, x, y]
       result =
-        Nx.add(base, base_2)
-        |> Nx.reshape({3, 1, 2, 1, 3})
+        base
+        |> Nx.reshape({3, 1, 1, 1, 3})
+        |> Nx.add(Nx.transpose(base_2, axes: [2, 0, 1, 3, 4]))
         |> Nx.vectorize(:rows)
         |> Nx.vectorize(:x)
         |> Nx.vectorize(:y)
 
       assert_equal(result, add(vectorized, v2))
+    end
+
+    test "addition by vectorized with common axes in a different order" do
+      rows_then_cols = Nx.tensor([[1, 2], [3, 4], [5, 6]]) |> Nx.vectorize(rows: 3, cols: 2)
+      cols = Nx.tensor([10, 20]) |> Nx.vectorize(:cols)
+
+      assert_equal(
+        add(cols, rows_then_cols),
+        Nx.tensor([[11, 13, 15], [22, 24, 26]]) |> Nx.vectorize(cols: 2, rows: 3)
+      )
     end
   end
 

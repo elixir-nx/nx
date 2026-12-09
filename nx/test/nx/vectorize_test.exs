@@ -149,16 +149,36 @@ defmodule Nx.VectorizeTest do
       base_2 = Nx.iota({1, 2, 3, 1, 3})
       v2 = base_2 |> Nx.vectorize(:x) |> Nx.vectorize(:y) |> Nx.vectorize(:rows)
 
-      base = Nx.concatenate([@base, @base], axis: 1) |> Nx.reshape({1, 2, 3, 1, 3})
-
+      # v2 has its axes in the order [x, y, rows], the result has [rows, x, y]
       result =
-        Nx.add(base, base_2)
-        |> Nx.reshape({3, 1, 2, 1, 3})
+        @base
+        |> Nx.reshape({3, 1, 1, 1, 3})
+        |> Nx.add(Nx.transpose(base_2, axes: [2, 0, 1, 3, 4]))
         |> Nx.vectorize(:rows)
         |> Nx.vectorize(:x)
         |> Nx.vectorize(:y)
 
       assert result == Nx.add(@vectorized, v2)
+    end
+
+    test "addition by vectorized with common axes in a different order" do
+      rows_then_cols = Nx.tensor([[1, 2], [3, 4], [5, 6]]) |> Nx.vectorize(rows: 3, cols: 2)
+      cols = Nx.tensor([10, 20]) |> Nx.vectorize(:cols)
+
+      # Each entry of rows_then_cols is added to the entry of cols with the same :cols index
+      assert Nx.add(rows_then_cols, cols) ==
+               Nx.tensor([[11, 22], [13, 24], [15, 26]]) |> Nx.vectorize(rows: 3, cols: 2)
+
+      assert Nx.add(cols, rows_then_cols) ==
+               Nx.tensor([[11, 13, 15], [22, 24, 26]]) |> Nx.vectorize(cols: 2, rows: 3)
+    end
+
+    test "addition by vectorized with common axes of the same size in a different order" do
+      rows_then_cols = Nx.tensor([[1, 2], [3, 4]]) |> Nx.vectorize(rows: 2, cols: 2)
+      cols = Nx.tensor([10, 20]) |> Nx.vectorize(:cols)
+
+      assert Nx.add(cols, rows_then_cols) ==
+               Nx.tensor([[11, 13], [22, 24]]) |> Nx.vectorize(cols: 2, rows: 2)
     end
   end
 
@@ -267,11 +287,11 @@ defmodule Nx.VectorizeTest do
       base_2 = Nx.iota({1, 2, 3, 1, 3})
       v2 = base_2 |> Nx.vectorize(:x) |> Nx.vectorize(:y) |> Nx.vectorize(:rows)
 
-      base = Nx.concatenate([@base, @base], axis: 1) |> Nx.reshape({1, 2, 3, 1, 3})
-
+      # v2 has its axes in the order [x, y, rows], the result has [rows, x, y]
       result =
-        Nx.equal(base, base_2)
-        |> Nx.reshape({3, 1, 2, 1, 3})
+        @base
+        |> Nx.reshape({3, 1, 1, 1, 3})
+        |> Nx.equal(Nx.transpose(base_2, axes: [2, 0, 1, 3, 4]))
         |> Nx.vectorize(:rows)
         |> Nx.vectorize(:x)
         |> Nx.vectorize(:y)
@@ -486,8 +506,8 @@ defmodule Nx.VectorizeTest do
       assert double_x_triple_y_n_times(x, y, n) == {
                Nx.vectorize(
                  ~MAT[
-                   8 16 24
-                   64 80 96
+                   8 24 40
+                   32 64 96
                  ],
                  pred: 2,
                  other: 3
@@ -735,6 +755,26 @@ defmodule Nx.VectorizeTest do
             ], pred1: 3, pred2: 2)
     end
 
+    test "vectorized pred and clause with common axes in a different order" do
+      pred = Nx.vectorize(~VEC[1 0], :pred)
+      clause = Nx.vectorize(~MAT[
+        1 2
+        3 4
+        5 6
+      ], other: 3, pred: 2)
+
+      io =
+        ExUnit.CaptureIO.capture_io(fn ->
+          assert vectorized_if(pred, clause, 0) ==
+                   Nx.vectorize(~MAT[
+                     1 3 5
+                     0 0 0
+                   ], pred: 2, other: 3)
+        end)
+
+      assert io =~ "if: "
+    end
+
     test "vectorized pred with number literal" do
       t = Nx.tensor([1, 2]) |> Nx.vectorize(:x)
 
@@ -822,6 +862,42 @@ defmodule Nx.VectorizeTest do
         ])
 
       assert result == Nx.vectorize(expected, a: 2, b: 3)
+    end
+  end
+
+  describe "reshape_vectors" do
+    test "keeps each entry under its axis names when the axes are in a different order" do
+      cols = Nx.tensor([10, 20]) |> Nx.vectorize(:cols)
+      rows_then_cols = Nx.tensor([[1, 2], [3, 4], [5, 6]]) |> Nx.vectorize(rows: 3, cols: 2)
+
+      assert [reshaped_cols, reshaped] = Nx.reshape_vectors([cols, rows_then_cols])
+
+      assert reshaped_cols == Nx.tensor([[10], [20]]) |> Nx.vectorize(cols: 2, rows: 1)
+      assert reshaped == Nx.tensor([[1, 3, 5], [2, 4, 6]]) |> Nx.vectorize(cols: 2, rows: 3)
+    end
+
+    test "keeps the inner shape when the axes are in a different order" do
+      first = Nx.iota({2, 3, 4}) |> Nx.vectorize(x: 2, y: 3)
+      second = Nx.iota({3, 2, 4}) |> Nx.vectorize(y: 3, x: 2)
+
+      assert [^first, reshaped] = Nx.reshape_vectors([first, second])
+
+      assert reshaped ==
+               Nx.iota({3, 2, 4}) |> Nx.transpose(axes: [1, 0, 2]) |> Nx.vectorize(x: 2, y: 3)
+    end
+  end
+
+  describe "broadcast_vectors" do
+    test "keeps each entry under its axis names when the axes are in a different order" do
+      cols = Nx.tensor([10, 20]) |> Nx.vectorize(:cols)
+      rows_then_cols = Nx.tensor([[1, 2], [3, 4], [5, 6]]) |> Nx.vectorize(rows: 3, cols: 2)
+
+      assert [broadcast_cols, broadcast] = Nx.broadcast_vectors([cols, rows_then_cols])
+
+      assert broadcast_cols ==
+               Nx.tensor([[10, 10, 10], [20, 20, 20]]) |> Nx.vectorize(cols: 2, rows: 3)
+
+      assert broadcast == Nx.tensor([[1, 3, 5], [2, 4, 6]]) |> Nx.vectorize(cols: 2, rows: 3)
     end
   end
 
