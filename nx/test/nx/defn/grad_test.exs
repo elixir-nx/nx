@@ -7300,6 +7300,68 @@ defmodule Nx.Defn.GradTest do
       end)
     end
 
+    test "unvectorized parameter, solve" do
+      matrix = Nx.tensor([[1.0, 0.5], [0.7, 2.0]])
+      data = Nx.tensor([[[1.5, 0.6], [0.9, 1.2]], [[0.8, 1.1], [1.3, 0.7]]])
+
+      check_summed_grad(matrix, data, fn a, b ->
+        Nx.sum(Nx.LinAlg.solve(Nx.add(Nx.multiply(a, b), Nx.eye(2)), b))
+      end)
+    end
+
+    test "unvectorized batch of matrices, triangular_solve scaled by vectorized data" do
+      lower =
+        Nx.tensor([
+          [[2.0, 0.0, 0.0], [1.0, 3.0, 0.0], [0.5, 1.0, 4.0]],
+          [[1.0, 0.0, 0.0], [2.0, 2.0, 0.0], [1.0, 0.5, 3.0]]
+        ])
+
+      rhs = Nx.iota({2, 3, 2}, type: :f32)
+      scales = Nx.tensor([1.0, 2.0, 3.0, 0.5])
+
+      check_summed_grad(lower, scales, fn a, scale ->
+        Nx.multiply(Nx.sum(Nx.LinAlg.triangular_solve(a, rhs)), scale)
+      end)
+    end
+
+    test "triangular_solve with fewer vectorized axes than the output" do
+      lower_devec =
+        Nx.tensor([
+          [[2.0, 0.0, 0.0], [1.0, 3.0, 0.0], [0.5, 1.0, 4.0]],
+          [[1.0, 0.0, 0.0], [2.0, 2.0, 0.0], [1.0, 0.5, 3.0]]
+        ])
+
+      lower = Nx.vectorize(lower_devec, :foo)
+      scale = Nx.tensor([1.0, 2.0, 3.0, 4.0]) |> Nx.vectorize(:bar)
+      rhs = Nx.tensor([[1.0, 2.0], [3.0, 4.0], [5.0, 6.0]])
+
+      solve_sum = fn a -> Nx.sum(Nx.LinAlg.triangular_solve(a, rhs)) end
+
+      {grad_lower, grad_scale} =
+        Nx.Defn.grad({lower, scale}, fn {a, scale} -> Nx.multiply(solve_sum.(a), scale) end)
+
+      # scale sums to 10 over :bar
+      expected_lower =
+        Nx.stack([
+          Nx.Defn.grad(lower_devec[0], solve_sum),
+          Nx.Defn.grad(lower_devec[1], solve_sum)
+        ])
+        |> Nx.multiply(10.0)
+
+      expected_scale = Nx.add(solve_sum.(lower_devec[0]), solve_sum.(lower_devec[1]))
+
+      assert grad_lower.vectorized_axes == [foo: 2]
+      assert grad_scale.vectorized_axes == [bar: 4]
+
+      Nx.Testing.assert_all_close(Nx.devectorize(grad_lower), expected_lower, atol: @vec_atol)
+
+      Nx.Testing.assert_all_close(
+        Nx.devectorize(grad_scale),
+        Nx.broadcast(expected_scale, {4}),
+        atol: @vec_atol
+      )
+    end
+
     test "unvectorized parameter, cond and while" do
       p = example_vector()
       c = example_data()

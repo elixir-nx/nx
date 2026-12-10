@@ -1274,19 +1274,13 @@ defmodule Nx.Defn.Grad do
   defp grad(:fft, args, ans, g, _batch_count), do: grad_fft(:fft, args, ans, g)
   defp grad(:ifft, args, ans, g, _batch_count), do: grad_fft(:ifft, args, ans, g)
 
-  defp grad(:triangular_solve, [a_input, b_input, opts], x_input, g, batch_count) do
-    vectorized_axes = batch_vectorized_axes(b_input, batch_count)
-
-    a = revectorize_batch_axes(a_input, vectorized_axes)
-    x = revectorize_batch_axes(x_input, vectorized_axes)
-    g = revectorize_batch_axes(g, vectorized_axes)
-
+  defp grad(:triangular_solve, [a_input, b_input, opts], x, g, _batch_count) do
     # When b is a (possibly batched) vector, its rank is one less than a's.
     # Add a unit axis so the backward math below can treat it as a matrix;
     # the axis is removed from db at the end.
     b_rank_correction_axis =
       cond do
-        Nx.rank(x) != Nx.rank(a) - 1 -> nil
+        Nx.rank(x) != Nx.rank(a_input) - 1 -> nil
         opts[:left_side] -> -1
         true -> -2
       end
@@ -1304,9 +1298,9 @@ defmodule Nx.Defn.Grad do
     # This means we can bifurcate the code through the left_side option
     a =
       case opts[:transform_a] do
-        :none -> a
-        :transpose -> transpose_matrix(a)
-        :conjugate -> Nx.conjugate(a)
+        :none -> a_input
+        :transpose -> transpose_matrix(a_input)
+        :conjugate -> Nx.conjugate(a_input)
       end
 
     # a is triangular after transform_a; invert(A^H) via triangular_solve.
@@ -1378,9 +1372,6 @@ defmodule Nx.Defn.Grad do
       end
 
     db = if b_rank_correction_axis, do: Nx.squeeze(db, axes: [b_rank_correction_axis]), else: db
-
-    da = Nx.devectorize(da, keep_names: false)
-    db = Nx.devectorize(db, keep_names: false)
 
     [{a_input, da}, {b_input, db}]
   end
@@ -1702,54 +1693,6 @@ defmodule Nx.Defn.Grad do
         Nx.broadcast(g, x.shape, axes: Nx.axes(x.shape) -- broadcast_axes)
     end
   end
-
-  defp batch_vectorized_axes(_tensor, 0), do: []
-
-  defp batch_vectorized_axes(%T{shape: shape, names: names}, batch_count) do
-    batch_sizes = shape |> Tuple.to_list() |> Enum.take(batch_count)
-    batch_names = Enum.take(names, batch_count)
-    Enum.zip(batch_names, batch_sizes)
-  end
-
-  defp revectorize_batch_axes(tensor, []), do: tensor
-
-  defp revectorize_batch_axes(%T{shape: shape} = tensor, vectorized_axes) do
-    batch_count = length(vectorized_axes)
-    expected_sizes = Enum.map(vectorized_axes, &elem(&1, 1))
-    shape_l = Tuple.to_list(shape)
-
-    # Captured non-vectorized operands (e.g. `a` when only `b` is vectorized) do not
-    # carry a batch prefix — leave them alone. If a leading prefix is present and
-    # broadcast-compatible but not equal, fail loudly instead of silently skipping.
-    if tuple_size(shape) < batch_count do
-      tensor
-    else
-      {batch_sizes, rest_shape} = Enum.split(shape_l, batch_count)
-
-      cond do
-        batch_sizes == expected_sizes ->
-          Nx.revectorize(tensor, vectorized_axes, target_shape: List.to_tuple(rest_shape))
-
-        batch_axes_broadcastable?(batch_sizes, expected_sizes) ->
-          raise ArgumentError,
-                "cannot revectorize batch axes for grad: leading shape " <>
-                  "#{inspect(List.to_tuple(batch_sizes))} is broadcastable to " <>
-                  "#{inspect(List.to_tuple(expected_sizes))} but not equal; " <>
-                  "got tensor shape #{inspect(shape)}"
-
-        true ->
-          tensor
-      end
-    end
-  end
-
-  defp batch_axes_broadcastable?(batch_sizes, expected_sizes)
-       when length(batch_sizes) == length(expected_sizes) do
-    Enum.zip(batch_sizes, expected_sizes)
-    |> Enum.all?(fn {size, expected} -> size == 1 or size == expected end)
-  end
-
-  defp batch_axes_broadcastable?(_, _), do: false
 
   defp reduce_g(x, opts, g) do
     axes = opts[:axes]
