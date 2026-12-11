@@ -528,9 +528,10 @@ defmodule Nx.Defn do
   @doc """
   Computes the gradient of the given `var` on `fun`.
 
-  The result of the `grad` function must be a scalar tensor.
-  If a non-scalar tensor is given, it is assumed the additional
-  dimensions are batch dimensions.
+  The result of the `grad` function should be a scalar tensor.
+  If it returns a tensor with more than one entry, `grad` differentiates
+  the sum of all its entries. To weight the entries differently, multiply
+  the result by a constant tensor and sum it yourself.
 
   ## Examples
 

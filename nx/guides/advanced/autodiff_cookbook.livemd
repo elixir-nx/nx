@@ -1,0 +1,485 @@
+# Automatic Differentiation Cookbook
+
+```elixir
+Mix.install([
+  {:nx, "~> 1.0"}
+])
+```
+
+## Introduction
+
+The [Automatic Differentiation](automatic_differentiation.livemd) guide shows how to use `Nx.Defn.grad/2` on a scalar function.
+This guide collects recipes for the cases that come up next: choosing the weights of the output, differentiating once more, getting one gradient per example, controlling what is differentiated, and differentiating through control flow.
+
+Every recipe uses only `Nx.Defn.grad/2`, `Nx.Defn.Kernel.stop_grad/1`, `Nx.Defn.Kernel.custom_grad/3` and plain tensor operations.
+There are no `jvp`, `jacobian` or `hessian` functions in Nx at the moment, so the recipes build the products they need out of `grad`.
+If such functions are added later, they will replace the patterns shown here.
+
+The recipes call `grad` inside `defn`, so that operators such as `*` and `**` work on tensors.
+Outside of `defn`, use `Nx.multiply/2`, `Nx.pow/2` and so on inside the function you pass to `Nx.Defn.grad/2`.
+
+Each recipe ends with a note about its cost or a way to misuse it.
+Names from other libraries are given for orientation only. The Nx function is not always a one-to-one replacement.
+
+## What grad does with a non-scalar output
+
+`Nx.Defn.grad/2` is defined for functions that return a scalar.
+If the function returns a tensor with more entries, Nx differentiates the sum of all entries of the output.
+Take a function from two numbers to two numbers:
+
+$$
+f(x_0, x_1) = (x_0 x_1,\ 3 x_1)
+$$
+
+Its Jacobian at $(2, 5)$ has the rows $(5, 2)$ and $(0, 3)$.
+The sum of the rows is $(5, 5)$, and that is what `grad` returns:
+
+```elixir
+defmodule NonScalar do
+  import Nx.Defn
+
+  defn f(x) do
+    Nx.stack([x[0] * x[1], x[1] * 3.0])
+  end
+
+  defn grad_f(x) do
+    grad(x, &f/1)
+  end
+end
+
+NonScalar.grad_f(Nx.tensor([2.0, 5.0]))
+```
+
+This is the same as asking for the gradient of `Nx.sum(f(x))`.
+The next recipe shows how to use weights other than all ones.
+
+> #### No warning for non-scalar outputs {: .warning}
+>
+> Nothing warns you when the output is not a scalar.
+> If you expected a Jacobian, you got its column sums.
+> Reduce the output yourself, or use one of the recipes below, to make the intent explicit.
+
+## Vector-Jacobian product with a chosen cotangent
+
+A vector-Jacobian product (called `vjp` in JAX) multiplies a Jacobian from the left with a vector.
+That vector is the cotangent, and it has the shape of the output.
+It is also the quantity that reverse-mode differentiation passes backwards through a function.
+
+Since `grad` sums the outputs, weighting each output by the cotangent before summing gives the product.
+Here `f` maps three numbers to two, so its Jacobian has shape `{2, 3}` and the cotangent has two entries:
+
+```elixir
+defmodule VJP do
+  import Nx.Defn
+
+  defn f(x) do
+    Nx.stack([Nx.sum(Nx.sin(x) * x), Nx.sum(x ** 2)])
+  end
+
+  defn vjp(x, cotangent) do
+    grad(x, fn x -> Nx.sum(f(x) * cotangent) end)
+  end
+end
+
+x = Nx.tensor([0.3, 0.7, 1.1], type: :f64)
+cotangent = Nx.tensor([1.0, -2.0], type: :f64)
+
+VJP.vjp(x, cotangent)
+```
+
+The cotangent is an argument of `vjp`, not of the function that is differentiated, so it is treated as a constant.
+With a cotangent of all ones, the result is the same as the sum of the outputs from the previous recipe.
+
+**Cost:** one forward and one backward pass through `f`, whatever the size of the output.
+To get a full Jacobian this way you need one product for each output entry.
+
+## Jacobian-vector product with two nested grads
+
+A Jacobian-vector product (called `jvp` in JAX) multiplies the Jacobian from the right with a vector of the shape of the input.
+It tells you how the output changes when the input moves in a given direction.
+
+Nx differentiates in reverse mode only, but the product can be built from two calls to `grad`.
+The inner `grad` is the product from the previous recipe, $u^T J$, which is linear in the cotangent $u$.
+Multiplying it with the direction $v$ and differentiating with respect to $u$ gives $J v$.
+The cotangent starts as zeros of the output shape. Since the expression is linear in it, the value does not matter.
+
+```elixir
+defmodule JVP do
+  import Nx.Defn
+
+  defn f(x) do
+    Nx.stack([Nx.sum(Nx.sin(x) * x), Nx.sum(x ** 2)])
+  end
+
+  defn jvp(x, direction) do
+    cotangent = Nx.broadcast(0.0, f(x))
+
+    grad(cotangent, fn cotangent ->
+      vjp = grad(x, fn x -> Nx.sum(f(x) * cotangent) end)
+      Nx.sum(vjp * direction)
+    end)
+  end
+end
+
+x = Nx.tensor([0.3, 0.7, 1.1], type: :f64)
+direction = Nx.tensor([1.0, 0.0, 0.5], type: :f64)
+
+JVP.jvp(x, direction)
+```
+
+A later section checks this result against finite differences.
+
+**Cost:** this runs a backward pass inside a backward pass, so it costs more than the vector-Jacobian product, and it needs a zero tensor of the output shape.
+Avoid `while` loops inside `f` here. The cost of differentiating them is described in the control flow recipe, and nesting `grad` makes it worse.
+
+## Hessian-vector product
+
+The Hessian of a scalar function is the matrix of its second derivatives.
+For a large input you rarely want the whole matrix. A Hessian-vector product is enough for many methods, such as conjugate gradient or Newton-style optimizers.
+
+Differentiate the gradient in the direction of a vector. That is, take the gradient of `sum(grad(f)(x) * v)`:
+
+```elixir
+defmodule HVP do
+  import Nx.Defn
+
+  defn loss(x) do
+    Nx.sum(Nx.sin(x) * x ** 2)
+  end
+
+  defn hvp(x, direction) do
+    grad(x, fn x -> Nx.sum(grad(x, &loss/1) * direction) end)
+  end
+end
+
+x = Nx.tensor([0.3, 0.7, 1.1], type: :f64)
+direction = Nx.tensor([1.0, 0.0, 0.5], type: :f64)
+
+HVP.hvp(x, direction)
+```
+
+The second entry of the result is zero because the direction has no component along the second input, and this loss does not mix inputs.
+
+**Cost:** about the cost of two gradient evaluations, and no $n \times n$ matrix is ever built.
+This is the reverse-over-reverse form. The autodiff cookbook of JAX uses a forward-over-reverse form for the same product, but Nx does not have a forward mode.
+
+## Per-example gradients
+
+Training code usually averages the loss over a batch, so `grad` returns one gradient for the whole batch.
+Sometimes you need one gradient for each example, for example to clip each of them or to measure their spread.
+A loop over the examples works. With vectorization, the same function can run on all examples at once, similar to `vmap` in JAX or `torch.func.vmap` in PyTorch.
+See the [Vectorization](vectorization.livemd) guide for the details of `Nx.vectorize/2`.
+
+First a model with a loss for one example, and a gradient function over a map of parameters:
+
+```elixir
+defmodule PerExample do
+  import Nx.Defn
+
+  defn loss(params, example, target) do
+    prediction = Nx.tanh(Nx.dot(example, params["w"]) + params["b"])
+    (prediction - target) ** 2
+  end
+
+  defn grad_loss(params, example, target) do
+    grad(params, &loss(&1, example, target))
+  end
+end
+
+key = Nx.Random.key(0)
+{examples, key} = Nx.Random.normal(key, shape: {4, 3}, type: :f32)
+{targets, key} = Nx.Random.normal(key, shape: {4}, type: :f32)
+{weights, _key} = Nx.Random.normal(key, shape: {3}, type: :f32)
+
+params = %{"w" => weights, "b" => Nx.tensor(0.1)}
+```
+
+The reference result comes from a plain loop over the four examples:
+
+```elixir
+per_example_loop =
+  for index <- 0..3 do
+    PerExample.grad_loss(params, examples[index], targets[index])["w"]
+  end
+  |> Nx.stack()
+```
+
+Now vectorize the data along an axis named `:example` and call the same function.
+The parameters are not vectorized:
+
+```elixir
+vectorized_examples = Nx.vectorize(examples, :example)
+vectorized_targets = Nx.vectorize(targets, :example)
+
+grads = PerExample.grad_loss(params, vectorized_examples, vectorized_targets)
+grads["w"]
+```
+
+> #### The result is not vectorized {: .warning}
+>
+> On Nx 1.1 the result above is not vectorized.
+> It has the shape `{3}` and is the **sum** of the four per-example gradients, which you can check against the loop:
+
+```elixir
+Nx.sum(per_example_loop, axes: [0])
+```
+
+No error is raised.
+This happens when the loss contains a matrix product, such as the `Nx.dot/2` above.
+A model made only of element-wise operations returns one gradient per example.
+Because the behavior may change in a later version, compare against a loop on a small batch before relying on the shape you get.
+
+To get one gradient per example, give the parameters the same vectorized axis as the data.
+`Nx.broadcast_vectors/1` does this without copying the values per example in your code:
+
+```elixir
+[weights_per_example, bias_per_example, _examples] =
+  Nx.broadcast_vectors([params["w"], params["b"], vectorized_examples])
+
+per_example_params = %{"w" => weights_per_example, "b" => bias_per_example}
+
+per_example_grads =
+  PerExample.grad_loss(per_example_params, vectorized_examples, vectorized_targets)
+
+Nx.devectorize(per_example_grads["w"])
+```
+
+The result has one row for each example and matches the loop:
+
+```elixir
+Nx.all_close(Nx.devectorize(per_example_grads["w"]), per_example_loop, atol: 1.0e-5)
+```
+
+**Cost:** the vectorized version runs one batched computation instead of a loop of small ones, and holds a gradient for every example in memory.
+For a large model that is the number of examples times the size of the parameters.
+
+## Controlling what is differentiated
+
+### stop_grad
+
+`Nx.Defn.Kernel.stop_grad/1` returns its argument unchanged and tells `grad` to treat it as a constant.
+It is `jax.lax.stop_gradient` in JAX and `detach` in PyTorch.
+
+In this example, `x` appears twice. The second use is a constant for the purposes of differentiation, so only the first use contributes.
+For `sum(x * stop_grad(x))` the gradient is `x`, where the full expression `sum(x * x)` would give `2 * x`:
+
+```elixir
+defmodule StopGrad do
+  import Nx.Defn
+
+  defn grad_with_stop(x) do
+    grad(x, fn x -> Nx.sum(x * stop_grad(x)) end)
+  end
+
+  defn grad_without_stop(x) do
+    grad(x, fn x -> Nx.sum(x * x) end)
+  end
+end
+
+x = Nx.tensor([1.0, 2.0])
+
+{StopGrad.grad_with_stop(x), StopGrad.grad_without_stop(x)}
+```
+
+> #### Mistakes are invisible in the forward value {: .warning}
+>
+> The forward value does not change, so a mistaken `stop_grad` is invisible until you look at the gradients.
+
+### custom_grad
+
+`Nx.Defn.Kernel.custom_grad/3` takes the result of a computation, the inputs it should propagate to, and a function that receives the incoming gradient and returns one gradient for each input.
+It is `jax.custom_vjp` in JAX.
+Use it when the derivative of the code you wrote is wrong, wasteful or numerically poor, but you know a better one.
+
+The softplus function, $\log(1 + e^x)$, overflows when written directly, because $e^{100}$ is infinite in 32 bit floats.
+The rewritten form below is stable. Its derivative is the sigmoid function, so we use that:
+
+```elixir
+defmodule Softplus do
+  import Nx.Defn
+
+  defn softplus(x) do
+    value = Nx.max(x, 0) + Nx.log1p(Nx.exp(-Nx.abs(x)))
+    custom_grad(value, [x], fn gradient -> [gradient * Nx.sigmoid(x)] end)
+  end
+
+  defn grad_softplus(x) do
+    grad(x, fn x -> Nx.sum(softplus(x)) end)
+  end
+end
+
+x = Nx.tensor([-100.0, 0.0, 100.0])
+
+{Softplus.softplus(x), Softplus.grad_softplus(x)}
+```
+
+The values are `0`, `log(2)` and `100`, and the gradients are close to `0`, `0.5` and `1`.
+
+`custom_grad` is also how you change what flows backwards without changing what flows forwards.
+This function is the identity when it runs forward and clips the gradient to a limit on the way back:
+
+```elixir
+defmodule ClipGradient do
+  import Nx.Defn
+
+  defn clip_gradient(x, limit) do
+    custom_grad(x, [x], fn gradient -> [Nx.clip(gradient, -limit, limit)] end)
+  end
+
+  defn clipped_loss(x) do
+    Nx.sum(clip_gradient(x, 1.0) ** 2 * 10)
+  end
+
+  defn plain_loss(x) do
+    Nx.sum(x ** 2 * 10)
+  end
+
+  defn grad_clipped(x) do
+    grad(x, &clipped_loss/1)
+  end
+
+  defn grad_plain(x) do
+    grad(x, &plain_loss/1)
+  end
+end
+
+x = Nx.tensor([0.5, 3.0])
+
+{ClipGradient.grad_plain(x), ClipGradient.grad_clipped(x)}
+```
+
+> #### custom_grad is not checked {: .warning}
+>
+> Nx does not check the function you give to `custom_grad`. If it disagrees with the true derivative, training silently follows the wrong direction.
+> Test it against finite differences, as shown in the last section.
+
+## Gradients through while and cond
+
+`grad` works through `while` and through `if`/`cond`.
+For `cond`, the gradient is the one of the branch that ran:
+
+```elixir
+defmodule Branch do
+  import Nx.Defn
+
+  defn grad_branch(x) do
+    grad(x, fn x -> if x > 0, do: x ** 2, else: -x end)
+  end
+end
+
+{Branch.grad_branch(Nx.tensor(3.0)), Branch.grad_branch(Nx.tensor(-3.0))}
+```
+
+For `while`, all values used by the loop must be part of the loop state.
+The loop condition and the body may not read a variable defined outside the loop, or `defn` raises an error saying that the expressions come from different contexts.
+In this example the number of steps, `n`, is carried through the state next to the counter and the accumulator, so the function computes `x ** n`:
+
+```elixir
+defmodule Loop do
+  import Nx.Defn
+
+  defn power(x, n) do
+    {_counter, result, _x, _n} =
+      while {counter = 0, result = Nx.tensor(1.0), x, n}, counter < n do
+        {counter + 1, result * x, x, n}
+      end
+
+    result
+  end
+
+  defn grad_power(x, n) do
+    grad(x, &power(&1, n))
+  end
+end
+
+Loop.grad_power(Nx.tensor(2.0), Nx.tensor(4))
+```
+
+The derivative of $x^4$ at 2 is $4 \cdot 2^3 = 32$.
+
+**Cost:** to differentiate a `while`, Nx rebuilds the loop state for each step of the backward pass by running the loop again from the start.
+The forward pass takes time proportional to the number of steps, but the gradient takes time proportional to its square.
+On the binary backend, the gradient of the loop above takes seconds for a few hundred steps, while the forward pass takes milliseconds.
+Nesting `grad` around a `while`, as in the Jacobian-vector product, is slower still: in a quick run on the binary backend, doubling the number of steps made it more than ten times slower.
+If you can, keep the number of steps small when you differentiate through a loop, or write a closed-form derivative with `custom_grad`.
+
+## Checking a gradient against finite differences
+
+Any of the recipes above can be checked with central differences.
+For a scalar function `loss`, move one entry of the input up and down by a small step $\epsilon$ and compute
+
+$$
+\frac{\text{loss}(x + \epsilon e_i) - \text{loss}(x - \epsilon e_i)}{2 \epsilon}
+$$
+
+for each entry $i$.
+Use 64 bit floats, because with 32 bit floats the subtraction of two nearly equal numbers loses most of the digits.
+The function below does this with plain tensor operations:
+
+```elixir
+defmodule FiniteDifference do
+  def grad(fun, x, epsilon \\ 1.0e-6) do
+    size = Nx.size(x)
+    directions = Nx.eye(size, type: Nx.type(x))
+
+    entries =
+      for index <- 0..(size - 1) do
+        direction = directions[index] |> Nx.reshape(Nx.shape(x))
+        upper = fun.(Nx.add(x, Nx.multiply(epsilon, direction)))
+        lower = fun.(Nx.subtract(x, Nx.multiply(epsilon, direction)))
+        Nx.divide(Nx.subtract(upper, lower), 2 * epsilon)
+      end
+
+    entries |> Nx.stack() |> Nx.reshape(Nx.shape(x))
+  end
+end
+```
+
+To check the Hessian-vector product, apply it to the gradient of the loss: the derivative of `sum(grad(loss)(x) * direction)` is the product we computed.
+Compare with the result of `HVP.hvp/2`:
+
+```elixir
+x = Nx.tensor([0.3, 0.7, 1.1], type: :f64)
+direction = Nx.tensor([1.0, 0.0, 0.5], type: :f64)
+
+directional_grad = fn x ->
+  Nx.sum(Nx.multiply(Nx.Defn.grad(x, &HVP.loss/1), direction))
+end
+
+expected = FiniteDifference.grad(directional_grad, x)
+actual = HVP.hvp(x, direction)
+
+{actual, expected, Nx.all_close(actual, expected, atol: 1.0e-6)}
+```
+
+The vector-Jacobian product is checked the same way, once the output is weighted by the cotangent to make it a scalar:
+
+```elixir
+x = Nx.tensor([0.3, 0.7, 1.1], type: :f64)
+cotangent = Nx.tensor([1.0, -2.0], type: :f64)
+
+weighted_output = fn x -> Nx.sum(Nx.multiply(VJP.f(x), cotangent)) end
+
+expected = FiniteDifference.grad(weighted_output, x)
+actual = VJP.vjp(x, cotangent)
+
+{actual, expected, Nx.all_close(actual, expected, atol: 1.0e-6)}
+```
+
+The Jacobian-vector product is a directional derivative of each output, so compare it with a single central difference along the direction:
+
+```elixir
+x = Nx.tensor([0.3, 0.7, 1.1], type: :f64)
+direction = Nx.tensor([1.0, 0.0, 0.5], type: :f64)
+epsilon = 1.0e-6
+
+upper = JVP.f(Nx.add(x, Nx.multiply(epsilon, direction)))
+lower = JVP.f(Nx.subtract(x, Nx.multiply(epsilon, direction)))
+expected = Nx.divide(Nx.subtract(upper, lower), 2 * epsilon)
+actual = JVP.jvp(x, direction)
+
+{actual, expected, Nx.all_close(actual, expected, atol: 1.0e-6)}
+```
+
+Finite differences are slow, because they evaluate the function twice for each input entry, and their accuracy depends on the step: a large step has a large truncation error, and a tiny one amplifies rounding error.
+Use them on small inputs in tests, not in a training loop.
