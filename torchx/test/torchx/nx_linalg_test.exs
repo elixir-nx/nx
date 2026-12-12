@@ -64,6 +64,15 @@ defmodule Torchx.NxLinAlgTest do
       end
     end
 
+    test "raises if a diagonal entry is numerically zero" do
+      a = Nx.tensor([[1.0, 0.0], [1.0, 1.0e-12]], type: :f64)
+      b = Nx.tensor([1.0, 2.0], type: :f64)
+
+      assert_raise ArgumentError, "can't solve for singular matrix", fn ->
+        Nx.LinAlg.triangular_solve(a, b)
+      end
+    end
+
     test "base case 1D (s64)" do
       a = Nx.tensor([[3, 0, 0, 0], [2, 1, 0, 0], [1, 0, 1, 0], [1, 1, 1, 1]])
 

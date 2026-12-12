@@ -1067,8 +1067,11 @@ REGISTER_TENSOR_NIF(pad);
 fine::Ok<fine::ResourcePtr<TorchTensor>>
 triangular_solve(ErlNifEnv *env, fine::ResourcePtr<TorchTensor> a,
                  fine::ResourcePtr<TorchTensor> b, bool transpose, bool upper,
-                 bool check_singular) {
-  if (check_singular && !get_tensor(a).diagonal(0, -2, -1).all().item<bool>()) {
+                 double eps) {
+  // A diagonal entry within eps of zero makes the matrix numerically singular.
+  if ((get_tensor(a).diagonal(0, -2, -1).abs() <= eps)
+          .any()
+          .item<bool>()) {
     throw std::invalid_argument("can't solve for singular matrix");
   }
 

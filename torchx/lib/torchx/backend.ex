@@ -1565,8 +1565,10 @@ defmodule Torchx.Backend do
     a_tx = a |> from_nx() |> Torchx.to_type(out_type) |> Torchx.reshape(batched_a_shape)
     b_tx = b |> from_nx() |> Torchx.reshape(batched_b_shape) |> Torchx.to_type(out_type)
 
+    eps = singular_epsilon(out_type)
+
     a_tx
-    |> Torchx.triangular_solve(b_tx, transform == :transpose, upper, true)
+    |> Torchx.triangular_solve(b_tx, transform == :transpose, upper, eps)
     |> Torchx.reshape(out.shape)
     |> to_nx(out)
   end
@@ -1594,6 +1596,13 @@ defmodule Torchx.Backend do
     |> to_nx(out)
   end
 
+  # Use appropriate epsilon for the precision level
+  # f32 has ~7 decimal digits of precision, f64 has ~15
+  # Use a more lenient epsilon to account for rounding in conversions
+  # default to f32 precision for other types
+  defp singular_epsilon(:double), do: 1.0e-10
+  defp singular_epsilon(_torch_type), do: 1.0e-4
+
   defp check_singular_matrix(tensor) do
     {device, _} = tensor
 
@@ -1604,20 +1613,7 @@ defmodule Torchx.Backend do
       |> Nx.Type.to_real()
       |> to_torch_type(device)
 
-    # Use appropriate epsilon for the precision level
-    # f32 has ~7 decimal digits of precision, f64 has ~15
-    # Use a more lenient epsilon to account for rounding in conversions
-    epsilon_value =
-      case torch_type do
-        # f32
-        :float -> 1.0e-4
-        # f64
-        :double -> 1.0e-10
-        # default to f32 precision for other types
-        _ -> 1.0e-4
-      end
-
-    eps = Torchx.scalar_tensor(epsilon_value, torch_type, device)
+    eps = Torchx.scalar_tensor(singular_epsilon(torch_type), torch_type, device)
 
     # We need to manually validate if the A tensor is singular
     # (i.e. the tensor has its determinant equal to 0)
