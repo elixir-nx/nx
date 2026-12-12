@@ -9,6 +9,57 @@ defmodule NxTest do
     fun.(b, a)
   end
 
+  # Builds the bytes of a .npy file. `shape` is a list and `data` is the raw array payload.
+  defp npy_binary(descr, shape, data, opts \\ []) do
+    fortran_order = if opts[:fortran_order], do: "True", else: "False"
+
+    shape_string =
+      case shape do
+        [] -> "()"
+        [dim] -> "(#{dim},)"
+        dims -> "(#{Enum.join(dims, ", ")})"
+      end
+
+    header =
+      "{'descr': '#{descr}', 'fortran_order': #{fortran_order}, 'shape': #{shape_string}, }"
+
+    header_size = byte_size(header) + 1
+    padding = String.duplicate(" ", rem(64 - rem(10 + header_size, 64), 64))
+    header = header <> padding <> "\n"
+
+    case opts[:version] || 1 do
+      1 ->
+        <<0x93, "NUMPY", 1, 0, byte_size(header)::16-little, header::binary, data::binary>>
+
+      2 ->
+        <<0x93, "NUMPY", 2, 0, byte_size(header)::32-little, header::binary, data::binary>>
+    end
+  end
+
+  defp big_endian_binary(values, bits) do
+    for value <- values, into: <<>>, do: <<value::size(bits)-big>>
+  end
+
+  defp big_endian_float_binary(values, bits) do
+    for value <- values, into: <<>>, do: <<value::float-size(bits)-big>>
+  end
+
+  # Reverses the bytes of every `byte_size`-sized element.
+  defp swap_bytes(binary, byte_size) do
+    bits = byte_size * 8
+    for <<value::size(^bits)-little <- binary>>, into: <<>>, do: <<value::size(bits)-big>>
+  end
+
+  # Turns the output of `Nx.serialize/2` into the file a machine with the other
+  # byte order would write. `swap_size` is the byte size of each value to swap.
+  defp with_other_byte_order(serialized, swap_size) do
+    <<prefix::binary-size(3), endianness, size::64, term::binary-size(size), buffers::binary>> =
+      IO.iodata_to_binary(serialized)
+
+    <<prefix::binary, 1 - endianness, size::64, term::binary,
+      swap_bytes(buffers, swap_size)::binary>>
+  end
+
   @doctypes [
     :aggregation,
     :backend,
@@ -2983,6 +3034,101 @@ defmodule NxTest do
       tensor = Nx.tensor([[1], [2], [3]]) |> Nx.vectorize(:x)
       assert Nx.deserialize(Nx.serialize(tensor)) == tensor
     end
+
+    test "reads data written with the other byte order" do
+      cases = [
+        {Nx.tensor([1, -2, 258], type: :s16), 2},
+        {Nx.tensor([1, 2, 3], type: :s32), 4},
+        {Nx.tensor([1, -1, 2 ** 40], type: :s64), 8},
+        {Nx.tensor([0, 1, 258, 2 ** 32 - 1], type: :u32), 4},
+        {Nx.tensor([0.0, 1.5, -2.25], type: :f16), 2},
+        {Nx.tensor([0.0, 1.5, -2.25], type: :bf16), 2},
+        {Nx.tensor([0.0, 1.5, -2.25], type: :f32), 4},
+        {Nx.tensor([[1.5, -2.25], [0.0, 3.0]], type: :f64), 8},
+        {Nx.tensor([1, 2, 3], type: :u8), 1},
+        {Nx.tensor([-1, 0, 127], type: :s8), 1},
+        {Nx.tensor([[1], [2], [3]], type: :s32) |> Nx.vectorize(:x), 4}
+      ]
+
+      for {tensor, swap_size} <- cases do
+        tensor
+        |> Nx.serialize()
+        |> with_other_byte_order(swap_size)
+        |> Nx.deserialize()
+        |> assert_equal(tensor)
+      end
+    end
+
+    test "reads sub-byte data written with the other byte order" do
+      cases = [
+        Nx.tensor([1, 2, 3, 1], type: {:s, 4}),
+        Nx.tensor([0, 0, 3, 1, 0, 1, 2, 3], type: {:s, 4}),
+        Nx.tensor([1, -1, 0, 1], type: {:s, 2}),
+        Nx.tensor([1, 2, 0, 1], type: {:u, 2})
+      ]
+
+      for tensor <- cases do
+        tensor
+        |> Nx.serialize()
+        |> with_other_byte_order(1)
+        |> Nx.deserialize()
+        |> assert_equal(tensor)
+      end
+    end
+
+    test "reads complex data written with the other byte order" do
+      values = [Complex.new(1, 2), Complex.new(0, -3)]
+
+      # Each float of a complex number is stored in the byte order of the writer.
+      for {type, float_size} <- [{:c64, 4}, {:c128, 8}] do
+        tensor = Nx.tensor(values, type: type)
+
+        tensor
+        |> Nx.serialize()
+        |> with_other_byte_order(float_size)
+        |> Nx.deserialize()
+        |> assert_equal(tensor)
+      end
+    end
+
+    test "reads containers with different element sizes written with the other byte order" do
+      integers = Nx.tensor([1, 2, 3], type: :s32)
+      floats = Nx.tensor([1.5, 2.5], type: :f64)
+
+      <<prefix::binary-size(3), endianness, size::64, term::binary-size(size), _buffers::binary>> =
+        {integers, %{a: floats}} |> Nx.serialize() |> IO.iodata_to_binary()
+
+      buffers = swap_bytes(Nx.to_binary(integers), 4) <> swap_bytes(Nx.to_binary(floats), 8)
+
+      serialized =
+        <<prefix::binary, 1 - endianness, size::64, term::binary, buffers::binary>>
+
+      assert {deserialized_integers, %{a: deserialized_floats}} = Nx.deserialize(serialized)
+      assert_equal(deserialized_integers, integers)
+      assert_equal(deserialized_floats, floats)
+    end
+
+    test "reads the legacy format written with the other byte order" do
+      cases = [
+        {Nx.tensor([1, -2, 70_000], type: :s32), 4},
+        {Nx.tensor([1.5, -2.25], type: :f64), 8},
+        {Nx.tensor([1, 2, 3], type: :u8), 1}
+      ]
+
+      other_endianness = if System.endianness() == :little, do: :big, else: :little
+
+      for {tensor, swap_size} <- cases do
+        data = tensor |> Nx.to_binary() |> swap_bytes(swap_size)
+
+        legacy =
+          :erlang.term_to_binary(
+            {1, other_endianness,
+             {:tensor, Nx.shape(tensor), Nx.type(tensor), Nx.names(tensor), data}}
+          )
+
+        assert_equal(Nx.deserialize(legacy), tensor)
+      end
+    end
   end
 
   describe "load_numpy/1" do
@@ -2999,6 +3145,89 @@ defmodule NxTest do
       assert Nx.load_numpy!(File.read!("test/fixtures/numpy/1d_uint8.npy")) ==
                Nx.tensor([1, 2, 3], type: {:u, 8})
     end
+
+    test "loads big-endian integers" do
+      cases = [
+        {">i2", {:s, 16}, [-2, 0, 1, 258, -32_768]},
+        {">i4", {:s, 32}, [1, -2, 258, 70_000, -70_000]},
+        {">i8", {:s, 64}, [1, -1, 258, 2 ** 40]},
+        {">u2", {:u, 16}, [0, 1, 258, 65_535]},
+        {">u4", {:u, 32}, [0, 1, 258, 2 ** 32 - 1]},
+        {">u8", {:u, 64}, [0, 1, 258, 2 ** 64 - 1]}
+      ]
+
+      for {descr, {_, bits} = type, values} <- cases do
+        data = big_endian_binary(values, bits)
+
+        descr
+        |> npy_binary([length(values)], data)
+        |> Nx.load_numpy!()
+        |> assert_equal(Nx.tensor(values, type: type))
+      end
+    end
+
+    test "loads big-endian floats" do
+      cases = [
+        {">f2", {:f, 16}, [0.0, 1.5, -2.25]},
+        {">f4", {:f, 32}, [0.0, 1.5, -2.25, 1.0e10]},
+        {">f8", {:f, 64}, [0.0, 1.5, -2.25, 1.0e-300]}
+      ]
+
+      for {descr, {_, bits} = type, values} <- cases do
+        data = big_endian_float_binary(values, bits)
+
+        descr
+        |> npy_binary([length(values)], data)
+        |> Nx.load_numpy!()
+        |> assert_equal(Nx.tensor(values, type: type))
+      end
+    end
+
+    test "loads big-endian infinity and NaN" do
+      data = <<0x7C00::16, 0xFC00::16, 0x7E00::16>>
+
+      assert ">f2" |> npy_binary([3], data) |> Nx.load_numpy!() |> Nx.to_flat_list() ==
+               [:infinity, :neg_infinity, :nan]
+    end
+
+    test "loads big-endian arrays of any shape" do
+      ">i4"
+      |> npy_binary([2, 3], big_endian_binary([1, -2, 3, 70_000, 0, -70_000], 32))
+      |> Nx.load_numpy!()
+      |> assert_equal(Nx.tensor([[1, -2, 3], [70_000, 0, -70_000]], type: {:s, 32}))
+
+      ">i4"
+      |> npy_binary([], big_endian_binary([258], 32))
+      |> Nx.load_numpy!()
+      |> assert_equal(Nx.tensor(258, type: {:s, 32}))
+
+      ">f8"
+      |> npy_binary([0, 3], <<>>)
+      |> Nx.load_numpy!()
+      |> assert_equal(Nx.iota({0, 3}, type: {:f, 64}))
+
+      ">i4"
+      |> npy_binary([2, 3], big_endian_binary([1, 4, 2, 5, 3, 6], 32), fortran_order: true)
+      |> Nx.load_numpy!()
+      |> assert_equal(Nx.tensor([[1, 2, 3], [4, 5, 6]], type: {:s, 32}))
+
+      ">i4"
+      |> npy_binary([3], big_endian_binary([0, 1, 2], 32), version: 2)
+      |> Nx.load_numpy!()
+      |> assert_equal(Nx.tensor([0, 1, 2], type: {:s, 32}))
+    end
+
+    test "loads little-endian and single-byte arrays" do
+      "<i4"
+      |> npy_binary([3], <<1::32-little, 258::32-little, -2::32-little>>)
+      |> Nx.load_numpy!()
+      |> assert_equal(Nx.tensor([1, 258, -2], type: {:s, 32}))
+
+      "|i1"
+      |> npy_binary([3], <<-1, 0, 127>>)
+      |> Nx.load_numpy!()
+      |> assert_equal(Nx.tensor([-1, 0, 127], type: {:s, 8}))
+    end
   end
 
   describe "load_numpy_archive!/1" do
@@ -3013,6 +3242,22 @@ defmodule NxTest do
 
       assert Nx.load_numpy_archive!(File.read!("test/fixtures/numpy/archive_compressed.npz")) ==
                expected
+    end
+
+    test "loads big-endian arrays" do
+      files = [
+        {~c"a.npy", npy_binary(">i4", [3], big_endian_binary([0, 1, 258], 32))},
+        {~c"b.npy", npy_binary(">f8", [2], big_endian_float_binary([1.5, -2.25], 64))}
+      ]
+
+      for compression <- [[], :all] do
+        {:ok, {_, archive}} =
+          :zip.create(~c"archive.npz", files, [:memory, compress: compression])
+
+        assert [{"a", a}, {"b", b}] = Nx.load_numpy_archive!(archive)
+        assert_equal(a, Nx.tensor([0, 1, 258], type: {:s, 32}))
+        assert_equal(b, Nx.tensor([1.5, -2.25], type: {:f, 64}))
+      end
     end
   end
 
