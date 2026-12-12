@@ -3,6 +3,8 @@ defmodule Nx.TestingTest do
 
   import Nx.Testing
 
+  doctest Nx.Testing
+
   describe "assert_all_close/3" do
     test "passes on bit-identical tensors" do
       a = Nx.tensor([1.0, 2.0, 3.0])
@@ -182,6 +184,284 @@ defmodule Nx.TestingTest do
              left shape:  {4, 1}
              right shape: {4, 2}
              """
+    end
+  end
+
+  describe "check_grads/3" do
+    # The gradient of `sum(x * x)` with its entries in reverse order.
+    defp reversed_entry(x) do
+      out = Nx.sum(Nx.multiply(x, x))
+
+      Nx.Defn.Kernel.custom_grad(out, [x], fn g ->
+        [Nx.multiply(Nx.multiply(g, 2), Nx.reverse(x))]
+      end)
+    end
+
+    # The value is `x * x`. The gradient is the one of `x`.
+    defp lost_gradient(x), do: Nx.add(Nx.Defn.Kernel.stop_grad(Nx.multiply(x, x)), x)
+
+    test "passes for an elementwise function" do
+      x = Nx.tensor([0.1, 0.5, 1.2], type: :f64)
+      assert Nx.Testing.check_grads(&Nx.sin/1, [x]) == :ok
+
+      assert Nx.Testing.check_grads(&Nx.exp/1, [Nx.tensor([[0.2, -0.4], [0.9, 1.5]], type: :f64)]) ==
+               :ok
+    end
+
+    test "passes for a reduction" do
+      x = Nx.tensor([[0.1, 0.5, 1.2], [-0.7, 0.3, 2.0]], type: :f64)
+      assert Nx.Testing.check_grads(fn x -> Nx.sum(Nx.sin(x), axes: [1]) end, [x]) == :ok
+      assert Nx.Testing.check_grads(&Nx.reduce_max/1, [x]) == :ok
+    end
+
+    test "passes for dot with two arguments" do
+      a = Nx.tensor([[1.0, 2.0], [3.0, 4.0]], type: :f64)
+      b = Nx.tensor([0.5, -1.5], type: :f64)
+      assert Nx.Testing.check_grads(&Nx.dot/2, [a, b]) == :ok
+    end
+
+    test "passes for a vectorized input" do
+      x = Nx.tensor([[0.1, 0.5], [1.2, -0.3], [0.7, 0.9]], type: :f64)
+      x = Nx.vectorize(x, :example)
+
+      assert Nx.Testing.check_grads(fn x -> Nx.multiply(Nx.sin(x), x) end, [x]) == :ok
+      assert Nx.Testing.check_grads(fn x -> Nx.sum(Nx.pow(x, 3)) end, [x]) == :ok
+    end
+
+    test "passes for an unvectorized parameter with vectorized captured data" do
+      param = Nx.tensor([0.5, -0.2, 1.1], type: :f64)
+
+      data =
+        Nx.tensor([[1.0, 2.0, 3.0], [0.4, -1.0, 0.6], [2.0, 0.1, -0.5], [0.3, 0.8, 1.5]],
+          type: :f64
+        )
+        |> Nx.vectorize(:example)
+
+      assert Nx.Testing.check_grads(fn p -> Nx.dot(data, p) end, [param]) == :ok
+      assert Nx.Testing.check_grads(fn p -> Nx.sin(Nx.multiply(p, data)) end, [param]) == :ok
+    end
+
+    test "passes for a tuple argument" do
+      x = Nx.tensor([0.3, 0.7], type: :f64)
+      y = Nx.tensor([1.1, -0.4], type: :f64)
+      fun = fn {a, b} -> Nx.multiply(a, Nx.exp(b)) end
+      assert Nx.Testing.check_grads(fun, [{x, y}]) == :ok
+    end
+
+    test "passes for a map argument" do
+      params = %{
+        weight: Nx.tensor([[0.3, 0.7], [1.0, -0.5]], type: :f64),
+        bias: Nx.tensor([0.1, -0.2], type: :f64)
+      }
+
+      fun = fn %{weight: weight, bias: bias} ->
+        Nx.tanh(Nx.add(Nx.dot(weight, Nx.tensor([1.0, 2.0], type: :f64)), bias))
+      end
+
+      assert Nx.Testing.check_grads(fun, [params]) == :ok
+    end
+
+    test "passes with explicit jit options" do
+      x = Nx.tensor([0.1, 0.5, 1.2], type: :f64)
+      jit_opts = [compiler: Nx.Defn.Evaluator]
+
+      assert Nx.Testing.check_grads(&Nx.sin/1, [x], jit_opts: jit_opts) == :ok
+      assert Nx.Testing.check_grads(&Nx.tanh/1, [x], jit_opts: jit_opts) == :ok
+    end
+
+    test "passes for an f32 input with explicit tolerances" do
+      x = Nx.tensor([0.1, 0.5, 1.2], type: :f32)
+
+      assert Nx.Testing.check_grads(&Nx.sin/1, [x], eps: 1.0e-2, atol: 1.0e-2, rtol: 1.0e-2) ==
+               :ok
+    end
+
+    test "fails with the wrong entries listed for a reversed-entry custom gradient" do
+      x = Nx.tensor([1.0, 2.0, 3.0], type: :f64)
+
+      error =
+        assert_raise ExUnit.AssertionError, fn ->
+          Nx.Testing.check_grads(&reversed_entry/1, [x])
+        end
+
+      assert error.message =~ "check_grads failed for arg0 ({:f, 64}): the reverse-mode gradient"
+
+      assert error.message =~
+               "differ at 2 of 3 entries of the Jacobian (largest difference 4.0000e+00)"
+
+      assert error.message =~ "compared for each entry of: none (not vectorized)"
+      assert error.message =~ "output  input  autodiff    finite differences  difference"
+      refute error.message =~ "more"
+
+      rows =
+        error.message
+        |> String.split("\n")
+        |> Enum.filter(&String.starts_with?(&1, "    []"))
+        |> Enum.sort()
+
+      assert [first, last] = rows
+      assert first =~ ~r/^    \[\]      \[0\]    6\.0000e\+00  2\.0000e\+00 /
+      assert last =~ ~r/^    \[\]      \[2\]    2\.0000e\+00  6\.0000e\+00 /
+    end
+
+    test "finds a gradient that is wrong by 1% in one entry of a 4x4 input" do
+      x = Nx.iota({4, 4}, type: :f64) |> Nx.divide(10) |> Nx.add(0.5)
+
+      fun = fn x ->
+        out = Nx.sum(Nx.multiply(x, x))
+        scale = Nx.select(Nx.equal(Nx.iota({4, 4}), 6), 1.01, 1.0)
+
+        Nx.Defn.Kernel.custom_grad(out, [x], fn g ->
+          [Nx.multiply(Nx.multiply(Nx.multiply(g, 2), x), scale)]
+        end)
+      end
+
+      error =
+        assert_raise ExUnit.AssertionError, fn ->
+          Nx.Testing.check_grads(fun, [x])
+        end
+
+      assert error.message =~ "differ at 1 of 16 entries of the Jacobian"
+      assert error.message =~ ~r/\n    \[\]      \[1, 2\]  /
+    end
+
+    test "names the second argument when only its gradient is wrong" do
+      a = Nx.tensor([0.3, 0.8], type: :f64)
+      b = Nx.tensor([1.5, -0.4], type: :f64)
+
+      fun = fn a, b -> Nx.add(Nx.multiply(a, b), lost_gradient(b)) end
+
+      error =
+        assert_raise ExUnit.AssertionError, fn ->
+          Nx.Testing.check_grads(fun, [a, b])
+        end
+
+      assert error.message =~ "check_grads failed for arg1"
+      refute error.message =~ "arg0"
+    end
+
+    test "names the leaf of a container argument" do
+      params = %{x: Nx.tensor([0.3, 0.8], type: :f64), y: Nx.tensor([1.5, -0.4], type: :f64)}
+      fun = fn %{x: x, y: y} -> Nx.add(Nx.sin(x), lost_gradient(y)) end
+
+      error =
+        assert_raise ExUnit.AssertionError, fn ->
+          Nx.Testing.check_grads(fun, [params])
+        end
+
+      assert error.message =~ "check_grads failed for arg0.key(:y)"
+      refute error.message =~ "arg0.key(:x)"
+    end
+
+    test "fails for a vectorized input and shows the vectorized axis" do
+      x = Nx.tensor([[0.5, 1.5], [-0.3, 0.8], [1.1, 0.2]], type: :f64)
+      x = Nx.vectorize(x, :example)
+
+      error =
+        assert_raise ExUnit.AssertionError, fn ->
+          Nx.Testing.check_grads(&lost_gradient/1, [x])
+        end
+
+      assert error.message =~ "check_grads failed for arg0"
+      assert error.message =~ "compared for each entry of: :example"
+      assert error.message =~ "differ at 6 of 12 entries of the Jacobian"
+      assert error.message =~ ~r/\n    example=0  \[0\]     \[0\]  /
+      assert error.message =~ ~r/\n    example=1  \[1\]     \[1\]  /
+      assert error.message =~ ~r/\n    example=2  \[0\]     \[0\]  /
+    end
+
+    test "fails for an unvectorized parameter with vectorized data and shows the summed axes" do
+      param = Nx.tensor([0.5, -0.2, 1.1], type: :f64)
+
+      data =
+        Nx.tensor([[1.0, 2.0, 3.0], [0.4, -1.0, 0.6], [2.0, 0.1, -0.5], [0.3, 0.8, 1.5]],
+          type: :f64
+        )
+        |> Nx.vectorize(:example)
+
+      fun = fn p -> Nx.add(Nx.Defn.Kernel.stop_grad(Nx.multiply(p, data)), p) end
+
+      error =
+        assert_raise ExUnit.AssertionError, fn ->
+          Nx.Testing.check_grads(fun, [param])
+        end
+
+      assert error.message =~ "check_grads failed for arg0"
+      assert error.message =~ "compared for each entry of: none (not vectorized)"
+      assert error.message =~ "finite differences summed over: :example"
+      assert error.message =~ "differ at 3 of 9 entries of the Jacobian"
+      assert error.message =~ "Nx.broadcast_vectors/2"
+    end
+
+    test "lists at most 10 entries and counts the rest" do
+      x = Nx.iota({12}, type: :f64) |> Nx.add(1) |> Nx.divide(10)
+
+      error =
+        assert_raise ExUnit.AssertionError, fn ->
+          Nx.Testing.check_grads(&lost_gradient/1, [x])
+        end
+
+      assert error.message =~ "differ at 12 of 144 entries of the Jacobian"
+      assert error.message =~ "\n    ... and 2 more"
+
+      rows =
+        error.message
+        |> String.split("\n")
+        |> Enum.filter(&String.starts_with?(&1, "    ["))
+
+      assert length(rows) == 10
+    end
+
+    test "raises for an unknown option" do
+      x = Nx.tensor([0.1, 0.5], type: :f64)
+
+      assert_raise ArgumentError, ~r/unknown keys \[:order\]/, fn ->
+        Nx.Testing.check_grads(&Nx.sin/1, [x], order: 2)
+      end
+    end
+
+    test "raises for an f32 input without tolerances" do
+      x = Nx.tensor([0.1, 0.5], type: :f32)
+
+      error =
+        assert_raise ArgumentError, fn -> Nx.Testing.check_grads(&Nx.sin/1, [x]) end
+
+      assert error.message =~ "arg0 has type {:f, 32}"
+      assert error.message =~ ":eps, :atol and :rtol"
+
+      error =
+        assert_raise ArgumentError, fn ->
+          Nx.Testing.check_grads(&Nx.sin/1, [x], eps: 1.0e-2)
+        end
+
+      assert error.message =~ "missing: :atol, :rtol"
+    end
+
+    test "raises for an integer input" do
+      x = Nx.tensor([1, 2, 3])
+
+      error =
+        assert_raise ArgumentError, fn ->
+          Nx.Testing.check_grads(&Nx.multiply(&1, 2), [x],
+            eps: 1.0e-2,
+            atol: 1.0e-2,
+            rtol: 1.0e-2
+          )
+        end
+
+      assert error.message =~ "only floating point inputs"
+      assert error.message =~ "arg0"
+    end
+
+    test "raises for a container output" do
+      x = Nx.tensor([0.1, 0.5], type: :f64)
+
+      error =
+        assert_raise ArgumentError, fn ->
+          Nx.Testing.check_grads(fn x -> {Nx.sin(x), Nx.cos(x)} end, [x])
+        end
+
+      assert error.message =~ "needs a function that returns a tensor"
     end
   end
 
