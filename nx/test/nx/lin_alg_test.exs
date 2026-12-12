@@ -724,7 +724,8 @@ defmodule Nx.LinAlgTest do
       # from random matrices based on the relation A = Q.Λ.Q^*
       # where Λ is the diagonal matrix of eigenvalues and Q is unitary matrix.
 
-      key = Nx.Random.key(System.unique_integer())
+      # Derive the key from :rand so that --seed replays the whole test.
+      key = Nx.Random.key(:rand.uniform(2_000_000_000))
 
       for type <- [f: 32, c: 64], reduce: key do
         key ->
