@@ -65,7 +65,7 @@ defmodule Torchx.NxLinAlgTest do
     end
 
     test "raises if a diagonal entry is numerically zero" do
-      a = Nx.tensor([[1.0, 0.0], [1.0, 1.0e-12]], type: :f64)
+      a = Nx.tensor([[1.0, 0.0], [1.0, 1.0e-15]], type: :f64)
       b = Nx.tensor([1.0, 2.0], type: :f64)
 
       assert_raise ArgumentError, "can't solve for singular matrix", fn ->

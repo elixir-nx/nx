@@ -1600,8 +1600,8 @@ defmodule Torchx.Backend do
   # f32 has ~7 decimal digits of precision, f64 has ~15
   # Use a more lenient epsilon to account for rounding in conversions
   # default to f32 precision for other types
-  defp singular_epsilon(:double), do: 1.0e-10
-  defp singular_epsilon(_torch_type), do: 1.0e-4
+  defp singular_epsilon(:double), do: 1.0e-14
+  defp singular_epsilon(_torch_type), do: 1.0e-6
 
   defp check_singular_matrix(tensor) do
     {device, _} = tensor
