@@ -196,48 +196,29 @@ defmodule Nx.Testing do
   @doc """
   Checks the reverse-mode gradients of `fun` against central finite differences.
 
-  A custom gradient, a backend, or a compiler can return wrong gradients while
-  the forward result is right. This function finds such errors. It evaluates
-  `fun` and its gradient with the compiler in `:jit_opts`. Then it compares the
-  gradient with numerical differentiation.
+  Use it to find wrong gradients from a custom gradient, a backend, or a
+  compiler. `fun` and its gradient run with the compiler in `:jit_opts`.
+
+  `args` is a list of arguments for `fun`. Each argument is a tensor or a
+  container of tensors. `fun` must return a tensor.
 
   The check compares every entry of the Jacobian of `fun` for each input. It
-  uses no random numbers.
+  uses no random numbers. Row `i` comes from one reverse-mode evaluation with a
+  cotangent that is `1` for output element `i` and `0` elsewhere. Column `j`
+  comes from one central difference that moves element `j` of the input. For
+  `m` output elements and `n` input elements, this costs `m` gradient
+  evaluations and `2 * n` evaluations of `fun`.
 
-    * Row `i` of the Jacobian comes from one reverse-mode evaluation. The
-      cotangent is `1` for output element `i` and `0` for all other elements.
-    * Column `j` comes from one central difference that moves element `j` of
-      the input.
-
-  An output has `m` elements and an input has `n` elements. For this input, the
-  check makes `m` reverse-mode evaluations and `2 * n` evaluations of `fun`.
-
-  The check examines each input separately, so a failure message names the
-  argument.
-
-  `args` is a list. Each argument is a tensor or a container of tensors, such
-  as a tuple or a map. The function applies `fun` to the arguments. `fun` must
-  return a tensor. To check a function with a container output, wrap it in a
-  function that returns one tensor.
-
-  On success, the function returns `:ok`. On failure, it raises
-  `ExUnit.AssertionError`. For each failing argument, the message gives the
-  number of Jacobian entries that differ and the largest difference. It also
-  has a table of the #{@check_grads_max_rows} entries with the largest
-  difference. The table has the output index, the input index, the autodiff
-  value, the finite-difference value, and their difference.
+  It returns `:ok`. On failure, it raises `ExUnit.AssertionError` that names
+  each failing argument and lists the #{@check_grads_max_rows} entries with the
+  largest difference.
 
   ## Vectorized inputs
 
-  For a vectorized argument, the check compares each entry of its vectorized
-  axes separately.
-
-  Sometimes `fun` returns a result with vectorized axes that the argument does
-  not have. An example is a parameter that is not vectorized, used with
-  vectorized data. The gradient of such an argument is the sum over those axes.
-  The check sums the finite differences over the same axes, and the failure
-  message names them. To check one gradient for each entry, vectorize the
-  argument over those axes first.
+  The check compares each entry of the vectorized axes of an argument. If `fun`
+  returns vectorized axes that the argument lacks, the gradient of the argument
+  is the sum over those axes. The check sums the finite differences over the
+  same axes. To compare each entry, vectorize the argument over those axes.
 
   ## Options
 
@@ -247,14 +228,11 @@ defmodule Nx.Testing do
 
     * `:rtol` - The relative tolerance. Defaults to `1.0e-5`.
 
-    * `:jit_opts` - Options for `Nx.Defn.jit/2`, such as the compiler. They
-      apply to `fun` and to its gradient. Defaults to `[]`, which uses
-      `Nx.Defn.default_options/0`.
+    * `:jit_opts` - Options for `Nx.Defn.jit/2`, such as the compiler.
+      Defaults to `[]`.
 
-  The defaults are for inputs of type `f64`. If an input has another float
-  type, you must give `:eps`, `:atol`, and `:rtol`. The step and the tolerances
-  must change with the precision. An input of integer or complex type raises
-  `ArgumentError`.
+  The defaults are for `f64` inputs. For other float types, give `:eps`,
+  `:atol`, and `:rtol`. Integer and complex inputs raise `ArgumentError`.
 
   ## Examples
 
@@ -262,26 +240,8 @@ defmodule Nx.Testing do
       iex> Nx.Testing.check_grads(&Nx.sin/1, [x])
       :ok
 
-  A function of two arguments takes a list of two tensors:
-
-      iex> a = Nx.tensor([[1.0, 2.0], [3.0, 4.0]], type: :f64)
-      iex> b = Nx.tensor([0.5, -1.5], type: :f64)
-      iex> Nx.Testing.check_grads(&Nx.dot/2, [a, b])
-      :ok
-
-  An argument can be a container of tensors:
-
-      iex> x = Nx.tensor([0.3, 0.7], type: :f64)
-      iex> y = Nx.tensor([1.1, -0.4], type: :f64)
-      iex> Nx.Testing.check_grads(fn {a, b} -> Nx.multiply(a, Nx.exp(b)) end, [{x, y}])
-      :ok
-
-  ## Functions whose input needs structure
-
-  The check moves each element of an input separately. A moved matrix does not
-  stay symmetric or positive definite. For a function such as
-  `Nx.LinAlg.cholesky/1`, give `fun` an unstructured matrix. Build the
-  structured matrix inside `fun`:
+  The check moves each input element separately, so a moved matrix is not
+  symmetric or positive definite. Build such a matrix inside `fun`:
 
       iex> a = Nx.tensor([[0.2, 0.1], [0.4, 0.3]], type: :f64)
       iex> fun = fn matrix ->
