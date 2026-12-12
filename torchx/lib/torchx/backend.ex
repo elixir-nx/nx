@@ -1562,20 +1562,11 @@ defmodule Torchx.Backend do
     {device, _} = from_nx(a)
     out_type = to_torch_type(out.type, device)
 
-    a_tx =
-      a
-      |> from_nx()
-      |> Torchx.to_type(out_type)
-
-    # Check for singular matrix before reshaping for batching
-    check_singular_matrix(a_tx)
-
-    a_tx_batched = Torchx.reshape(a_tx, batched_a_shape)
-
+    a_tx = a |> from_nx() |> Torchx.to_type(out_type) |> Torchx.reshape(batched_a_shape)
     b_tx = b |> from_nx() |> Torchx.reshape(batched_b_shape) |> Torchx.to_type(out_type)
 
-    a_tx_batched
-    |> Torchx.triangular_solve(b_tx, transform == :transpose, upper)
+    a_tx
+    |> Torchx.triangular_solve(b_tx, transform == :transpose, upper, true)
     |> Torchx.reshape(out.shape)
     |> to_nx(out)
   end

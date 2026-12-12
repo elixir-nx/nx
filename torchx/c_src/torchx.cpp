@@ -1066,7 +1066,12 @@ REGISTER_TENSOR_NIF(pad);
 
 fine::Ok<fine::ResourcePtr<TorchTensor>>
 triangular_solve(ErlNifEnv *env, fine::ResourcePtr<TorchTensor> a,
-                 fine::ResourcePtr<TorchTensor> b, bool transpose, bool upper) {
+                 fine::ResourcePtr<TorchTensor> b, bool transpose, bool upper,
+                 bool check_singular) {
+  if (check_singular && !get_tensor(a).diagonal(0, -2, -1).all().item<bool>()) {
+    throw std::invalid_argument("can't solve for singular matrix");
+  }
+
   TORCH_CATCH_ERROR(
       [&]() {
         auto ts_a = get_tensor(a);
