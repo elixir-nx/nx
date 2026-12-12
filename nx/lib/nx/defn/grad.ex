@@ -198,7 +198,11 @@ defmodule Nx.Defn.Grad do
   end
 
   defp parents_args(:block, %{data: %{args: [struct, in_args, _expr, callback]}} = t, id, acc) do
-    expr = apply(callback, [struct | in_args]) |> Composite.traverse(&Nx.devectorize/1)
+    expr =
+      callback
+      |> apply([struct | in_args])
+      |> Composite.traverse(&Nx.devectorize/1)
+      |> use_block_outputs(t)
 
     # Now traverse over the block expression where args are the new parameters.
     # Once we access the parameter itself, we point the parameter to the arg.
@@ -255,6 +259,45 @@ defmodule Nx.Defn.Grad do
 
   defp reduce_args(_op, t, acc, fun),
     do: Tree.apply_args(t, acc, &{&1, fun.(&1, &2)}) |> elem(1)
+
+  # The fallback of a block may define a custom gradient. The fallback can
+  # compute different outputs than the backend did (for example, QR factors
+  # with other signs), so we hand the gradient the block outputs instead.
+  defp use_block_outputs(fallback, block) do
+    {fallback, _cache} =
+      Composite.traverse(fallback, %{}, fn
+        %T{data: %Expr{op: :elem, args: [%T{data: %Expr{op: :metadata}} = meta, pos]}} = elem,
+        cache ->
+          {meta, cache} = use_block_outputs_in_metadata(meta, block, cache)
+          {put_in(elem.data.args, [meta, pos]), cache}
+
+        %T{data: %Expr{op: :metadata}} = meta, cache ->
+          use_block_outputs_in_metadata(meta, block, cache)
+
+        other, cache ->
+          {other, cache}
+      end)
+
+    fallback
+  end
+
+  defp use_block_outputs_in_metadata(
+         %T{data: %Expr{id: id, args: [inner, %{custom_grad: _} = metadata]}} = meta,
+         block,
+         cache
+       ) do
+    case cache do
+      %{^id => meta} ->
+        {meta, cache}
+
+      %{} ->
+        outputs = if is_tuple(inner), do: Expr.tuple(block, Tuple.to_list(inner)), else: block
+        meta = put_in(meta.data.args, [outputs, metadata])
+        {meta, Map.put(cache, id, meta)}
+    end
+  end
+
+  defp use_block_outputs_in_metadata(meta, _block, cache), do: {meta, cache}
 
   ## Recursion
 
@@ -640,10 +683,10 @@ defmodule Nx.Defn.Grad do
     [{arg, g}]
   end
 
-  defp grad(:metadata, [_expr, %{custom_grad: {inputs, fun}}], _ans, g) do
+  defp grad(:metadata, [expr, %{custom_grad: {inputs, fun}}], _ans, g) do
     # We don't expose the internal list representation to users
     g = if is_list(g), do: List.to_tuple(g), else: g
-    args = fun.(g)
+    args = if is_function(fun, 2), do: fun.(expr, g), else: fun.(g)
 
     unless is_list(args) and Enum.all?(args, &match?(%Nx.Tensor{}, &1)) do
       raise "custom_grad/3 must return a list of tensors that map directly to the inputs"

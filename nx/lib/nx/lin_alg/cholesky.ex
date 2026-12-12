@@ -16,7 +16,7 @@ defmodule Nx.LinAlg.Cholesky do
       |> cholesky_matrix(opts)
       |> Nx.revectorize(vectorized_axes, target_shape: a.shape)
 
-    custom_grad(result, [a], fn g ->
+    custom_grad(result, [a], fn result, g ->
       cholesky_grad(result, a, g)
     end)
   end
