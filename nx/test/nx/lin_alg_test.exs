@@ -778,7 +778,21 @@ defmodule Nx.LinAlgTest do
           evecs_evals = Nx.dot(evecs, [2], [0], evals, [1], [0])
           a_evecs = Nx.dot(evecs_evals, [2], [0], Nx.LinAlg.adjoint(evecs), [1], [0])
 
-          assert_all_close(a, a_evecs, atol: 1.0e-7)
+          # a_evecs comes out of f32 matrix products, so its rounding error grows
+          # with the norm of a, not with each entry. A fixed atol of 1.0e-7 fails
+          # on the small off-diagonal entries of a matrix with norm around 100.
+          norm =
+            a
+            |> Nx.vectorize(:x)
+            |> Nx.LinAlg.norm()
+            |> Nx.devectorize()
+            |> Nx.reduce_max()
+            |> Nx.to_number()
+
+          eps = :f32 |> Nx.Constants.epsilon() |> Nx.to_number()
+
+          # The factor 16 is about 3 times the largest error seen over thousands of runs.
+          assert_all_close(a, a_evecs, atol: 16 * eps * norm)
           key
       end
     end
