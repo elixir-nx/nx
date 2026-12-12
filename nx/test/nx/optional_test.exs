@@ -30,6 +30,13 @@ defmodule Nx.OptionalTest do
     def block(%Nx.Block.LinAlg.Solve{}, out, [a, b], _fun), do: solve(out, a, b)
     def block(%Nx.Block.LinAlg.Determinant{}, out, [t], _fun), do: determinant(out, t)
 
+    # Returns the equally valid factors with opposite signs.
+    def block(%Nx.Block.LinAlg.QR{} = qr, _output, [a], fun) do
+      send(self(), :called_custom_impl)
+      {q, r} = fun.(qr, Nx.backend_transfer(a, BinaryBackend))
+      {Nx.negate(q), Nx.negate(r)}
+    end
+
     def block(struct, _output, args, fun) do
       apply(fun, [struct | args])
     end
@@ -235,6 +242,24 @@ defmodule Nx.OptionalTest do
       d = Nx.LinAlg.determinant(a)
 
       assert Nx.all_close(d, Nx.tensor(-1.0))
+    end
+
+    test "block gradient uses the outputs computed by the backend" do
+      a = Nx.tensor([[1.0, 2.0], [2.0, 1.0], [2.0, 2.0]])
+
+      # Q has orthonormal columns, so sum(R * R) equals sum(A * A) and its gradient is 2A.
+      grad_fun =
+        Nx.Defn.grad(fn x ->
+          {_q, r} = Nx.LinAlg.qr(x)
+          Nx.sum(Nx.multiply(r, r))
+        end)
+
+      input = Nx.backend_copy(a, CustomImplTestBackend)
+      {grad, grad_sum_grad} = Nx.Defn.value_and_grad(input, grad_fun, &Nx.sum/1)
+
+      assert_receive :called_custom_impl
+      Nx.Testing.assert_all_close(grad, Nx.multiply(a, 2))
+      Nx.Testing.assert_all_close(grad_sum_grad, Nx.broadcast(2.0, Nx.shape(a)))
     end
   end
 

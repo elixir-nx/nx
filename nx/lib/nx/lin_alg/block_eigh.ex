@@ -18,7 +18,7 @@ defmodule Nx.LinAlg.BlockEigh do
       |> decompose(opts)
       |> revectorize_result(matrix)
 
-    custom_grad(result, [matrix], fn g ->
+    custom_grad(result, [matrix], fn result, g ->
       eigh_grad(result, matrix, g)
     end)
   end

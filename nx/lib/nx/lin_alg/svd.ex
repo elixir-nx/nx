@@ -40,7 +40,7 @@ defmodule Nx.LinAlg.SVD do
       Nx.revectorize(vt, [], target_shape: vt_shape)
     }
 
-    custom_grad(result, [input_tensor], fn g ->
+    custom_grad(result, [input_tensor], fn result, g ->
       svd_grad(result, input_tensor, g)
     end)
   end

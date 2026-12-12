@@ -14,7 +14,7 @@ defmodule Nx.LinAlg.QR do
       |> qr_matrix(opts)
       |> revectorize_result(a.shape, vectorized_axes, opts)
 
-    custom_grad(result, [a], fn g ->
+    custom_grad(result, [a], fn result, g ->
       qr_grad(result, g)
     end)
   end

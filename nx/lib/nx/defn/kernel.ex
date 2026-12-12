@@ -257,6 +257,11 @@ defmodule Nx.Defn.Kernel do
   current gradient. It must return a list of arguments and their
   updated gradient to continue applying `grad` on.
 
+  `fun` may also take two arguments. It then receives the value of
+  `expr` first and the current gradient second. When `expr` is the
+  output of a block, this is the output the backend computed, which
+  can differ from the one the fallback computes.
+
   ## Examples
 
   For example, if the gradient of `cos(t)` were to be
@@ -269,7 +274,8 @@ defmodule Nx.Defn.Kernel do
       end
 
   """
-  def custom_grad(expr, inputs, fun) when Kernel.and(is_list(inputs), is_function(fun, 1)) do
+  def custom_grad(expr, inputs, fun)
+      when Kernel.and(is_list(inputs), Kernel.or(is_function(fun, 1), is_function(fun, 2))) do
     Nx.Defn.Expr.metadata(expr, %{custom_grad: {inputs, fun}, inspect: :custom_grad})
   end
 
