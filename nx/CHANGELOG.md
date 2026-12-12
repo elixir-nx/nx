@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Enhancements
+
+  * [Nx.Defn] Add `recompute_checkpoint/2`, which computes a function's result again at every use instead of keeping it
+
 ## v1.1.0 (2026-11-27)
 
 ### Enhancements
