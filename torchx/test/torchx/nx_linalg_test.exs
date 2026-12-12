@@ -41,6 +41,29 @@ defmodule Torchx.NxLinAlgTest do
   end
 
   describe "triangular_solve" do
+    test "solves a scaled identity matrix" do
+      a = Nx.multiply(Nx.eye(2), 0.001)
+      b = Nx.tensor([0.001, 0.002])
+
+      assert_all_close(Nx.LinAlg.triangular_solve(a, b), Nx.tensor([1.0, 2.0]))
+    end
+
+    test "ignores the unused triangle when checking for singularity" do
+      a = Nx.tensor([[1, 1], [1, 1]])
+      b = Nx.tensor([1, 2])
+
+      assert_all_close(Nx.LinAlg.triangular_solve(a, b), Nx.tensor([1.0, 1.0]))
+    end
+
+    test "raises if any matrix in a batch has a zero on the diagonal" do
+      a = Nx.tensor([[[1, 0], [0, 1]], [[1, 0], [2, 0]]])
+      b = Nx.broadcast(1, {2, 2, 1})
+
+      assert_raise ArgumentError, "can't solve for singular matrix", fn ->
+        Nx.LinAlg.triangular_solve(a, b)
+      end
+    end
+
     test "base case 1D (s64)" do
       a = Nx.tensor([[3, 0, 0, 0], [2, 1, 0, 0], [1, 0, 1, 0], [1, 1, 1, 1]])
 
