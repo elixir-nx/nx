@@ -6,17 +6,12 @@ defmodule Nx.LinAlg.QR do
     opts = keyword!(opts, mode: :reduced, eps: 1.0e-10)
     vectorized_axes = a.vectorized_axes
 
-    result =
-      a
-      |> Nx.revectorize([collapsed_axes: :auto],
-        target_shape: {Nx.axis_size(a, -2), Nx.axis_size(a, -1)}
-      )
-      |> qr_matrix(opts)
-      |> revectorize_result(a.shape, vectorized_axes, opts)
-
-    custom_grad(result, [a], fn g ->
-      qr_grad(result, g)
-    end)
+    a
+    |> Nx.revectorize([collapsed_axes: :auto],
+      target_shape: {Nx.axis_size(a, -2), Nx.axis_size(a, -1)}
+    )
+    |> qr_matrix(opts)
+    |> revectorize_result(a.shape, vectorized_axes, opts)
   end
 
   deftransformp revectorize_result({q, r}, shape, vectorized_axes, opts) do

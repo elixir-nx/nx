@@ -1171,8 +1171,18 @@ defmodule Nx.LinAlg do
       opts = s |> Map.from_struct() |> Map.to_list()
       Nx.LinAlg.QR.qr(t, opts)
     end)
+    |> with_qr_grad(tensor)
     |> Nx.vectorize(vectorized_axes)
   end
+
+  defp with_qr_grad(result, %T{data: %Nx.Defn.Expr{}} = tensor) do
+    Nx.Defn.Kernel.custom_grad(result, [tensor], fn g ->
+      # Reapply the rule here so higher derivatives also use the backend's signs for Q and R.
+      Nx.LinAlg.QR.qr_grad(with_qr_grad(result, tensor), g)
+    end)
+  end
+
+  defp with_qr_grad(result, _tensor), do: result
 
   @doc """
   Calculates the Moore-Penrose inverse, or the pseudoinverse, of a matrix.
