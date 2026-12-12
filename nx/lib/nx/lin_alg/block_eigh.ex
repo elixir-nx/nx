@@ -211,12 +211,13 @@ defmodule Nx.LinAlg.BlockEigh do
     # sqrt(eps) * ||A||: a gap smaller than that turns rounding error in S
     # into a first-order change of V.
     sqrt_eps = Nx.sqrt(Nx.Constants.epsilon(Nx.type(lambda)))
-    off_diagonal_norm = frobenius_norm(s - s * eye)
+    matrix_norm = Nx.LinAlg.norm(matrix)
+    off_diagonal_norm = Nx.LinAlg.norm(s - s * eye)
 
     threshold =
       Nx.max(
-        2 * (off_diagonal_norm + frobenius_norm(matrix) * frobenius_norm(r)),
-        sqrt_eps * frobenius_norm(matrix)
+        2 * (off_diagonal_norm + matrix_norm * Nx.LinAlg.norm(r)),
+        sqrt_eps * matrix_norm
       )
 
     lambda_row = Nx.new_axis(lambda, 0)
@@ -232,10 +233,6 @@ defmodule Nx.LinAlg.BlockEigh do
   end
 
   defnp hermitian_part(matrix), do: (matrix + Nx.LinAlg.adjoint(matrix)) / 2
-
-  defnp frobenius_norm(matrix) do
-    matrix |> Nx.abs() |> Nx.pow(2) |> Nx.sum() |> Nx.sqrt()
-  end
 
   deftransformp calculate_mid(i_n) do
     Range.size(0..i_n//2)
