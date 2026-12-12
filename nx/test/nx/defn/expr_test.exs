@@ -396,6 +396,9 @@ defmodule Nx.Defn.ExprTest do
                parameter a:0                                                    s32[2][2]
                b = block %Nx.Block.LinAlg.QR{eps: 1.0e-10, mode: :reduced}, a   tuple2
                c = elem b, 0                                                    f32[2][2]
+               d = elem b, 1                                                    f32[2][2]
+               e = metadata {c, d}, :custom_grad                                tuple2
+               f = elem e, 0                                                    f32[2][2]
              >\
              """
 
@@ -406,7 +409,10 @@ defmodule Nx.Defn.ExprTest do
                Nx.Defn.Expr
                parameter a:0                                                    s32[2][2]
                b = block %Nx.Block.LinAlg.QR{eps: 1.0e-10, mode: :reduced}, a   tuple2
-               c = elem b, 1                                                    f32[2][2]
+               c = elem b, 0                                                    f32[2][2]
+               d = elem b, 1                                                    f32[2][2]
+               e = metadata {c, d}, :custom_grad                                tuple2
+               f = elem e, 1                                                    f32[2][2]
              >\
              """
     end

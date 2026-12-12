@@ -30,9 +30,17 @@ defmodule Nx.OptionalTest do
     def block(%Nx.Block.LinAlg.Solve{}, out, [a, b], _fun), do: solve(out, a, b)
     def block(%Nx.Block.LinAlg.Determinant{}, out, [t], _fun), do: determinant(out, t)
 
+    def block(%Nx.Block.LinAlg.QR{} = qr, _out, [a], fun) do
+      send(self(), :called_custom_impl)
+      {q, r} = fun.(qr, Nx.backend_transfer(a, BinaryBackend))
+      {Nx.negate(q), Nx.negate(r)}
+    end
+
     def block(struct, _output, args, fun) do
       apply(fun, [struct | args])
     end
+
+    def reshape(out, t), do: Nx.reshape(Nx.backend_transfer(t, BinaryBackend), out.shape)
 
     def solve(_out, a, b) do
       send(self(), :called_custom_impl)
@@ -227,6 +235,24 @@ defmodule Nx.OptionalTest do
       Nx.LinAlg.determinant(a)
 
       assert_receive :called_custom_impl
+    end
+
+    test "QR gradient uses the signs chosen by the backend" do
+      a = Nx.tensor([[1.0, 2.0], [2.0, 1.0], [2.0, 2.0]])
+
+      # Since Q has orthonormal columns, the squared norms of R and A are equal.
+      grad =
+        Nx.Defn.grad(fn x ->
+          {_, r} = Nx.LinAlg.qr(x)
+          Nx.sum(Nx.multiply(r, r))
+        end)
+
+      input = Nx.backend_copy(a, CustomImplTestBackend)
+      {first, second} = Nx.Defn.value_and_grad(input, grad, &Nx.sum/1)
+
+      assert_receive :called_custom_impl
+      Nx.Testing.assert_all_close(first, Nx.multiply(a, 2))
+      Nx.Testing.assert_all_close(second, Nx.broadcast(2.0, Nx.shape(a)))
     end
 
     test "calls the default impl if custom does not exist" do
