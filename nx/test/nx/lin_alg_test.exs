@@ -405,6 +405,26 @@ defmodule Nx.LinAlgTest do
   end
 
   describe "qr" do
+    test "triangularizes small columns above eps" do
+      a = Nx.tensor([[6.0e-7, -8.0e-7], [8.0e-7, 6.0e-7]])
+      {q, r} = Nx.LinAlg.qr(a)
+      assert_all_close(r[1][0], 0, atol: 1.0e-12)
+      assert_all_close(Nx.dot(q, r), a, atol: 1.0e-12)
+    end
+
+    test "preserves small entries below a dominant pivot in reduced QR" do
+      a = Nx.tensor([[1.0], [1.0e-5]])
+      {q, r} = Nx.LinAlg.qr(a)
+      assert_all_close(Nx.dot(q, r), a, atol: 1.0e-10)
+    end
+
+    test "keeps the reflector finite for a nearly triangular f16 matrix" do
+      a = Nx.tensor([[1.0, 0.0], [0.001, 1.0]], type: :f16)
+      {q, r} = Nx.LinAlg.qr(a)
+      assert_all_close(Nx.dot(q, r), a, atol: 1.0e-4)
+      assert_all_close(r[1][0], 0, atol: 1.0e-4)
+    end
+
     test "factors a square matrix" do
       t = Nx.tensor([[2, -2, 18], [2, 1, 0], [1, 2, 0]])
       assert {q, %{type: output_type} = r} = Nx.LinAlg.qr(t)
