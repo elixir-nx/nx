@@ -129,19 +129,25 @@ defmodule Nx.LinAlg.QR do
         tail = Nx.put_slice(x, [i], Nx.tensor([0], type: x.type))
         tail_sq = Nx.dot(tail, tail)
         tail_norm = Nx.sqrt(tail_sq)
-        skip = tail_norm <= eps
         norm_x = Nx.sqrt(x_i * x_i + tail_sq)
         v_0 = Nx.select(x_i <= 0, x_i - norm_x, -tail_sq / (x_i + norm_x))
 
-        # If the norm rounds to the pivot, normalizing by v_0 can overflow
-        # the squared norm of v. The reflector is invariant to rescaling v.
-        divisor = Nx.select(x_i == norm_x, tail_norm, v_0)
-        first = Nx.select(skip, 1, v_0)
-        v = Nx.put_slice(x, [i], Nx.new_axis(first, 0))
-        v = v / Nx.select(skip, 1, divisor)
-        scale = Nx.select(skip, 0, 2 / Nx.dot(v, v))
-        {v, scale}
+        v = Nx.put_slice(x, [i], Nx.new_axis(v_0, 0))
+
+        # When skipping, scale is 0, so v can be anything finite. If the norm
+        # rounds to the pivot, normalizing by v_0 can overflow the squared norm
+        # of v. The reflector is invariant to rescaling v, so we use tail_norm.
+        cond do
+          tail_norm <= eps -> {x, 0}
+          x_i == norm_x -> normalized_reflector(v, tail_norm)
+          true -> normalized_reflector(v, v_0)
+        end
     end
+  end
+
+  defnp normalized_reflector(v, divisor) do
+    v = v / divisor
+    {v, 2 / Nx.dot(v, v)}
   end
 
   defn qr_grad({q, r}, {dq, dr}) do

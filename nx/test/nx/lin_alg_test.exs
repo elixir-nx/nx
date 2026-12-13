@@ -435,6 +435,13 @@ defmodule Nx.LinAlgTest do
       assert_all_close(r[1][0], 0, atol: 1.0e-4)
     end
 
+    test "keeps the reflector finite for a nearly triangular f16 matrix with a negative pivot" do
+      a = Nx.tensor([[-1.0, 0.0], [0.001, 1.0]], type: :f16)
+      {q, r} = Nx.LinAlg.qr(a)
+      assert_all_close(Nx.dot(q, r), a, atol: 1.0e-4)
+      assert_all_close(r[1][0], 0, atol: 1.0e-4)
+    end
+
     test "factors a square matrix" do
       t = Nx.tensor([[2, -2, 18], [2, 1, 0], [1, 2, 0]])
       assert {q, %{type: output_type} = r} = Nx.LinAlg.qr(t)
