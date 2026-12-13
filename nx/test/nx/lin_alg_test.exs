@@ -412,6 +412,16 @@ defmodule Nx.LinAlgTest do
       assert_all_close(Nx.dot(q, r), a, atol: 1.0e-12)
     end
 
+    test "skips the reflection when the tail norm is at or below eps" do
+      a = Nx.tensor([[0.0], [0.125]])
+
+      {q, _r} = Nx.LinAlg.qr(a, eps: 0.125)
+      assert_equal(q, Nx.tensor([[1.0], [0.0]]))
+
+      {q, r} = Nx.LinAlg.qr(a, eps: 0.0625)
+      assert_all_close(Nx.dot(q, r), a)
+    end
+
     test "preserves small entries below a dominant pivot in reduced QR" do
       a = Nx.tensor([[1.0], [1.0e-5]])
       {q, r} = Nx.LinAlg.qr(a)
