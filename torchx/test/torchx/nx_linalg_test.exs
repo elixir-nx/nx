@@ -43,11 +43,11 @@ defmodule Torchx.NxLinAlgTest do
   describe "triangular_solve" do
     @tag :mps_f64_not_supported
     test "uses double precision for complex double pivots" do
-      pivot = Complex.new(0.0, 1.0e-7)
-      a = Nx.tensor([[pivot]], type: :c128)
-      b = Nx.tensor([pivot], type: :c128)
+      pivot = Nx.tensor(Complex.new(0.0, 1.0e-7), type: :c128)
+      a = Nx.broadcast(pivot, {1, 1})
+      b = Nx.broadcast(pivot, {1})
 
-      assert_all_close(Nx.LinAlg.triangular_solve(a, b), Nx.tensor([1], type: :c128))
+      assert_all_close(Nx.LinAlg.triangular_solve(a, b), Nx.tensor([1.0]))
     end
 
     test "solves a scaled identity matrix" do
