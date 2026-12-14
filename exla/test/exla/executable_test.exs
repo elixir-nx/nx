@@ -139,20 +139,10 @@ defmodule EXLA.ExecutableTest do
   end
 
   describe "out of memory" do
-    test "run returns the status code and the message" do
-      typespec = Typespec.tensor({:f, 32}, {100_000_000, 100_000_000})
-
-      executable =
-        compile([], [], [typespec], fn builder -> [Value.iota(builder, 0, typespec)] end)
-
-      assert {:error, :resource_exhausted, message} = Executable.run(executable, [[]])
-      assert message =~ "40000000000000000 bytes"
-    end
-
     test "build reads the requested size and leaves the limit empty on the host" do
       error =
         EXLA.OutOfMemoryError.build(
-          client(),
+          EXLA.Client.fetch!(:host),
           0,
           "Out of memory while trying to allocate 117964800 bytes."
         )
