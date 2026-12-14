@@ -21,8 +21,8 @@ ExlaBuffer::ExlaBuffer(std::unique_ptr<xla::PjRtBuffer> buffer)
     : buffer_(std::move(buffer)) {}
 
 ExlaBuffer::~ExlaBuffer() {
-  // Theoretically this may block if a computation is running
-  // but we always block the host until the computation is done.
+  // PjRt frees the device memory once the computations that use the buffer
+  // finish, so this does not wait for them.
   TrackDeallocation();
 }
 
@@ -239,12 +239,18 @@ UnpackResult(ErlNifEnv *env,
       device = device_assignment(i, 0);
     }
 
+    // The results are returned while the computation may still run on the
+    // device. Reading a result waits for it, and a later computation that
+    // takes a result as input is ordered after this one by PjRt. An error
+    // that is already known, such as an output that the device could not
+    // allocate, is returned now.
     for (auto &pjrt_buf : result.at(i)) {
-      // On CUDA, an error of the execution, such as out of memory, is the
-      // status of the result buffers
-      auto status = pjrt_buf->GetReadyFuture().Await();
-      if (!status.ok()) {
-        return status;
+      auto ready = pjrt_buf->GetReadyFuture();
+      if (ready.IsReady()) {
+        auto status = ready.Await();
+        if (!status.ok()) {
+          return status;
+        }
       }
 
       auto result = fine::make_resource<ExlaBuffer>(std::move(pjrt_buf));
@@ -274,9 +280,9 @@ ExlaExecutable::Run(ErlNifEnv *env, ExlaExecutable::RunArguments arguments,
   // on gpu
   options.strict_shape_checking = false;
   // execution mode determines whether or not to launch the executable in the
-  // calling thread or in a separate thread, default mode is either-or, here
-  // we specify synchronous because the Elixir side ensures execution is always
-  // synchronous
+  // calling thread or in a separate thread, default mode is either-or. PjRt
+  // applies it only on the CPU, where the computation then runs in the
+  // calling thread
   options.execution_mode = xla::ExecuteOptions::ExecutionMode::kSynchronous;
 
   // the number of replicas will equal the number of devices involved in
@@ -580,6 +586,9 @@ GetGpuClient(double memory_fraction, bool preallocate,
                                               .preallocate = preallocate};
 
   xla::GpuClientOptions client_options = {.allocator_config = allocator_config};
+  // The run NIF stops the callback server and returns the errors of the launch
+  // after Execute returns, so the launch must run in the calling thread.
+  client_options.use_async_dispatch = false;
 
   EXLA_ASSIGN_OR_RETURN(std::unique_ptr<xla::PjRtClient> client,
                         xla::GetStreamExecutorGpuClient(client_options));

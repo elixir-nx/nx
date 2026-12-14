@@ -24,6 +24,23 @@ defmodule EXLA.DeviceMemorySharingTest do
       assert t1.data.buffer.ref != t2.data.buffer.ref
       assert Nx.to_binary(t1) == Nx.to_binary(t2)
     end
+
+    if client_name == :cuda do
+      @tag :cuda_required
+    end
+
+    test "a pointer on #{inspect(client_name)} gives the data of a computation that may still run" do
+      backend = {EXLA.Backend, client: unquote(client_name)}
+      add_one = EXLA.jit(&Nx.add(&1, 1), client: unquote(client_name))
+      zeros = Nx.broadcast(Nx.tensor(0, backend: backend), {1_000_000})
+      t1 = Enum.reduce(1..50, zeros, fn _, t -> add_one.(t) end)
+
+      pointer = Nx.to_pointer(t1, mode: :local)
+      t2 = Nx.from_pointer(backend, pointer, t1.type, t1.shape)
+
+      assert Nx.to_binary(t2) == :binary.copy(<<50::32-native>>, 1_000_000)
+      assert Nx.to_binary(t1) == Nx.to_binary(t2)
+    end
   end
 
   @tag :distributed

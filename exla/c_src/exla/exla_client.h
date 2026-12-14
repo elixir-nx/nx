@@ -35,7 +35,13 @@ public:
   tsl::StatusOr<ERL_NIF_TERM> ToBinary(ErlNifEnv *env, exla::int64 size);
   tsl::Status Deallocate();
 
+  // A computation may still be writing the buffer, so this waits for it
+  // before giving out the pointer.
   tsl::StatusOr<std::uintptr_t> GetDevicePointer(xla::PjRtClient *client) {
+    auto status = buffer_->GetReadyFuture().Await();
+    if (!status.ok()) {
+      return status;
+    }
     return client->UnsafeBufferPointer(buffer_.get());
   }
 

@@ -388,7 +388,7 @@ get_buffer_device_pointer(ErlNifEnv *env, fine::ResourcePtr<ExlaClient> client,
   throw std::invalid_argument("unexpected pointer type");
 }
 
-FINE_NIF(get_buffer_device_pointer, 0);
+FINE_NIF(get_buffer_device_pointer, ERL_NIF_DIRTY_JOB_IO_BOUND);
 
 fine::ResourcePtr<ExlaBuffer> create_buffer_from_device_pointer(
     ErlNifEnv *env, fine::ResourcePtr<ExlaClient> client,
