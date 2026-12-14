@@ -291,6 +291,14 @@ defmodule EXLA do
 
   It accepts the same option as `Nx.Defn.jit/2` plus:
 
+    * `:async` - when `true`, a call on CUDA returns as soon as the
+      computation is queued, so the host can prepare the next call while
+      the GPU computes. Use the results as usual: reading them waits for
+      the computation. An error on the device raises when you read the
+      result, not when you call the function. Do not use it in an
+      `Nx.Serving` batch function, because the serving then cannot tell
+      when a GPU is free. Defaults to `false`.
+
     * `:cache` - cache the results of compilation, defaults to `true`.
       You may disable it by setting it to `false`. You can also set it
       to a binary, representing a filesystem path to store the cache.

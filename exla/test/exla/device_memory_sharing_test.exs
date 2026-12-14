@@ -24,22 +24,35 @@ defmodule EXLA.DeviceMemorySharingTest do
       assert t1.data.buffer.ref != t2.data.buffer.ref
       assert Nx.to_binary(t1) == Nx.to_binary(t2)
     end
+  end
 
-    if client_name == :cuda do
-      @tag :cuda_required
-    end
+  @tag :cuda_required
+  test "a pointer on :cuda waits for the runs that write and read the tensor" do
+    backend = {EXLA.Backend, client: :cuda}
+    add_one = EXLA.jit(&Nx.add(&1, 1), client: :cuda, async: true)
+    dot = EXLA.jit(&Nx.dot(&1, &1), client: :cuda, async: true)
+    zeros = Nx.broadcast(Nx.tensor(0.0, backend: backend), {2048, 2048})
+    t1 = Enum.reduce(1..50, zeros, fn _, t -> add_one.(t) end)
+    readers = for _ <- 1..50, do: dot.(t1)
 
-    test "a pointer on #{inspect(client_name)} gives the data of a computation that may still run" do
-      backend = {EXLA.Backend, client: unquote(client_name)}
-      add_one = EXLA.jit(&Nx.add(&1, 1), client: unquote(client_name))
-      zeros = Nx.broadcast(Nx.tensor(0, backend: backend), {1_000_000})
-      t1 = Enum.reduce(1..50, zeros, fn _, t -> add_one.(t) end)
+    pointer = Nx.to_pointer(t1, mode: :local)
 
-      pointer = Nx.to_pointer(t1, mode: :local)
-      t2 = Nx.from_pointer(backend, pointer, t1.type, t1.shape)
+    assert Enum.all?(readers, &EXLA.NIF.buffer_ready(&1.data.buffer.ref))
+    t2 = Nx.from_pointer(backend, pointer, t1.type, t1.shape)
+    assert Nx.to_binary(t2) == :binary.copy(<<50.0::float-32-native>>, 2048 * 2048)
+  end
 
-      assert Nx.to_binary(t2) == :binary.copy(<<50::32-native>>, 1_000_000)
-      assert Nx.to_binary(t1) == Nx.to_binary(t2)
+  @tag :cuda_required
+  test "a run on :cuda that reads memory shared through a pointer returns after the computation" do
+    backend = {EXLA.Backend, client: :cuda}
+    dot = EXLA.jit(&Nx.dot(&1, &1), client: :cuda, async: true)
+    t1 = Nx.iota({2048, 2048}, type: :f32, backend: backend)
+    pointer = Nx.to_pointer(t1, mode: :local)
+    t2 = Nx.from_pointer(backend, pointer, t1.type, t1.shape)
+
+    for t <- [t1, t2] do
+      results = for _ <- 1..50, do: dot.(t)
+      assert Enum.all?(results, &EXLA.NIF.buffer_ready(&1.data.buffer.ref))
     end
   end
 

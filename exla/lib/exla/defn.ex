@@ -52,6 +52,8 @@ defmodule EXLA.Defn do
   @doc false
   def __compile__(key, vars, fun, options) do
     {run_options, compile_options} = Keyword.pop(options, :run_options, [])
+    {async, compile_options} = Keyword.pop(compile_options, :async, false)
+    run_options = Keyword.put(run_options, :async, async)
     debug? = Keyword.get(compile_options, :debug, false)
 
     callback = &to_computation(&1, &2, &3, &4, &5, compile_options)
@@ -95,7 +97,11 @@ defmodule EXLA.Defn do
         end)
 
       debug? &&
-        Logger.debug("EXLA execution on device #{executable.device_id} in #{us_to_ms(time)}ms")
+        if async do
+          Logger.debug("EXLA run queued on device #{executable.device_id} in #{us_to_ms(time)}ms")
+        else
+          Logger.debug("EXLA execution on device #{executable.device_id} in #{us_to_ms(time)}ms")
+        end
 
       res
     end

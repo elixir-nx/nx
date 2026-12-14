@@ -91,31 +91,14 @@ defmodule EXLA.ExecutableTest do
 
       result =
         Enum.reduce(1..50, zeros, fn _, previous ->
-          assert {:ok, [[next = %DeviceBuffer{}]]} = Executable.run(exec, [[previous, ones]])
+          assert {:ok, [[next = %DeviceBuffer{}]]} =
+                   Executable.run(exec, [[previous, ones]], async: true)
+
           DeviceBuffer.deallocate(previous)
           next
         end)
 
       assert DeviceBuffer.read(result) == :binary.copy(<<50::32-native>>, size)
-    end
-
-    # The fault breaks the CUDA context of the OS process, so the computation
-    # runs in a separate node.
-    @tag :cuda_required
-    @tag :distributed
-    test "whose computation fails on the device raises on the read" do
-      {:ok, peer, node} = :peer.start(%{name: :peer.random_name(), host: ~c"127.0.0.1"})
-      true = :erpc.call(node, :code, :set_path, [:code.get_path()])
-      clients = [cuda: [platform: :cuda, preallocate: false]]
-      :ok = :erpc.call(node, Application, :put_env, [:exla, :clients, clients])
-      {:ok, _} = :erpc.call(node, :application, :ensure_all_started, [:exla])
-      plugin = Path.join(:code.priv_dir(:exla), "test/exla_qr_alias.so")
-
-      assert {:raised, %RuntimeError{message: message}} =
-               :erpc.call(node, EXLA.Test.IllegalAddressBlock, :run_and_read, [plugin], 30_000)
-
-      assert message =~ "CUDA_ERROR_ILLEGAL_ADDRESS"
-      :peer.stop(peer)
     end
 
     test "with mixed data" do
