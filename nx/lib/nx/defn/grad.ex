@@ -453,7 +453,7 @@ defmodule Nx.Defn.Grad do
          [%Nx.Block.GradCheckpoint{} = struct, in_args, _expr, callback],
          _ans,
          gs,
-         to_grad_ids,
+         _to_grad_ids,
          grads
        ) do
     {inputs, opts} = Enum.split_while(in_args, &(not is_list(&1)))
@@ -478,8 +478,7 @@ defmodule Nx.Defn.Grad do
     # visited so the walk stays inside the body.
     stops = Map.new(tied_tensors, &{&1.data.id, :stop})
     {parents, nodes} = parents_tree(recomputed, stops)
-    {_to_grad, _ids, batch_count} = to_grad_ids
-    body_to_grad_ids = {List.to_tuple(tied_tensors), stops, batch_count}
+    body_to_grad_ids = {List.to_tuple(tied_tensors), stops}
 
     {seeded, []} =
       Composite.reduce(recomputed, {%{}, tied_gs}, fn out, {acc, [g | rest]} ->

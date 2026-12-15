@@ -568,11 +568,11 @@ defmodule Nx.Defn.GradCheckpointTest do
       end)
     end
 
-    test "a vectorized constant built inside defn as a checkpoint input" do
+    test "a plain input sums its gradient over the axes of a vectorized constant" do
       x = Nx.tensor([0.5, 1.0])
 
       gradient = grad_checkpoint_vectorized_constant(x)
-      assert gradient.vectorized_axes == [batch: 3]
+      assert gradient.vectorized_axes == []
       assert_equal(gradient, grad_vectorized_constant_plain(x))
     end
   end
