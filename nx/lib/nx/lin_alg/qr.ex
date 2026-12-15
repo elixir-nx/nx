@@ -14,7 +14,7 @@ defmodule Nx.LinAlg.QR do
       |> qr_matrix(opts)
       |> revectorize_result(a.shape, vectorized_axes, opts)
 
-    custom_grad(result, [a], fn g ->
+    custom_grad(result, [a], fn result, g ->
       qr_grad(result, g)
     end)
   end
@@ -105,50 +105,49 @@ defmodule Nx.LinAlg.QR do
 
   defnp approximate_zeros(matrix, eps), do: Nx.select(Nx.abs(matrix) <= eps, 0, matrix)
 
-  defnp norm(x) do
-    case Nx.type(x) do
-      {:c, _} ->
-        n = Nx.dot(x, Nx.conjugate(x))
-        {Nx.sqrt(n), n}
-
-      _ ->
-        n = Nx.dot(x, x)
-        {Nx.sqrt(n), n}
-    end
+  defnp complex_norm(x) do
+    n = Nx.dot(x, Nx.conjugate(x))
+    {Nx.sqrt(n), n}
   end
 
   defn householder_reflector(x, i, eps) do
-    {norm_x, norm_x_sq} = norm(x)
-
     x_i = x[i]
-
-    norm_sq_1on = norm_x_sq - Nx.abs(x_i) ** 2
 
     case Nx.type(x) do
       {:c, _} ->
+        {norm_x, _} = complex_norm(x)
         phase = Nx.phase(x_i)
         arg = Nx.complex(0, phase)
         alpha = Nx.exp(arg) * norm_x
         u = Nx.indexed_add(x, Nx.new_axis(i, 0), alpha)
-        {n_u, n_u_sq} = norm(u)
+        {n_u, n_u_sq} = complex_norm(u)
         norm_selector = Nx.real(n_u_sq) < eps
         {u / Nx.select(norm_selector, 1, n_u), Nx.select(norm_selector, 0, 2)}
 
       _type ->
-        v_0 = Nx.select(x_i <= 0, x_i - norm_x, -norm_sq_1on / (x_i + norm_x))
+        # Subtracting the squared pivot from the squared norm can lose the entire tail.
+        tail = Nx.put_slice(x, [i], Nx.tensor([0], type: x.type))
+        tail_sq = Nx.dot(tail, tail)
+        tail_norm = Nx.sqrt(tail_sq)
+        norm_x = Nx.sqrt(x_i * x_i + tail_sq)
+        v_0 = Nx.select(x_i <= 0, x_i - norm_x, -tail_sq / (x_i + norm_x))
 
-        norm_selector = norm_sq_1on < eps
+        v = Nx.put_slice(x, [i], Nx.new_axis(v_0, 0))
 
-        replace_value =
-          Nx.select(norm_selector, Nx.tensor([1], type: x.type), Nx.reshape(v_0, {1}))
-
-        v = Nx.put_slice(x, [i], replace_value)
-        v = v / Nx.select(norm_selector, 1, v_0)
-        {_, n_v_sq} = norm(v)
-        scale_den = Nx.select(norm_selector, 1, n_v_sq)
-        scale = Nx.select(norm_selector, 0, 2 / scale_den)
-        {v, scale}
+        # When skipping, scale is 0, so v can be anything finite. If the norm
+        # rounds to the pivot, normalizing by v_0 can overflow the squared norm
+        # of v. The reflector is invariant to rescaling v, so we use tail_norm.
+        cond do
+          tail_norm <= eps -> {x, 0}
+          x_i == norm_x -> normalized_reflector(v, tail_norm)
+          true -> normalized_reflector(v, v_0)
+        end
     end
+  end
+
+  defnp normalized_reflector(v, divisor) do
+    v = v / divisor
+    {v, 2 / Nx.dot(v, v)}
   end
 
   defn qr_grad({q, r}, {dq, dr}) do

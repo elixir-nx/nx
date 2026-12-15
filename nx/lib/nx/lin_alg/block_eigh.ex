@@ -18,7 +18,7 @@ defmodule Nx.LinAlg.BlockEigh do
       |> decompose(opts)
       |> revectorize_result(matrix)
 
-    custom_grad(result, [matrix], fn g ->
+    custom_grad(result, [matrix], fn result, g ->
       eigh_grad(result, matrix, g)
     end)
   end
@@ -78,10 +78,10 @@ defmodule Nx.LinAlg.BlockEigh do
   end
 
   defnp m_decompose(matrix, opts) do
-    eps = opts[:eps]
     max_iter = opts[:max_iter]
 
     type = Nx.Type.to_floating(Nx.type(matrix))
+    eps = resolve_eps(opts[:eps], type)
     matrix = Nx.as_type(matrix, type)
     {n, _} = Nx.shape(matrix)
     i_n = n - 1
@@ -147,13 +147,92 @@ defmodule Nx.LinAlg.BlockEigh do
         {w, v}
       end
 
+    {w, v} = refine(matrix, w, v)
+
     sort_ind = Nx.argsort(Nx.abs(w), direction: :desc)
 
-    w = Nx.take(w, sort_ind) |> approximate_zeros(eps)
-    v = Nx.take(v, sort_ind, axis: 1) |> approximate_zeros(eps)
+    w = Nx.take(w, sort_ind)
+    v = Nx.take(v, sort_ind, axis: 1)
+
+    # Eigenvector columns have unit norm, so their entries are compared with eps
+    # directly. Eigenvalues are compared relative to the largest one.
+    w = approximate_zeros(w, eps * Nx.reduce_max(Nx.abs(w)))
+    v = approximate_zeros(v, eps)
 
     {w, v}
   end
+
+  # By default the iteration runs until the off-diagonal norm is at the
+  # rounding level of the input type.
+  deftransformp resolve_eps(nil, type) do
+    type
+    |> Nx.Type.to_real()
+    |> Nx.Constants.epsilon(backend: Nx.BinaryBackend)
+    |> Nx.to_number()
+  end
+
+  deftransformp resolve_eps(eps, _type), do: eps
+
+  # One refinement step for the eigenpairs of the Hermitian matrix, after
+  # Ogita and Aishima, "Iterative refinement for symmetric eigenvalue
+  # decomposition", Japan J. Indust. Appl. Math. 35 (2018).
+  #
+  # The Jacobi rotations accumulate rounding error in the eigenvectors, and
+  # the error grows with the matrix size. With R = I - VᴴV and S = VᴴAV, the
+  # step updates V <- V (I + E) and takes the eigenvalues from the diagonal of S.
+  # It uses only matrix products, so it costs a fixed number of products on top
+  # of the sweeps and runs well on accelerators.
+  #
+  # For a pair of eigenvalues closer than the gap threshold, E is R / 2. This is
+  # a Newton-Schulz step: it restores orthogonality without dividing rounding
+  # error by a small gap. The refinement skips 16-bit types, where it
+  # cannot be told apart from rounding.
+  deftransformp refine(matrix, w, v) do
+    case Nx.Type.to_real(Nx.type(v)) do
+      {_, bits} when bits >= 32 -> refine_pairs(matrix, w, v)
+      _ -> {w, v}
+    end
+  end
+
+  defnp refine_pairs(matrix, w, v) do
+    vh = Nx.LinAlg.adjoint(v)
+    eye = Nx.eye(Nx.shape(v), type: Nx.type(v))
+
+    # Computed products are only Hermitian up to rounding. The update relies on
+    # the symmetry, so it is imposed here.
+    r = hermitian_part(eye - Nx.dot(vh, v))
+    s = hermitian_part(Nx.dot(vh, Nx.dot(matrix, v)))
+
+    r_diag = r |> Nx.take_diagonal() |> Nx.real()
+    s_diag = s |> Nx.take_diagonal() |> Nx.real()
+    lambda = s_diag / (1 - r_diag)
+
+    # Gaps below the threshold count as clusters. The threshold has to exceed
+    # sqrt(eps) * ||A||: a gap smaller than that turns rounding error in S
+    # into a first-order change of V.
+    sqrt_eps = Nx.sqrt(Nx.Constants.epsilon(Nx.type(lambda)))
+    matrix_norm = Nx.LinAlg.norm(matrix)
+    off_diagonal_norm = Nx.LinAlg.norm(s - s * eye)
+
+    threshold =
+      Nx.max(
+        2 * (off_diagonal_norm + matrix_norm * Nx.LinAlg.norm(r)),
+        sqrt_eps * matrix_norm
+      )
+
+    lambda_row = Nx.new_axis(lambda, 0)
+    gap = lambda_row - Nx.new_axis(lambda, 1)
+    separated = Nx.abs(gap) > threshold
+    safe_gap = Nx.select(separated, gap, 1)
+
+    e_separated = (s + lambda_row * r) / safe_gap
+    e = Nx.select(separated, e_separated, r / 2)
+    e = Nx.select(eye == 1, r / 2, e)
+
+    {Nx.as_type(lambda, Nx.type(w)), v + Nx.dot(v, e)}
+  end
+
+  defnp hermitian_part(matrix), do: (matrix + Nx.LinAlg.adjoint(matrix)) / 2
 
   deftransformp calculate_mid(i_n) do
     Range.size(0..i_n//2)

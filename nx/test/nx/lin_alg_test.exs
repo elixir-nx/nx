@@ -405,6 +405,43 @@ defmodule Nx.LinAlgTest do
   end
 
   describe "qr" do
+    test "triangularizes small columns above eps" do
+      a = Nx.tensor([[6.0e-7, -8.0e-7], [8.0e-7, 6.0e-7]])
+      {q, r} = Nx.LinAlg.qr(a)
+      assert_all_close(r[1][0], 0, atol: 1.0e-12)
+      assert_all_close(Nx.dot(q, r), a, atol: 1.0e-12)
+    end
+
+    test "skips the reflection when the tail norm is at or below eps" do
+      a = Nx.tensor([[0.0], [0.125]])
+
+      {q, _r} = Nx.LinAlg.qr(a, eps: 0.125)
+      assert_equal(q, Nx.tensor([[1.0], [0.0]]))
+
+      {q, r} = Nx.LinAlg.qr(a, eps: 0.0625)
+      assert_all_close(Nx.dot(q, r), a)
+    end
+
+    test "preserves small entries below a dominant pivot in reduced QR" do
+      a = Nx.tensor([[1.0], [1.0e-5]])
+      {q, r} = Nx.LinAlg.qr(a)
+      assert_all_close(Nx.dot(q, r), a, atol: 1.0e-10)
+    end
+
+    test "keeps the reflector finite for a nearly triangular f16 matrix" do
+      a = Nx.tensor([[1.0, 0.0], [0.001, 1.0]], type: :f16)
+      {q, r} = Nx.LinAlg.qr(a)
+      assert_all_close(Nx.dot(q, r), a, atol: 1.0e-4)
+      assert_all_close(r[1][0], 0, atol: 1.0e-4)
+    end
+
+    test "keeps the reflector finite for a nearly triangular f16 matrix with a negative pivot" do
+      a = Nx.tensor([[-1.0, 0.0], [0.001, 1.0]], type: :f16)
+      {q, r} = Nx.LinAlg.qr(a)
+      assert_all_close(Nx.dot(q, r), a, atol: 1.0e-4)
+      assert_all_close(r[1][0], 0, atol: 1.0e-4)
+    end
+
     test "factors a square matrix" do
       t = Nx.tensor([[2, -2, 18], [2, 1, 0], [1, 2, 0]])
       assert {q, %{type: output_type} = r} = Nx.LinAlg.qr(t)
@@ -699,12 +736,10 @@ defmodule Nx.LinAlgTest do
       assert {eigenvals, eigenvecs} = Nx.LinAlg.eigh(t, max_iter: 10_000)
 
       # Eigenvalues
-      assert eigenvals ==
-               Nx.tensor([
-                 Complex.new(-5, 0),
-                 Complex.new(3, 0),
-                 Complex.new(0.9999998807907104, 0)
-               ])
+      assert_all_close(
+        eigenvals,
+        Nx.tensor([Complex.new(-5, 0), Complex.new(3, 0), Complex.new(1, 0)])
+      )
 
       # Eigenvectors
       assert_all_close(
@@ -724,7 +759,8 @@ defmodule Nx.LinAlgTest do
       # from random matrices based on the relation A = Q.Λ.Q^*
       # where Λ is the diagonal matrix of eigenvalues and Q is unitary matrix.
 
-      key = Nx.Random.key(System.unique_integer())
+      # Derive the key from :rand so that --seed replays the whole test.
+      key = Nx.Random.key(:rand.uniform(2_000_000_000))
 
       for type <- [f: 32, c: 64], reduce: key do
         key ->
@@ -778,7 +814,21 @@ defmodule Nx.LinAlgTest do
           evecs_evals = Nx.dot(evecs, [2], [0], evals, [1], [0])
           a_evecs = Nx.dot(evecs_evals, [2], [0], Nx.LinAlg.adjoint(evecs), [1], [0])
 
-          assert_all_close(a, a_evecs, atol: 1.0e-7)
+          # a_evecs comes out of f32 matrix products, so its rounding error grows
+          # with the norm of a, not with each entry. A fixed atol of 1.0e-7 fails
+          # on the small off-diagonal entries of a matrix with norm around 100.
+          norm =
+            a
+            |> Nx.vectorize(:x)
+            |> Nx.LinAlg.norm()
+            |> Nx.devectorize()
+            |> Nx.reduce_max()
+            |> Nx.to_number()
+
+          eps = :f32 |> Nx.Constants.epsilon() |> Nx.to_number()
+
+          # The factor 16 is about 3 times the largest error seen over thousands of runs.
+          assert_all_close(a, a_evecs, atol: 16 * eps * norm)
           key
       end
     end
@@ -836,6 +886,58 @@ defmodule Nx.LinAlgTest do
 
       assert_all_close(evals, evals_test, atol: 1.0e-10, rtol: 1.0e-10)
       assert_all_close(Nx.dot(a, evecs), Nx.multiply(evecs, evals), atol: 1.0e-10, rtol: 1.0e-10)
+    end
+
+    test "reaches the precision of the input type with the default eps" do
+      key = Nx.Random.key(:rand.uniform(2_000_000_000))
+      {base, _key} = Nx.Random.normal(key, shape: {12, 12}, type: :f64)
+      {q, _} = Nx.LinAlg.qr(base)
+
+      evals_test = Nx.linspace(12.0, 1.0, n: 12, type: :f64)
+      a = q |> Nx.multiply(evals_test) |> Nx.dot(Nx.transpose(q))
+
+      {evals, evecs} = Nx.LinAlg.eigh(a)
+
+      assert_all_close(evals, evals_test, atol: 1.0e-10, rtol: 1.0e-10)
+      assert_all_close(Nx.dot(a, evecs), Nx.multiply(evecs, evals), atol: 1.0e-10, rtol: 1.0e-10)
+    end
+
+    test "keeps the eigenvectors orthonormal for larger matrices" do
+      key = Nx.Random.key(:rand.uniform(2_000_000_000))
+      {base, _key} = Nx.Random.normal(key, shape: {2, 32, 32})
+      a = Nx.divide(Nx.add(base, Nx.transpose(base, axes: [0, 2, 1])), 2)
+
+      {_evals, evecs} = Nx.LinAlg.eigh(a)
+
+      gram = Nx.dot(Nx.LinAlg.adjoint(evecs), [2], [0], evecs, [1], [0])
+      assert_all_close(gram, Nx.broadcast(Nx.eye(32), {2, 32, 32}), atol: 1.0e-6, rtol: 0.0)
+    end
+
+    test "keeps the eigenvectors orthonormal when eigenvalues are close" do
+      key = Nx.Random.key(:rand.uniform(2_000_000_000))
+      {base, _key} = Nx.Random.uniform(key, shape: {8, 4, 4})
+      {q, _} = Nx.LinAlg.qr(base)
+
+      evals_test = Nx.tensor([10.0, 1.0, 1.00005, 1.0002])
+
+      a =
+        q
+        |> Nx.LinAlg.adjoint()
+        |> Nx.multiply(evals_test)
+        |> Nx.dot([2], [0], q, [1], [0])
+
+      {_evals, evecs} = Nx.LinAlg.eigh(a)
+
+      gram = Nx.dot(Nx.LinAlg.adjoint(evecs), [2], [0], evecs, [1], [0])
+      assert_all_close(gram, Nx.broadcast(Nx.eye(4), {8, 4, 4}), atol: 1.0e-6, rtol: 0.0)
+    end
+
+    test "does not zero eigenvalues that are small only in absolute terms" do
+      a = Nx.tensor([[2.0e-5, 1.0e-5], [1.0e-5, 2.0e-5]])
+
+      {evals, _evecs} = Nx.LinAlg.eigh(a)
+
+      assert_all_close(evals, Nx.tensor([3.0e-5, 1.0e-5]), atol: 1.0e-10, rtol: 1.0e-5)
     end
   end
 
@@ -1287,31 +1389,21 @@ defmodule Nx.LinAlgTest do
     test "properties for linear equations" do
       key = Nx.Random.key(System.unique_integer())
 
-      # Calucate linear equations Ax = y by using least-squares solution
       for {m, n} <- [{2, 2}, {3, 2}, {4, 3}], reduce: key do
         key ->
-          # Generate x as temporary solution and A as base matrix
           {a_base, key} = Nx.Random.randint(key, 1, 10, shape: {m, n})
           {x_temp, key} = Nx.Random.randint(key, 1, 10, shape: {n})
 
-          # Generate y as base vector by x and A
-          # to prepare an equation that can be solved exactly
-          y_base = Nx.dot(a_base, x_temp)
-
-          # Generate y as random noise vector and A as random noise matrix
           noise_eps = 1.0e-2
           {a_noise, key} = Nx.Random.uniform(key, 0, noise_eps, shape: {m, n})
           {y_noise, key} = Nx.Random.uniform(key, 0, noise_eps, shape: {m})
 
-          # Add noise to prepare equations that cannot be solved without approximation,
-          # such as the least-squares method
+          # Use the same matrix for both steps so the residual at x_temp is just y_noise.
           a = Nx.add(a_base, a_noise)
-          y = Nx.add(y_base, y_noise)
+          y = Nx.add(Nx.dot(a, x_temp), y_noise)
 
-          # Calculate least-squares solution to a linear matrix equation Ax = y
           x = Nx.LinAlg.least_squares(a, y)
 
-          # Check linear matrix equation
           Nx.dot(a, x)
           |> assert_all_close(y, atol: noise_eps * 10)
 

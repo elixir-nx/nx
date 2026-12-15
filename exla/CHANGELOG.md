@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+### Enhancements
+
+  * Add `EXLA.OutOfMemoryError`, raised when a program runs out of memory while it executes. It carries the requested size, the device, the memory EXLA holds and the original message
+
+### Backwards incompatible changes
+
+  * Running a program that runs out of memory raises `EXLA.OutOfMemoryError` instead of `RuntimeError`
+  * `EXLA.Executable.run/3` returns `{:error, code, message}` instead of `{:error, message}`, where `code` is the lowercase name of the status, such as `:resource_exhausted`
+
 ## v1.1.0 (2026-11-27)
 
 ### Enhancements

@@ -13,7 +13,7 @@ defmodule Nx.LinAlg.LU do
       |> lu_matrix()
       |> revectorize_result(a.shape, vectorized_axes)
 
-    custom_grad(result, [a], fn g ->
+    custom_grad(result, [a], fn result, g ->
       lu_grad(result, g)
     end)
   end
