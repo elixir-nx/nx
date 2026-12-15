@@ -481,7 +481,8 @@ defmodule Nx.Defn.Evaluator do
         _ -> ans
       end
 
-    {backend.block(struct, out, in_args, traced_callback(callback, in_args, state)), caches}
+    callback = block_callback(callback, expr, in_args, state)
+    {backend.block(struct, out, in_args, callback), caches}
   end
 
   defp eval_apply(:runtime_call, [expr, fun, out_template, opts], _ans, state, caches) do
@@ -555,19 +556,23 @@ defmodule Nx.Defn.Evaluator do
 
   # Backends without a native implementation of the block call its callback with
   # evaluated tensors. Constructs such as while, custom_grad and named io_calls
-  # only exist as expressions, so the body is traced and evaluated here. A
-  # backend that is already tracing the callback receives the expressions as is.
-  defp traced_callback(callback, in_args, state) do
+  # only exist as expressions, so the body traced by Nx.block is evaluated
+  # instead of calling the function again. A backend that compiles the block
+  # passes expressions and gets the function traced on them.
+  defp block_callback(callback, body, in_args, state) do
     Expr.block_fun(length(in_args), fn struct, args ->
-      {inputs, opts} = Enum.split_while(args, &(not is_list(&1)))
+      {inputs, _opts} = Enum.split_while(args, &(not is_list(&1)))
+      inputs = Composite.flatten_list(inputs)
 
-      Nx.Defn.jit_apply(
-        fn inputs -> apply(callback, [struct | Tuple.to_list(inputs) ++ opts]) end,
-        [List.to_tuple(inputs)],
-        compiler: __MODULE__,
-        hooks: state.hooks,
-        on_conflict: :reuse
-      )
+      if Enum.any?(inputs, &match?(%Nx.Tensor{data: %Expr{}}, &1)) do
+        apply(callback, [struct | args])
+      else
+        cache_state = %{hooks: state.hooks, parent_ids: nil, current_ids: nil}
+        {body, cache} = init_compute_cache(body, cache_state)
+        params = Enum.map(inputs, &fn -> not_donatable(&1) end)
+        {result, _caches} = composite_eval(body, %{state | params: params}, [cache])
+        result
+      end
     end)
   end
 
