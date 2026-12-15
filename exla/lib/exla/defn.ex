@@ -181,8 +181,8 @@ defmodule EXLA.Defn do
           {{:shutdown, %EXLA.Defn.CallbackError{} = error}, _runner_result} ->
             :erlang.raise(error.kind, error.reason, error.stacktrace)
 
-          {_down_reason, {:error, message}} ->
-            raise RuntimeError, message: message
+          {_down_reason, {:error, code, message}} ->
+            raise_run_error(executable, code, message)
 
           {_down_reason, {:ok, results}} ->
             Enum.map(results, fn result ->
@@ -222,12 +222,20 @@ defmodule EXLA.Defn do
             EXLA.Defn.Buffers.to_nx!(result, outputs, executable.mesh)
           end)
 
-        {:error, message} ->
-          raise RuntimeError, message: message
+        {:error, code, message} ->
+          raise_run_error(executable, code, message)
       end
     after
       EXLA.Defn.Lock.unlock(lock)
     end
+  end
+
+  defp raise_run_error(executable, :resource_exhausted, message) do
+    raise EXLA.OutOfMemoryError.build(executable.client, executable.device_id, message)
+  end
+
+  defp raise_run_error(_executable, _code, message) do
+    raise RuntimeError, message: message
   end
 
   defp run_key(%{client: %{platform: :host}, device_id: device_id}), do: [:host | device_id]

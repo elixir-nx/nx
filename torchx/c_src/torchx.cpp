@@ -1066,7 +1066,15 @@ REGISTER_TENSOR_NIF(pad);
 
 fine::Ok<fine::ResourcePtr<TorchTensor>>
 triangular_solve(ErlNifEnv *env, fine::ResourcePtr<TorchTensor> a,
-                 fine::ResourcePtr<TorchTensor> b, bool transpose, bool upper) {
+                 fine::ResourcePtr<TorchTensor> b, bool transpose, bool upper,
+                 double eps) {
+  // A diagonal entry within eps of zero makes the matrix numerically singular.
+  if ((get_tensor(a).diagonal(0, -2, -1).abs() <= eps)
+          .any()
+          .item<bool>()) {
+    throw std::invalid_argument("can't solve for singular matrix");
+  }
+
   TORCH_CATCH_ERROR(
       [&]() {
         auto ts_a = get_tensor(a);
@@ -1297,15 +1305,15 @@ REGISTER_TENSOR_NIF(cumulative_max);
 // cholesky - arity 1 and 2 versions
 fine::Ok<fine::ResourcePtr<TorchTensor>>
 cholesky_1(ErlNifEnv *env, fine::ResourcePtr<TorchTensor> t) {
-  return tensor_ok(torch::cholesky(get_tensor(t)));
+  return tensor_ok(torch::linalg_cholesky(get_tensor(t)));
 }
 
 fine::Ok<fine::ResourcePtr<TorchTensor>>
 cholesky_2(ErlNifEnv *env, fine::ResourcePtr<TorchTensor> t, bool upper) {
   if (upper) {
-    return tensor_ok(torch::cholesky(get_tensor(t)).mH());
+    return tensor_ok(torch::linalg_cholesky(get_tensor(t)).mH());
   }
-  return tensor_ok(torch::cholesky(get_tensor(t)));
+  return tensor_ok(torch::linalg_cholesky(get_tensor(t)));
 }
 
 REGISTER_TENSOR_NIF_ARITY(cholesky, cholesky_1);

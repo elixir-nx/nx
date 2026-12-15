@@ -1298,8 +1298,10 @@ defmodule Nx.LinAlg do
     * `:max_iter` - `integer`. Defaults to `1_000`
       Number of maximum iterations before stopping the decomposition
 
-    * `:eps` - `float`. Defaults to 1.0e-4
-      Tolerance applied during the decomposition
+    * `:eps` - `float`. Defaults to the machine epsilon of the input type.
+      Relative tolerance on the off-diagonal norm during the decomposition.
+      Eigenvector entries and eigenvalues (relative to the largest one)
+      below this value are set to zero
 
   Note not all options apply to all backends, as backends may have
   specific optimizations that render these mechanisms unnecessary.
@@ -1331,9 +1333,9 @@ defmodule Nx.LinAlg do
       #Nx.Tensor<
         f32[3][3]
         [
-          [0.40824828, -0.1825742, 0.8944272],
-          [0.40824834, 0.9128709, 0.0],
-          [0.81649655, -0.3651484, -0.4472136]
+          [0.40824828, 0.8944272, -0.18257418],
+          [0.40824828, 0.0, 0.91287094],
+          [0.81649655, -0.4472136, -0.36514837]
         ]
       >
 
@@ -1351,8 +1353,8 @@ defmodule Nx.LinAlg do
         f32[2][2][2]
         [
           [
-            [0.56062883, 0.8280672],
-            [0.8280672, -0.56062883]
+            [0.56062883, 0.82806724],
+            [0.82806724, -0.56062883]
           ],
           [
             [0.0, 1.0],
@@ -1378,8 +1380,8 @@ defmodule Nx.LinAlg do
         f32[2][2]
         [
           [
-            [0.56062883, 0.8280672],
-            [0.8280672, -0.56062883]
+            [0.56062883, 0.82806724],
+            [0.82806724, -0.56062883]
           ],
           [
             [0.0, 1.0],
@@ -1394,7 +1396,7 @@ defmodule Nx.LinAlg do
       ** (ArgumentError) tensor must be a square matrix or a batch of square matrices, got shape: {2, 3}
   """
   def eigh(tensor, opts \\ []) do
-    opts = keyword!(opts, max_iter: 1_000, eps: 1.0e-4)
+    opts = keyword!(opts, max_iter: 1_000, eps: nil)
     _ = opts[:max_iter] || raise ArgumentError, "missing option :max_iter"
 
     %T{vectorized_axes: vectorized_axes} = tensor = Nx.to_tensor(tensor)
@@ -2209,13 +2211,13 @@ defmodule Nx.LinAlg do
       iex> Nx.LinAlg.least_squares(Nx.tensor([[0, 1], [1, 1], [2, 1], [3, 1]]), Nx.tensor([-1, 0.2, 0.9, 2.1]))
       #Nx.Tensor<
         f32[2]
-        [1.0, -0.95]
+        [0.99999994, -0.94999987]
       >
 
       iex> Nx.LinAlg.least_squares(Nx.tensor([[1, 2, 3], [4, 5, 6]]), Nx.tensor([1, 2]))
       #Nx.Tensor<
         f32[3]
-        [-0.055555522, 0.1111111, 0.27777773]
+        [-0.055555582, 0.111111075, 0.27777782]
       >
 
   ## Error cases

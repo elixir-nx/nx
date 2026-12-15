@@ -19,7 +19,7 @@ defmodule Nx.Block.LinAlg.QR do
 end
 
 defmodule Nx.Block.LinAlg.Eigh do
-  defstruct max_iter: 1000, eps: 1.0e-4
+  defstruct max_iter: 1000, eps: nil
 end
 
 defmodule Nx.Block.LinAlg.SVD do

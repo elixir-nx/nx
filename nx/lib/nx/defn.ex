@@ -547,6 +547,32 @@ defmodule Nx.Defn do
   `var_or_vars` can be any `Nx.Container` with one or multiple
   tensors.
 
+  ## Vectorized tensors
+
+  The gradient of a variable has the same vectorized axes as the variable.
+  If the result of `fun` has vectorized axes that the variable does not have,
+  the variable is used by every entry along those axes, so its gradient is
+  summed over them:
+
+      iex> data = Nx.tensor([[1.0, 2.0], [3.0, 4.0]]) |> Nx.vectorize(:example)
+      iex> Nx.Defn.grad(Nx.tensor(2.0), fn scale -> Nx.sum(Nx.multiply(data, scale)) end)
+      #Nx.Tensor<
+        f32
+        10.0
+      >
+
+  To get one gradient for each entry, vectorize the variable over the same
+  axes first, for example with `Nx.broadcast_vectors/2`:
+
+      iex> data = Nx.tensor([[1.0, 2.0], [3.0, 4.0]]) |> Nx.vectorize(:example)
+      iex> [scale, _data] = Nx.broadcast_vectors([Nx.tensor(2.0), data])
+      iex> Nx.Defn.grad(scale, fn scale -> Nx.sum(Nx.multiply(data, scale)) end)
+      #Nx.Tensor<
+        vectorized[example: 2]
+        f32
+        [3.0, 7.0]
+      >
+
   When used outside of `defn`, unary minus (`-x`) and other `Kernel`
   operators are not available inside anonymous functions passed to
   `grad/2`. Use `Nx.negate/1` and other `Nx` functions, or define
