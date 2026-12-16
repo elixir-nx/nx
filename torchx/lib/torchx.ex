@@ -404,7 +404,7 @@ defmodule Torchx do
   deftensor svd(tensor)
   deftensor svd(tensor, full_matrices)
   deftensor lu(tensor)
-  deftensor triangular_solve(tensor_a, tensor_b, transpose, upper)
+  deftensor triangular_solve(tensor_a, tensor_b, transpose, upper, eps)
   deftensor determinant(tensor)
   deftensor sort(tensor, axis, descending, stable)
   deftensor top_k(tensor, k)

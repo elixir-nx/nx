@@ -217,7 +217,7 @@ tsl::StatusOr<std::vector<std::vector<xla::PjRtBuffer *>>> UnpackRunArguments(
   return arg_buffers;
 }
 
-ExlaExecutable::RunResult
+tsl::StatusOr<ExlaExecutable::RunResult>
 UnpackResult(ErlNifEnv *env,
              std::vector<std::vector<std::unique_ptr<xla::PjRtBuffer>>> result,
              xla::DeviceAssignment device_assignment, int device_id,
@@ -240,7 +240,13 @@ UnpackResult(ErlNifEnv *env,
     }
 
     for (auto &pjrt_buf : result.at(i)) {
-      pjrt_buf->GetReadyFuture().Await();
+      // On CUDA, an error of the execution, such as out of memory, is the
+      // status of the result buffers
+      auto status = pjrt_buf->GetReadyFuture().Await();
+      if (!status.ok()) {
+        return status;
+      }
+
       auto result = fine::make_resource<ExlaBuffer>(std::move(pjrt_buf));
 
       result->SetClient(client);
@@ -392,10 +398,8 @@ ExlaExecutable::Run(ErlNifEnv *env, ExlaExecutable::RunArguments arguments,
   // equals the number of replicas and each individual replica is a vector of
   // buffers, the inner buffer represents a flattened output because we told
   // PjRt we would always return a tuple from the computation
-  auto ret = UnpackResult(env, std::move(per_replica_results),
-                          device_assignment, device_id, client_);
-
-  return ret;
+  return UnpackResult(env, std::move(per_replica_results), device_assignment,
+                      device_id, client_);
 }
 
 ExlaClient::ExlaClient(std::shared_ptr<xla::PjRtClient> client)
