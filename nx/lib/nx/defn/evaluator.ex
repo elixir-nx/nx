@@ -481,7 +481,7 @@ defmodule Nx.Defn.Evaluator do
         _ -> ans
       end
 
-    callback = block_callback(callback, expr, in_args, state)
+    callback = block_callback(in_args, expr, callback, state)
     {backend.block(struct, out, in_args, callback), caches}
   end
 
@@ -559,7 +559,7 @@ defmodule Nx.Defn.Evaluator do
   # only exist as expressions, so the body traced by Nx.block is evaluated
   # instead of calling the function again. A backend that compiles the block
   # passes expressions and gets the function traced on them.
-  defp block_callback(callback, body, in_args, state) do
+  defp block_callback(in_args, body, callback, state) do
     Expr.block_fun(length(in_args), fn struct, args ->
       {inputs, _opts} = Enum.split_while(args, &(not is_list(&1)))
       inputs = Composite.flatten_list(inputs)
