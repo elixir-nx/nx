@@ -315,14 +315,14 @@ defmodule Nx.Defn.Evaluator do
       # A recompute_checkpoint block keeps a recipe instead of its result and runs the
       # recipe again for every consumer.
       %{^id => {:recompute_checkpoint, count, recipe}} ->
-        res = run_recipe(recipe, ans)
+        res = run_recipe(recipe, ans, state)
         state.gc && :erlang.garbage_collect(self())
         {res, [decrement_recompute(cache, id, count, recipe) | caches]}
 
       %{^id => {:args, count, args}} ->
         if recompute_checkpoint_args?(op, args, [cache | caches]) do
           {recipe, [cache | caches]} = recompute_recipe(op, args, state, [cache | caches])
-          res = run_recipe(recipe, ans)
+          res = run_recipe(recipe, ans, state)
           state.gc && :erlang.garbage_collect(self())
           {res, [decrement_recompute(cache, id, count, recipe) | caches]}
         else
@@ -455,12 +455,15 @@ defmodule Nx.Defn.Evaluator do
     end
   end
 
-  defp run_recipe({:block, [struct, _in_args, expr, callback], in_values, nested}, ans) do
+  defp run_recipe({:block, [struct, _in_args, expr, callback], in_values, nested}, ans, state) do
     in_values =
       Enum.map(in_values, fn arg ->
         Composite.traverse(arg, fn
-          %Nx.Tensor{data: %Expr{id: id}} = leaf -> run_recipe(Map.fetch!(nested, id), leaf)
-          value -> value
+          %Nx.Tensor{data: %Expr{id: id}} = leaf ->
+            run_recipe(Map.fetch!(nested, id), leaf, state)
+
+          value ->
+            value
         end)
       end)
 
@@ -472,11 +475,12 @@ defmodule Nx.Defn.Evaluator do
         _ -> ans
       end
 
+    callback = block_callback(in_values, expr, callback, state)
     struct |> backend.block(out, in_values, callback) |> Composite.traverse(&not_donatable/1)
   end
 
-  defp run_recipe({:elem, recipe, tuple, index}, _ans) do
-    recipe |> run_recipe(tuple) |> elem(index) |> tuple_element(tuple) |> not_donatable()
+  defp run_recipe({:elem, recipe, tuple, index}, _ans, state) do
+    recipe |> run_recipe(tuple, state) |> elem(index) |> tuple_element(tuple) |> not_donatable()
   end
 
   defp decrement_cache(cache, id, 1, _res), do: Map.delete(cache, id)
@@ -485,7 +489,7 @@ defmodule Nx.Defn.Evaluator do
   defp eval_parent([cache | caches], id, op, ans, state, acc) do
     case cache do
       %{^id => {:recompute_checkpoint, _count, recipe}} ->
-        {run_recipe(recipe, ans), Enum.reverse(acc, [cache | caches])}
+        {run_recipe(recipe, ans, state), Enum.reverse(acc, [cache | caches])}
 
       %{^id => {:result, _count, res}} ->
         {not_donatable(res), Enum.reverse(acc, [cache | caches])}
@@ -494,7 +498,7 @@ defmodule Nx.Defn.Evaluator do
         if recompute_checkpoint_args?(op, args, [cache | caches]) do
           {recipe, [cache | caches]} = recompute_recipe(op, args, state, [cache | caches])
           cache = Map.put(cache, id, {:recompute_checkpoint, count, recipe})
-          {run_recipe(recipe, ans), Enum.reverse(acc, [cache | caches])}
+          {run_recipe(recipe, ans, state), Enum.reverse(acc, [cache | caches])}
         else
           {res, [cache | caches]} = eval_apply(op, args, ans, state, [cache | caches])
           state.gc && :erlang.garbage_collect(self())

@@ -5,18 +5,14 @@ defmodule Nx.Defn.RecomputeCheckpointTest do
   import Nx.Defn.Kernel, only: [recompute_checkpoint: 2]
   import Nx.Testing
 
-  # The evaluator calls these with tensors, tracing calls them with
-  # expressions. Only the evaluator calls are counted.
+  # Each run of a counted function sends one message from its io_call.
   def counted_exp(x), do: counted(:exp, x, &Nx.exp/1)
   def counted_sin(y), do: counted(:sin, y, &Nx.sin/1)
   def counted_exp_cos(x), do: {counted_exp(x), Nx.cos(x)}
   def counted_nested(x), do: Nx.sin(recompute_checkpoint(x, &counted_exp/1))
 
-  defp counted(name, %Nx.Tensor{data: %Nx.Defn.Expr{}} = x, fun) when is_atom(name), do: fun.(x)
-
   defp counted(name, x, fun) do
-    send(self(), {:ran, name})
-    fun.(x)
+    x |> Nx.io_call(fn _ -> send(self(), {:ran, name}) end) |> fun.()
   end
 
   defp runs(name) do
@@ -132,6 +128,39 @@ defmodule Nx.Defn.RecomputeCheckpointTest do
       end
 
     Nx.sum(acc)
+  end
+
+  defn while_in_body(x) do
+    y =
+      recompute_checkpoint(x, fn x ->
+        {_i, x} =
+          while {i = 0, x}, i < 3 do
+            {i + 1, Nx.sin(x) * 1.5}
+          end
+
+        x
+      end)
+
+    Nx.sum(y) + Nx.reduce_max(y)
+  end
+
+  defn while_in_body_plain(x) do
+    {_i, y} =
+      while {i = 0, x}, i < 3 do
+        {i + 1, Nx.sin(x) * 1.5}
+      end
+
+    Nx.sum(y) + Nx.reduce_max(y)
+  end
+
+  defn stop_grad_in_body(x) do
+    y = recompute_checkpoint(x, fn x -> Nx.exp(x) * stop_grad(Nx.sin(x)) end)
+    Nx.sum(y) + Nx.reduce_max(y)
+  end
+
+  defn stop_grad_in_body_plain(x) do
+    y = Nx.exp(x) * stop_grad(Nx.sin(x))
+    Nx.sum(y) + Nx.reduce_max(y)
   end
 
   defn dense(x, w1, w2), do: x |> Nx.dot(w1) |> Nx.max(0) |> Nx.dot(w2) |> Nx.tanh()
@@ -280,6 +309,18 @@ defmodule Nx.Defn.RecomputeCheckpointTest do
             {&carried_by_while/1, &carried_by_while_plain/1},
             {&built_in_while/1, &built_in_while_plain/1}
           ] do
+        assert_all_close(Nx.Defn.grad(x, fun), Nx.Defn.grad(x, plain))
+      end
+    end
+
+    test "matches the plain function when the body contains while or stop_grad" do
+      x = Nx.tensor([0.1, 0.2, 0.3])
+
+      for {fun, plain} <- [
+            {&while_in_body/1, &while_in_body_plain/1},
+            {&stop_grad_in_body/1, &stop_grad_in_body_plain/1}
+          ] do
+        assert_all_close(fun.(x), plain.(x))
         assert_all_close(Nx.Defn.grad(x, fun), Nx.Defn.grad(x, plain))
       end
     end
