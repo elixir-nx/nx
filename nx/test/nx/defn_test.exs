@@ -1190,6 +1190,71 @@ defmodule Nx.DefnTest do
       )
     end
 
+    defn block_with_while(x) do
+      run_block(x, fn x ->
+        {_i, x} =
+          while {i = 0, x}, i < 3 do
+            {i + 1, x * 2}
+          end
+
+        {x, Nx.sum(x)}
+      end)
+    end
+
+    defn block_with_custom_grad(x) do
+      run_block(x, fn x -> custom_grad(x * 2, [x], fn g -> [g * 5] end) end)
+    end
+
+    defn block_with_stop_grad(x), do: run_block(x, fn x -> stop_grad(x) * x end)
+
+    deftransformp run_block(x, body) do
+      Nx.block(%ContainerBlock{}, [x], nil, fn _, x -> body.(x) end)
+    end
+
+    @tag compiler: Evaluator
+    test "evaluates a while in the body" do
+      {result, sum} = block_with_while(Nx.tensor([1.0, 2.0]))
+      assert_equal(result, Nx.tensor([8.0, 16.0]))
+      assert_equal(sum, Nx.tensor(24.0))
+    end
+
+    @tag compiler: Evaluator
+    test "evaluates a while in the body with a vectorized argument" do
+      x = Nx.tensor([[1.0, 2.0], [3.0, 4.0]]) |> Nx.vectorize(:batch)
+      {result, sum} = block_with_while(x)
+      assert_equal(result, Nx.multiply(x, 8))
+      assert_equal(sum, Nx.tensor([24.0, 56.0]) |> Nx.vectorize(:batch))
+    end
+
+    @tag compiler: Evaluator
+    test "evaluates the value and the gradient of a body with gradient metadata" do
+      x = Nx.tensor([1.0, 2.0])
+
+      {value, gradient} = value_and_grad(x, &Nx.sum(block_with_custom_grad(&1)))
+      assert_equal(value, Nx.tensor(6.0))
+      assert_equal(gradient, Nx.tensor([5.0, 5.0]))
+
+      {value, gradient} = value_and_grad(x, &Nx.sum(block_with_stop_grad(&1)))
+      assert_equal(value, Nx.tensor(5.0))
+      assert_equal(gradient, x)
+    end
+
+    @tag compiler: Evaluator
+    test "runs the hook of a named io_call in the body" do
+      parent = self()
+
+      fun = fn x ->
+        Nx.block(%ContainerBlock{}, [x], nil, fn _, x -> Nx.io_call(Nx.exp(x), :body) end)
+      end
+
+      hooks = %{body: &send(parent, {:body, &1})}
+      result = Nx.Defn.jit(fun, hooks: hooks).(Nx.tensor([0.0, 1.0]))
+
+      assert_received {:body, value}
+      refute_received {:body, _}
+      assert_equal(value, result)
+    end
+
     defmodule PerEntrySum do
       defstruct []
     end

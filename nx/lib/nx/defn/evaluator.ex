@@ -621,6 +621,7 @@ defmodule Nx.Defn.Evaluator do
         _ -> ans
       end
 
+    callback = block_callback(in_args, expr, callback, state)
     {backend.block(struct, out, in_args, callback), caches}
   end
 
@@ -692,6 +693,28 @@ defmodule Nx.Defn.Evaluator do
   end
 
   ## Control flow helpers
+
+  # Backends without a native implementation of the block call its callback with
+  # evaluated tensors. Constructs such as while, custom_grad and named io_calls
+  # only exist as expressions, so the body traced by Nx.block is evaluated
+  # instead of calling the function again. A backend that compiles the block
+  # passes expressions and gets the function traced on them.
+  defp block_callback(in_args, body, callback, state) do
+    Expr.block_fun(length(in_args), fn struct, args ->
+      {inputs, _opts} = Enum.split_while(args, &(not is_list(&1)))
+      inputs = Composite.flatten_list(inputs)
+
+      if Enum.any?(inputs, &match?(%Nx.Tensor{data: %Expr{}}, &1)) do
+        apply(callback, [struct | args])
+      else
+        cache_state = %{hooks: state.hooks, parent_ids: nil, current_ids: nil}
+        {body, cache} = init_compute_cache(body, cache_state)
+        params = Enum.map(inputs, &fn -> not_donatable(&1) end)
+        {result, _caches} = composite_eval(body, %{state | params: params}, [cache])
+        result
+      end
+    end)
+  end
 
   defp while(acc, condition, block, state, caches) do
     state = %{state | params: composite_to_params(acc)}
