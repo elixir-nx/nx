@@ -930,17 +930,22 @@ defmodule Nx.Defn.Expr do
     end
   end
 
+  # Builds a block callback of the given arity from a function that receives the
+  # struct and the list of arguments.
+  @doc false
+  def block_fun(arity, body)
+
   for arity <- 0..253 do
     args = Macro.generate_arguments(arity, __MODULE__)
 
-    defp block_fun(unquote(arity), body) do
+    def block_fun(unquote(arity), body) do
       fn struct, unquote_splicing(args) -> body.(struct, [unquote_splicing(args)]) end
     end
   end
 
-  defp block_fun(arity, _body) do
+  def block_fun(arity, _body) do
     raise ArgumentError,
-          "blocks with vectorized arguments support up to 253 arguments, got: #{arity}"
+          "blocks support up to 253 arguments, got: #{arity}"
   end
 
   defp revectorize_block_result(result, out_vectorized_axes) do
