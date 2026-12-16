@@ -134,12 +134,15 @@ from_blob(ErlNifEnv *env, ErlNifBinary blob, std::vector<int64_t> shape,
         "Binary size is too small for the requested shape");
   }
 
-  auto tensor = torch::from_blob(blob.data, vec_to_array_ref(shape),
-                                 torch::device(torch::kCPU).dtype(type));
+  auto options = torch::device(torch::kCPU).dtype(type);
 
   if (device.type() == torch::kCPU) {
-    return tensor_ok(tensor.clone());
+    auto tensor = torch::empty(vec_to_array_ref(shape), options);
+    std::memcpy(tensor.data_ptr(), blob.data, tensor.nbytes());
+    return tensor_ok(tensor);
   } else {
+    auto tensor =
+        torch::from_blob(blob.data, vec_to_array_ref(shape), options);
     return tensor_ok(tensor.to(device));
   }
 }

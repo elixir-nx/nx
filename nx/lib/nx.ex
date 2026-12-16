@@ -16212,10 +16212,10 @@ defmodule Nx do
 
   defp from_buffers(term, endianness, buffers) do
     case term do
-      {:t, flat_shape, {_, type_size} = type, names, vectorized_axes, offset, size} ->
+      {:t, flat_shape, type, names, vectorized_axes, offset, size} ->
         buffers
         |> binary_part(offset, size)
-        |> new_byte_order(type_size, endianness)
+        |> new_byte_order(type, endianness)
         |> from_binary(type)
         |> reshape(flat_shape, names: names)
         |> vectorize(vectorized_axes)
@@ -16231,9 +16231,9 @@ defmodule Nx do
 
   defp from_term(term, endianness) do
     case term do
-      {:tensor, shape, {_, size} = type, names, binary} ->
+      {:tensor, shape, type, names, binary} ->
         binary
-        |> new_byte_order(size, endianness)
+        |> new_byte_order(type, endianness)
         |> from_binary(type)
         |> reshape(shape, names: names)
 
@@ -16309,7 +16309,7 @@ defmodule Nx do
     <<data::size(^bit_size_of_array)-bitstring>> = array
 
     data
-    |> new_byte_order(size, byte_order)
+    |> new_byte_order(type, byte_order)
     |> Nx.from_binary(type)
     |> reshape_with_order(shape, fortran_order?)
   end
@@ -16373,18 +16373,17 @@ defmodule Nx do
     |> List.to_tuple()
   end
 
-  defp new_byte_order(binary, size, endianness) do
-    if System.endianness() == endianness do
+  defp new_byte_order(binary, {kind, size}, endianness) do
+    # A complex number is two floats stored back to back, each with its own byte order.
+    swap_size = if kind == :c, do: div(size, 2), else: size
+
+    # Values of one byte or less have no byte order.
+    if System.endianness() == endianness or swap_size <= 8 do
       binary
     else
-      data =
-        for <<data::size(^size)-binary <- binary>> do
-          data
-          |> :binary.decode_unsigned()
-          |> :binary.encode_unsigned(endianness)
-        end
-
-      IO.iodata_to_binary(data)
+      for <<value::size(^swap_size)-little <- binary>>,
+        into: <<>>,
+        do: <<value::size(swap_size)-big>>
     end
   end
 

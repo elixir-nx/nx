@@ -31,6 +31,16 @@ defmodule Torchx.ComplexTest do
       assert {:c, 64} == t.type
       assert [Complex.new(1), @arg, @arg2] == Nx.to_flat_list(t)
     end
+
+    test "c128 list" do
+      l = [@arg, @arg2]
+
+      for _ <- 1..100 do
+        t = Nx.tensor(l, type: :c128)
+        assert {:c, 128} == t.type
+        assert l == Nx.to_flat_list(t)
+      end
+    end
   end
 
   describe "unary operations" do
