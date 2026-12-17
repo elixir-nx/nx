@@ -1098,10 +1098,10 @@ defmodule Nx.Random do
   """
   defn gumbel_split(key, opts \\ []) do
     opts = keyword!(opts, shape: {}, type: {:f, 32})
-    type = opts[:type]
+    type = Nx.Type.normalize!(opts[:type])
     shape = opts[:shape]
 
-    if not Nx.Type.float?(type) do
+    if not Nx.Type.float?(type) or Nx.Type.complex?(type) do
       raise ArgumentError, "output type must be floating-point, got: #{inspect(type)}"
     end
 

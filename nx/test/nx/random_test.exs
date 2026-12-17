@@ -205,6 +205,33 @@ defmodule Nx.RandomTest do
                type: :f64
              ) == Nx.tensor([-1.3117988877107423, -0.708217598850204], type: :f64)
     end
+
+    test "gumbel" do
+      key = Nx.Random.key(44)
+
+      # default
+      assert Nx.type(Nx.Random.gumbel_split(key)) == {:f, 32}
+
+      # shorthand atom and tuple types
+      for type <- [:f32, {:f, 32}, :f64, :f16, :bf16, :f8_e4m3fn, :f8] do
+        result = Nx.Random.gumbel_split(key, shape: {16}, type: type)
+        assert Nx.type(result) == Nx.Type.normalize!(type)
+        assert Nx.any(Nx.is_infinity(result)) == Nx.tensor(0, type: :u8)
+        assert Nx.any(Nx.is_nan(result)) == Nx.tensor(0, type: :u8)
+      end
+
+      assert_raise ArgumentError, ~r/output type must be floating-point/, fn ->
+        Nx.Random.gumbel_split(key, type: :s32)
+      end
+
+      assert_raise ArgumentError, ~r/output type must be floating-point/, fn ->
+        Nx.Random.gumbel_split(key, type: :c64)
+      end
+
+      assert_raise ArgumentError, ~r/invalid numerical type/, fn ->
+        Nx.Random.gumbel_split(key, type: :invalid)
+      end
+    end
   end
 
   describe "shapes" do
