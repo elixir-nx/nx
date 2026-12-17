@@ -269,9 +269,15 @@ defmodule Nx.Defn.Kernel do
 
       defn twice(x, w) do
         y = recompute_checkpoint([x, w], fn x, w -> Nx.exp(Nx.dot(x, w)) end)
-        # Nx.exp(Nx.dot(x, w)) runs once for each operand below
-        Nx.sum(y) + Nx.reduce_max(y)
+        total = Nx.sum(y)
+        # y was not kept, so Nx.exp(Nx.dot(x, w)) runs again here
+        Nx.sum(y * total)
       end
+
+  The second use of `y` needs `total`, so it has to wait for the first.
+  When no use waits for another, as in `Nx.sum(y) + Nx.reduce_max(y)`,
+  there is no memory to save between them and a compiler may compute `y`
+  once for both.
 
   """
   def recompute_checkpoint(inputs, fun) when is_function(fun) do
