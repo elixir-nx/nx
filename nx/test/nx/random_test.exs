@@ -159,6 +159,35 @@ defmodule Nx.RandomTest do
       # upcast
       assert Nx.Random.normal_split(key, 0, 100, type: :f64) ==
                Nx.tensor(-0.7426618728545261, type: :f64)
+
+      # 8-bit floats
+      for type <- [:f8_e4m3fn, :f8] do
+        result = Nx.Random.normal_split(key, 0, 1, shape: {256}, type: type)
+        assert Nx.type(result) == Nx.Type.normalize!(type)
+        assert Nx.any(Nx.is_infinity(result)) == Nx.tensor(0, type: :u8)
+        assert Nx.any(Nx.is_nan(result)) == Nx.tensor(0, type: :u8)
+      end
+
+      # bf16 finiteness and exact type-specific next_after(-1.0) lower bound
+      bf16_samples = Nx.Random.normal_split(key, 0, 1, shape: {1000}, type: :bf16)
+      assert Nx.any(Nx.is_infinity(bf16_samples)) == Nx.tensor(0, type: :u8)
+      assert Nx.any(Nx.is_nan(bf16_samples)) == Nx.tensor(0, type: :u8)
+
+      for {type, expected_min} <- [
+            {:f8, -0.875},
+            {:f8_e4m3fn, -0.9375},
+            {:bf16, -0.99609375},
+            {:f16, -0.99951171875}
+          ] do
+        expr = Nx.Defn.debug_expr(&Nx.Random.normal_split(&1, 0, 1, type: type)).(key)
+        %{data: %{op: :metadata, args: [mul, _]}} = expr
+        %{data: %{op: :multiply, args: [_sqrt2, erf_inv]}} = mul
+        %{data: %{op: :erf_inv, args: [u_meta]}} = erf_inv
+        %{data: %{op: :metadata, args: [u_max, _]}} = u_meta
+        %{data: %{op: :max, args: [_u_add, min_val]}} = u_max
+        %{data: %{op: :constant, args: [actual_min]}} = min_val
+        assert actual_min == expected_min
+      end
     end
 
     test "multivariate_normal" do

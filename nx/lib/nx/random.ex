@@ -312,17 +312,18 @@ defmodule Nx.Random do
   end
 
   deftransformp mantissa_shift(nbits, type) do
-    mantissa =
-      case type do
-        {:f, 8} -> 2
-        {:f8_e4m3fn, 8} -> 3
-        {:bf, 16} -> 7
-        {:f, 16} -> 10
-        {:f, 32} -> 23
-        {:f, 64} -> 52
-      end
+    Nx.tensor(nbits - mantissa_bits(type), type: {:u, nbits})
+  end
 
-    Nx.tensor(nbits - mantissa, type: {:u, nbits})
+  defp mantissa_bits(type) do
+    case type do
+      {:f, 8} -> 2
+      {:f8_e4m3fn, 8} -> 3
+      {:bf, 16} -> 7
+      {:f, 16} -> 10
+      {:f, 32} -> 23
+      {:f, 64} -> 52
+    end
   end
 
   @doc """
@@ -1111,16 +1112,10 @@ defmodule Nx.Random do
     stop_grad(-Nx.log(-Nx.log(u)))
   end
 
-  deftransformp next_after_minus_1({_, bits}) do
-    # Get the floating point representation of -1 and
-    # convert it to a big integer so the precision comes last (after exponent)
-    <<x::size(^bits)-big>> = <<-1::float-size(bits)-big>>
-
-    # Decrement the precision by one (decrement because the sign is separate)
-    # and convert it back to a float
-    <<f::float-size(^bits)-big>> = <<x - 1::integer-size(bits)-big>>
-
-    f
+  deftransformp next_after_minus_1(type) do
+    # The largest representable value strictly greater than -1.0 has exponent -1
+    # and all mantissa bits set: -(2 - 2^-m) * 2^-1 = -1.0 + 2^-(m + 1).
+    -1.0 + :math.pow(2, -(mantissa_bits(type) + 1))
   end
 
   deftransformp float_or_complex(key, type, shape, fun) do
