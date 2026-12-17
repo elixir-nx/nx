@@ -18,7 +18,7 @@ defmodule Nx.BinaryBackend do
   alias Nx.BinaryBackend, as: B
 
   import Nx.Shared
-  import Bitwise, only: [>>>: 2, &&&: 2]
+  import Bitwise, only: [>>>: 2, &&&: 2, <<<: 2]
 
   # Remove functions which work at the byte-level. We need to work at the bit-level.
   import Kernel, except: [byte_size: 1, binary_part: 3, binary_slice: 2, binary_slice: 3]
@@ -841,11 +841,24 @@ defmodule Nx.BinaryBackend do
 
   ## Element wise unary ops
 
-  for {name, {_desc, code, _formula}} <- Nx.Shared.unary_math_funs() do
+  for {name, {_desc, code, _formula}} <- Nx.Shared.unary_math_funs(), name != :erf_inv do
     @impl true
     def unquote(name)(out, tensor) do
       element_wise_unary_op(out, tensor, fn x -> unquote(code) end)
     end
+  end
+
+  # erf_inv is handled explicitly: f64 uses the double-precision Giles polynomial
+  # (Nx.Shared.erf_inv_f64/1, same algorithm as StableHLO erfInv64); other float
+  # types keep the single-precision polynomial from Complex.erf_inv/1.
+  @impl true
+  def erf_inv(%{type: {:f, 64}} = out, tensor) do
+    element_wise_unary_op(out, tensor, &Nx.Shared.erf_inv_f64/1)
+  end
+
+  @impl true
+  def erf_inv(out, tensor) do
+    element_wise_unary_op(out, tensor, &Complex.erf_inv/1)
   end
 
   @impl true
@@ -2069,7 +2082,10 @@ defmodule Nx.BinaryBackend do
                   number_to_binary(x, output_type)
 
                 %Complex{re: re} ->
-                  number_to_binary(trunc(re), output_type)
+                  number_to_binary(saturate_int(trunc(re), output_type), output_type)
+
+                x when is_float(x) ->
+                  number_to_binary(saturate_int(trunc(x), output_type), output_type)
 
                 x when is_number(x) ->
                   number_to_binary(trunc(x), output_type)
@@ -2446,6 +2462,13 @@ defmodule Nx.BinaryBackend do
   defp number_to_binary(number, type) do
     match_types([type], do: <<write!(number, 0)>>)
   end
+
+  # Clamp a truncated float value to the representable range of an integer type.
+  # Used in as_type to saturate out-of-range floats instead of wrapping.
+  defp saturate_int(x, {:u, bits}), do: x |> max(0) |> min((1 <<< bits) - 1)
+
+  defp saturate_int(x, {:s, bits}),
+    do: x |> max(-(1 <<< (bits - 1))) |> min((1 <<< (bits - 1)) - 1)
 
   defp binary_to_number(bin, type) do
     match_types [type] do

@@ -15,7 +15,6 @@ defmodule EXLA.BackendTest do
     tan: 1,
     acos: 1,
     cosh: 1,
-    erf_inv: 1,
     erfc: 1,
     sinh: 1,
     atanh: 1,

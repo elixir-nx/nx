@@ -158,7 +158,7 @@ defmodule Nx.RandomTest do
 
       # upcast
       assert Nx.Random.normal_split(key, 0, 100, type: :f64) ==
-               Nx.tensor(-0.7426618728545261, type: :f64)
+               Nx.tensor(-0.7426619192938078, type: :f64)
     end
 
     test "multivariate_normal" do
@@ -203,7 +203,7 @@ defmodule Nx.RandomTest do
                Nx.tensor([0.0, 0.0], type: :f32),
                Nx.eye(2, type: :f32),
                type: :f64
-             ) == Nx.tensor([-1.3117988877107423, -0.708217598850204], type: :f64)
+             ) == Nx.tensor([-1.3117987538790747, -0.7082175895686632], type: :f64)
     end
   end
 

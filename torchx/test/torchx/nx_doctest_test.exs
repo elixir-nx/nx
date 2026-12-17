@@ -22,7 +22,6 @@ defmodule Torchx.NxDoctestTest do
     acos: 1,
     sqrt: 1,
     erfc: 1,
-    erf_inv: 1,
     round: 1,
     fft: 2,
     ifft: 2,
