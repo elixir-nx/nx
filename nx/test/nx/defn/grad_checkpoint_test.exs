@@ -3,7 +3,7 @@ defmodule Nx.Defn.GradCheckpointTest do
 
   import Nx.Defn
   import Nx.Defn.Kernel, only: [grad_checkpoint: 2]
-  import Nx.Testing, only: [assert_equal: 2, assert_all_close: 2]
+  import Nx.Testing, only: [assert_equal: 2, assert_all_close: 2, check_grads: 2]
 
   describe "forward pass (outside grad)" do
     defn checkpoint_computation(x) do
@@ -34,6 +34,29 @@ defmodule Nx.Defn.GradCheckpointTest do
     test "simple elementwise: sin" do
       x = Nx.tensor([0.5, 1.0, 1.5])
       assert_equal(grad_with_checkpoint(x), grad_without_checkpoint(x))
+    end
+
+    defn two_checkpointed_layers(x, params) do
+      {hidden, gate} =
+        grad_checkpoint([x, params], fn x, params ->
+          hidden = Nx.tanh(Nx.dot(x, params.w) + params.b)
+          {hidden, Nx.exp(-hidden * hidden)}
+        end)
+
+      grad_checkpoint([hidden, gate, params], fn hidden, gate, params ->
+        Nx.sin(hidden * params.b) * gate
+      end)
+    end
+
+    test "matches finite differences for every output and input entry" do
+      x = Nx.tensor([[0.3, -0.7, 0.2], [1.1, 0.4, -0.5]], type: :f64)
+
+      params = %{
+        w: Nx.tensor([[0.5, 0.2], [-0.3, 0.9], [0.8, -0.6]], type: :f64),
+        b: Nx.tensor([0.1, -0.4], type: :f64)
+      }
+
+      check_grads(&two_checkpointed_layers/2, [x, params])
     end
   end
 
