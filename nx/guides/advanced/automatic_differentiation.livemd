@@ -2,7 +2,7 @@
 
 ```elixir
 Mix.install([
-  {:nx, "~> 0.7"}
+  {:nx, "~> 1.0"}
 ])
 ```
 
@@ -160,7 +160,8 @@ Nx.Defn.grad({x, y, z}, fn {x, y, z} -> add_multiply.(x, y, z) end)
 
 Likewise, we can also deal with functions that return multiple values.
 
-`Nx.Defn.grad` requires us to return a scalar from function (that is, a tensor of shape `{}`).
+`Nx.Defn.grad` is meant for functions that return a scalar (that is, a tensor of shape `{}`).
+If the function returns a larger tensor, `grad` differentiates the sum of all its entries.
 However, there are instances where we might want to use `value_and_grad` to get out a tuple from our function, while still calculating its gradient.
 
 For this, we have the `value_and_grad/3` arity, which accepts a transformation argument.
@@ -185,3 +186,5 @@ transform_fn = fn {x_cubed, x} -> Nx.add(x_cubed, x) end
 ```
 
 If we go back to the start of this livebook, we can see that `grad` holds exactly the result `Math.grad_f`, but now we have access to `x ** 3`, which wasn't accessible before, as originally we could only obtain `x ** 3 + x`.
+
+For more recipes, such as vector-Jacobian products, per-example gradients, `custom_grad` and gradients through `while`, see the [Automatic Differentiation Cookbook](autodiff_cookbook.livemd).

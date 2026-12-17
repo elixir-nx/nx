@@ -3843,6 +3843,53 @@ defmodule NxTest do
       assert_all_close(x, Nx.real(x_ifft), atol: 1.0e-8)
       assert_all_close(zeros, Nx.imag(x_ifft), atol: 1.0e-8)
     end
+
+    test "restores axis order for 3D and 4D tensors along any axis" do
+      x3 = Nx.iota({2, 3, 4}, type: :f32)
+
+      for axis <- 0..2 do
+        actual = Nx.fft(x3, axis: axis)
+        assert Nx.shape(actual) == {2, 3, 4}
+
+        # Reference: move `axis` to last, run last-axis FFT, then invert the cyclic shift
+        fwd_perm = Enum.reject(0..2, &(&1 == axis)) ++ [axis]
+        inv_perm = Enum.map(0..2, fn i -> Enum.find_index(fwd_perm, &(&1 == i)) end)
+
+        expected =
+          x3 |> Nx.transpose(axes: fwd_perm) |> Nx.fft(axis: 2) |> Nx.transpose(axes: inv_perm)
+
+        assert_all_close(actual, expected, atol: 1.0e-5)
+        assert_all_close(Nx.real(Nx.ifft(actual, axis: axis)), x3, atol: 1.0e-5)
+      end
+
+      # Explicit length override with non-square shape along axis 0
+      x_len = Nx.iota({2, 3, 5}, type: :f32)
+      actual_len = Nx.fft(x_len, length: 4, axis: 0)
+      assert Nx.shape(actual_len) == {4, 3, 5}
+
+      expected_len =
+        x_len
+        |> Nx.transpose(axes: [1, 2, 0])
+        |> Nx.fft(length: 4, axis: 2)
+        |> Nx.transpose(axes: [2, 0, 1])
+
+      assert_all_close(actual_len, expected_len, atol: 1.0e-5)
+
+      # 4D tensor across all axes (axis 0 and 1 both fail under swap-based transpose)
+      x4 = Nx.iota({2, 3, 2, 4}, type: :f32)
+
+      for axis <- 0..3 do
+        actual = Nx.fft(x4, axis: axis)
+        fwd_perm = Enum.reject(0..3, &(&1 == axis)) ++ [axis]
+        inv_perm = Enum.map(0..3, fn i -> Enum.find_index(fwd_perm, &(&1 == i)) end)
+
+        expected =
+          x4 |> Nx.transpose(axes: fwd_perm) |> Nx.fft(axis: 3) |> Nx.transpose(axes: inv_perm)
+
+        assert_all_close(actual, expected, atol: 1.0e-5)
+        assert_all_close(Nx.real(Nx.ifft(actual, axis: axis)), x4, atol: 1.0e-5)
+      end
+    end
   end
 
   describe "split/2" do

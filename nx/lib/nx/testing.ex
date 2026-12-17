@@ -12,6 +12,8 @@ defmodule Nx.Testing do
   import ExUnit.Assertions
   import Nx, only: [is_tensor: 1]
 
+  alias Nx.Defn.Composite
+
   @doc """
   Asserts that two tensors are exactly equal.
 
@@ -188,4 +190,376 @@ defmodule Nx.Testing do
       flunk_not_close(left_t, right_t, atol, rtol, input)
     end
   end
+
+  @check_grads_max_rows 10
+
+  @doc """
+  Checks the reverse-mode gradients of `fun` against central finite differences.
+
+  Use it to find wrong gradients from a custom gradient, a backend, or a
+  compiler. `fun` and its gradient run with the compiler in `:jit_opts`.
+
+  `args` is a list of arguments for `fun`. Each argument is a tensor or a
+  container of tensors. `fun` must return a tensor.
+
+  The check compares every entry of the Jacobian of `fun` for each input. It
+  uses no random numbers. Row `i` comes from one reverse-mode evaluation with a
+  cotangent that is `1` for output element `i` and `0` elsewhere. Column `j`
+  comes from one central difference that moves element `j` of the input. For
+  `m` output elements and `n` input elements, this costs `m` gradient
+  evaluations and `2 * n` evaluations of `fun`.
+
+  It returns `:ok`. On failure, it raises `ExUnit.AssertionError` that names
+  each failing argument and lists the #{@check_grads_max_rows} entries with the
+  largest difference.
+
+  ## Vectorized inputs
+
+  The check compares each entry of the vectorized axes of an argument. If `fun`
+  returns vectorized axes that the argument lacks, the gradient of the argument
+  is the sum over those axes. The check sums the finite differences over the
+  same axes. To compare each entry, vectorize the argument over those axes.
+
+  ## Options
+
+    * `:eps` - The step of the central difference. Defaults to `1.0e-6`.
+
+    * `:atol` - The absolute tolerance. Defaults to `1.0e-6`.
+
+    * `:rtol` - The relative tolerance. Defaults to `1.0e-5`.
+
+    * `:jit_opts` - Options for `Nx.Defn.jit/2`, such as the compiler.
+      Defaults to `[]`.
+
+  The defaults are for `f64` inputs. For other float types, give `:eps`,
+  `:atol`, and `:rtol`. Integer and complex inputs raise `ArgumentError`.
+
+  ## Examples
+
+      iex> x = Nx.tensor([0.1, 0.5, 1.2], type: :f64)
+      iex> Nx.Testing.check_grads(&Nx.sin/1, [x])
+      :ok
+
+  The check moves each input element separately, so a moved matrix is not
+  symmetric or positive definite. Build such a matrix inside `fun`:
+
+      iex> a = Nx.tensor([[0.2, 0.1], [0.4, 0.3]], type: :f64)
+      iex> fun = fn matrix ->
+      ...>   symmetric = Nx.add(matrix, Nx.transpose(matrix))
+      ...>   positive_definite = Nx.add(symmetric, Nx.multiply(4, Nx.eye(2, type: :f64)))
+      ...>   Nx.LinAlg.cholesky(positive_definite)
+      ...> end
+      iex> Nx.Testing.check_grads(fun, [a])
+      :ok
+  """
+  def check_grads(fun, args, opts \\ []) when is_list(args) and is_function(fun, length(args)) do
+    opts = Keyword.validate!(opts, eps: nil, atol: nil, rtol: nil, jit_opts: [])
+
+    args = args |> List.to_tuple() |> Composite.traverse(&Nx.to_tensor/1)
+    leaves = Composite.flatten_list([args])
+
+    names =
+      args
+      |> Tuple.to_list()
+      |> Enum.with_index(fn arg, index -> leaf_names(arg, "arg#{index}") end)
+      |> List.flatten()
+
+    settings = check_grads_settings(opts, leaves, names)
+
+    call = fn arguments -> apply(fun, Tuple.to_list(arguments)) end
+    forward = Nx.Defn.jit(call, settings.jit_opts)
+    output = args |> forward.() |> check_grads_output!()
+    output_size = Nx.size(output)
+
+    vjp =
+      Nx.Defn.jit(
+        fn arguments, index -> onehot_grad(call, arguments, index) end,
+        settings.jit_opts
+      )
+
+    gradient_rows =
+      for index <- 0..(output_size - 1)//1 do
+        args |> vjp.(Nx.tensor(index)) |> then(&Composite.flatten_list([&1]))
+      end
+
+    setup = %{
+      forward: forward,
+      args: args,
+      leaves: leaves,
+      output_shape: Nx.shape(output),
+      output_size: output_size,
+      eps: settings.eps,
+      atol: settings.atol,
+      rtol: settings.rtol
+    }
+
+    results =
+      names
+      |> Enum.zip(Enum.zip_with(gradient_rows, & &1))
+      |> Enum.with_index(fn {name, rows}, index ->
+        check_grads_leaf(setup, index, name, rows)
+      end)
+
+    failures = for {:error, message} <- results, do: message
+
+    if failures != [] do
+      flunk(Enum.join(failures, "\n"))
+    end
+
+    :ok
+  end
+
+  defp check_grads_settings(opts, leaves, names) do
+    types = Enum.zip_with(names, leaves, &{&1, Nx.type(&2)})
+
+    for {name, type} <- types, not Nx.Type.float?(type) do
+      raise ArgumentError,
+            "check_grads/3 supports only floating point inputs, " <>
+              "but #{name} has type #{inspect(type)}"
+    end
+
+    not_f64 = for {name, type} <- types, type != {:f, 64}, do: {name, type}
+    missing = for key <- [:eps, :atol, :rtol], is_nil(opts[key]), do: key
+
+    if not_f64 != [] and missing != [] do
+      {name, type} = hd(not_f64)
+
+      raise ArgumentError,
+            "#{name} has type #{inspect(type)}, but the default :eps, :atol and :rtol " <>
+              "only suit f64. Give :eps, :atol and :rtol explicitly (missing: " <>
+              "#{Enum.map_join(missing, ", ", &inspect/1)})"
+    end
+
+    %{
+      eps: opts[:eps] || 1.0e-6,
+      atol: opts[:atol] || 1.0e-6,
+      rtol: opts[:rtol] || 1.0e-5,
+      jit_opts: opts[:jit_opts]
+    }
+  end
+
+  defp check_grads_output!(%Nx.Tensor{} = output) do
+    if not Nx.Type.float?(Nx.type(output)) do
+      raise ArgumentError,
+            "check_grads/3 needs a function with a floating point output, " <>
+              "got type #{inspect(Nx.type(output))}"
+    end
+
+    output
+  end
+
+  defp check_grads_output!(other) do
+    kind = if is_tuple(other), do: "a tuple", else: "a container"
+
+    raise ArgumentError,
+          "check_grads/3 needs a function that returns a tensor, got #{kind}. " <>
+            "To check a function with a container output, wrap it in a function " <>
+            "that returns one tensor"
+  end
+
+  defp leaf_names(%Nx.Tensor{}, prefix), do: [prefix]
+
+  defp leaf_names(tuple, prefix) when is_tuple(tuple) do
+    tuple
+    |> Tuple.to_list()
+    |> Enum.with_index(&leaf_names(&1, "#{prefix}.elem(#{&2})"))
+    |> List.flatten()
+  end
+
+  defp leaf_names(map, prefix) when is_map(map) and not is_struct(map) do
+    map
+    |> Enum.sort()
+    |> Enum.flat_map(fn {key, value} -> leaf_names(value, "#{prefix}.key(#{inspect(key)})") end)
+  end
+
+  defp leaf_names(container, prefix) do
+    count = length(Composite.flatten_list([container]))
+    for index <- 0..(count - 1)//1, do: "#{prefix}.leaf(#{index})"
+  end
+
+  defp onehot(output, index) do
+    Nx.iota({Nx.size(output)})
+    |> Nx.equal(index)
+    |> Nx.as_type(Nx.type(output))
+    |> Nx.reshape(Nx.shape(output))
+  end
+
+  defp onehot_grad(call, args, index) do
+    Nx.Defn.grad(args, fn arguments ->
+      output = call.(arguments)
+      Nx.sum(Nx.multiply(output, onehot(output, index)))
+    end)
+  end
+
+  defp check_grads_leaf(setup, index, name, gradient_rows) do
+    leaf = Enum.at(setup.leaves, index)
+    keep = Keyword.keys(leaf.vectorized_axes)
+    leaf_size = Nx.size(leaf)
+
+    autodiff = gradient_rows |> Enum.map(&Nx.reshape(&1, {leaf_size})) |> Nx.stack()
+
+    finite_difference =
+      for position <- 0..(leaf_size - 1)//1 do
+        direction =
+          Nx.iota({leaf_size})
+          |> Nx.equal(position)
+          |> Nx.as_type(Nx.type(leaf))
+          |> Nx.reshape(Nx.shape(leaf))
+
+        setup
+        |> central_difference(index, direction)
+        |> Nx.reshape({setup.output_size})
+      end
+      |> Nx.stack()
+
+    summed = Keyword.keys(finite_difference.vectorized_axes) -- keep
+    finite_difference = finite_difference |> sum_other_axes(keep) |> Nx.transpose()
+
+    [autodiff, finite_difference] = Nx.broadcast_vectors([autodiff, finite_difference])
+    axis_names = Keyword.keys(autodiff.vectorized_axes)
+    [autodiff, finite_difference] = Enum.map([autodiff, finite_difference], &Nx.devectorize/1)
+
+    close? =
+      autodiff
+      |> Nx.all_close(finite_difference, atol: setup.atol, rtol: setup.rtol)
+      |> Nx.to_number()
+      |> Kernel.==(1)
+
+    if close? do
+      :ok
+    else
+      entries = {Nx.to_flat_list(autodiff), Nx.to_flat_list(finite_difference)}
+      shape = Nx.shape(autodiff)
+      {:error, failure_message(setup, name, leaf, axis_names, summed, shape, entries)}
+    end
+  end
+
+  defp central_difference(setup, index, direction) do
+    shifted = fn sign ->
+      setup.leaves
+      |> Enum.with_index(fn
+        leaf, ^index -> Nx.add(leaf, Nx.multiply(sign * setup.eps, direction))
+        leaf, _ -> leaf
+      end)
+      |> rebuild(setup.args)
+    end
+
+    plus = setup.forward.(shifted.(1))
+    minus = setup.forward.(shifted.(-1))
+    Nx.divide(Nx.subtract(plus, minus), 2 * setup.eps)
+  end
+
+  defp sum_other_axes(tensor, keep) do
+    axes = tensor.vectorized_axes
+    other = for {{name, _size}, index} <- Enum.with_index(axes), name not in keep, do: index
+
+    case Enum.filter(axes, fn {name, _size} -> name in keep end) do
+      _ when other == [] -> tensor
+      [] -> tensor |> Nx.devectorize() |> Nx.sum(axes: other)
+      kept -> tensor |> Nx.devectorize() |> Nx.sum(axes: other) |> Nx.vectorize(kept)
+    end
+  end
+
+  defp rebuild(leaves, template) do
+    {rebuilt, []} = Composite.traverse(template, leaves, fn _, [leaf | rest] -> {leaf, rest} end)
+    rebuilt
+  end
+
+  defp failure_message(setup, name, leaf, axis_names, summed, shape, {autodiff, finite}) do
+    dims = Tuple.to_list(shape)
+    input_shape = Nx.shape(leaf) |> Tuple.to_list()
+    output_shape = Tuple.to_list(setup.output_shape)
+
+    differing =
+      [autodiff, finite]
+      |> Enum.zip_with(& &1)
+      |> Enum.with_index(fn [a, b], position -> {difference(a, b), position, a, b} end)
+      |> Enum.reject(fn {_difference, _position, a, b} -> close_values?(a, b, setup) end)
+      |> Enum.sort_by(&elem(&1, 0), :desc)
+
+    largest = differing |> Enum.map(&elem(&1, 0)) |> List.first(0.0)
+
+    header =
+      "check_grads failed for #{name} (#{inspect(Nx.type(leaf))}): the reverse-mode " <>
+        "gradient and the finite differences differ at #{length(differing)} of " <>
+        "#{length(autodiff)} entries of the Jacobian (largest difference " <>
+        "#{format_number(largest)})"
+
+    rows =
+      for {difference, position, a, b} <- Enum.take(differing, @check_grads_max_rows) do
+        {entry, [output_position, input_position]} =
+          position |> unravel(dims) |> Enum.split(length(axis_names))
+
+        label = axis_names |> Enum.zip_with(entry, &"#{&1}=#{&2}") |> Enum.join(" ")
+        output_index = unravel(output_position, output_shape)
+        input_index = unravel(input_position, input_shape)
+
+        [label, inspect_index(output_index), inspect_index(input_index)] ++
+          Enum.map([a, b, difference], &format_number/1)
+      end
+
+    titles = ["entry", "output", "input", "autodiff", "finite differences", "difference"]
+    more = length(differing) - length(rows)
+
+    [
+      header,
+      "  compared for each entry of: #{format_axes(axis_names)}",
+      summed_line(name, summed),
+      render_table(titles, rows, axis_names != []),
+      if(more > 0, do: "    ... and #{more} more")
+    ]
+    |> Enum.reject(&is_nil/1)
+    |> Enum.join("\n")
+  end
+
+  defp summed_line(_name, []), do: nil
+
+  defp summed_line(name, summed) do
+    "  finite differences summed over: #{format_axes(summed)}, because the gradient of " <>
+      "#{name} has no such axis. To check one gradient per entry, vectorize " <>
+      "#{name} over those axes first, for example with Nx.broadcast_vectors/2."
+  end
+
+  defp close_values?(autodiff, finite, setup) when is_number(autodiff) and is_number(finite),
+    do: abs(autodiff - finite) <= setup.atol + setup.rtol * abs(finite)
+
+  defp close_values?(value, value, _setup), do: value != :nan
+  defp close_values?(_autodiff, _finite, _setup), do: false
+
+  defp difference(autodiff, finite) when is_number(autodiff) and is_number(finite),
+    do: abs(autodiff - finite)
+
+  defp difference(_autodiff, _finite), do: :nan
+
+  defp inspect_index(index), do: inspect(index, charlists: :as_lists)
+
+  defp unravel(position, dims) do
+    dims
+    |> Enum.reverse()
+    |> Enum.map_reduce(position, fn dim, rest -> {rem(rest, dim), div(rest, dim)} end)
+    |> elem(0)
+    |> Enum.reverse()
+  end
+
+  defp render_table(titles, rows, vectorized?) do
+    [titles | rows]
+    |> Enum.map(fn row -> if vectorized?, do: row, else: tl(row) end)
+    |> then(fn table ->
+      widths =
+        Enum.zip_with(table, fn cells -> cells |> Enum.map(&String.length/1) |> Enum.max() end)
+
+      Enum.map_join(table, "\n", fn row ->
+        line = row |> Enum.zip_with(widths, &String.pad_trailing/2) |> Enum.join("  ")
+        "    " <> String.trim_trailing(line)
+      end)
+    end)
+  end
+
+  defp format_axes([]), do: "none (not vectorized)"
+  defp format_axes(names), do: Enum.map_join(names, ", ", &inspect/1)
+
+  defp format_number(value) when is_number(value),
+    do: :erlang.float_to_binary(value * 1.0, scientific: 4)
+
+  defp format_number(value), do: inspect(value)
 end

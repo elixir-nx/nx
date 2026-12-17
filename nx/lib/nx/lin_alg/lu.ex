@@ -158,7 +158,6 @@ defmodule Nx.LinAlg.LU do
 
     u_h = Nx.LinAlg.adjoint(u)
     l_h = Nx.LinAlg.adjoint(l)
-    p_t = Nx.LinAlg.adjoint(p)
     batch_axes = batch_axes(u)
 
     lh_dl = Nx.dot(l_h, [-1], batch_axes, dl, [-2], batch_axes)
@@ -170,8 +169,9 @@ defmodule Nx.LinAlg.LU do
 
     df = lh_dl |> Nx.tril(k: -1) |> Nx.add(Nx.triu(du_uh))
 
+    # A = P L U, so the gradient of P^T A = L U is multiplied by P to get the one of A.
     da =
-      p_t
+      p
       |> Nx.dot([-1], batch_axes, lt_inv, [-2], batch_axes)
       |> Nx.dot([-1], batch_axes, df, [-2], batch_axes)
       |> Nx.dot([-1], batch_axes, ut_inv, [-2], batch_axes)

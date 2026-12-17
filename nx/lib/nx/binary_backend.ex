@@ -2254,9 +2254,9 @@ defmodule Nx.BinaryBackend do
 
     output_axes =
       Enum.map(0..last, fn
+        i when i < axis -> i
         ^axis -> last
-        ^last -> axis
-        ax -> ax
+        i -> i - 1
       end)
 
     transpose(out, permuted_output, output_axes)
