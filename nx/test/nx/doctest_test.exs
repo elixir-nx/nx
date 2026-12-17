@@ -36,5 +36,5 @@ defmodule Nx.DoctestTest do
     # has ~4.6e-8 max error so numeric comparison would still fail.
   ]
 
-  numeric_doctest Nx, only: @rounding
+  numeric_doctest(Nx, only: @rounding)
 end

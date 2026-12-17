@@ -534,7 +534,9 @@ defmodule Nx.TestingTest do
     end
 
     test "vectorized f32 tensor" do
-      text = "#Nx.Tensor<\n  vectorized[x: 3]\n  f32[1]\n  [\n    [2.3132617],\n    [4.3132615],\n    [6.3132615]\n  ]\n>"
+      text =
+        "#Nx.Tensor<\n  vectorized[x: 3]\n  f32[1]\n  [\n    [2.3132617],\n    [4.3132615],\n    [6.3132615]\n  ]\n>"
+
       result = parse_inspected!(text)
       assert result.type == {:f, 32}
       assert result.shape == {1}
@@ -779,5 +781,4 @@ defmodule Nx.TestingTest do
       assert Macro.to_string(atan_body) =~ "ulps: 16"
     end
   end
-
 end

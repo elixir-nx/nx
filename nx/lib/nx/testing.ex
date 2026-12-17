@@ -1142,14 +1142,30 @@ defmodule Nx.Testing do
   defp handle_blank_line(%{mode: :in_prompt} = state) do
     prev_code = Enum.join(state.expr_lines, "\n")
     group = state.group ++ [{prev_code, nil}]
-    %{state | mode: :idle, groups: state.groups ++ [group], group: [], expr_lines: [], expected_lines: []}
+
+    %{
+      state
+      | mode: :idle,
+        groups: state.groups ++ [group],
+        group: [],
+        expr_lines: [],
+        expected_lines: []
+    }
   end
 
   defp handle_blank_line(%{mode: :in_expected} = state) do
     prev_code = Enum.join(state.expr_lines, "\n")
     prev_expected = Enum.join(state.expected_lines, "\n")
     group = state.group ++ [{prev_code, prev_expected}]
-    %{state | mode: :idle, groups: state.groups ++ [group], group: [], expr_lines: [], expected_lines: []}
+
+    %{
+      state
+      | mode: :idle,
+        groups: state.groups ++ [group],
+        group: [],
+        expr_lines: [],
+        expected_lines: []
+    }
   end
 
   defp handle_expected_line(line, %{mode: :in_prompt} = state) do
