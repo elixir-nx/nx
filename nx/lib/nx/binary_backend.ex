@@ -977,8 +977,30 @@ defmodule Nx.BinaryBackend do
   defp element_sign(:nan), do: :nan
   defp element_sign(:infinity), do: 1
   defp element_sign(:neg_infinity), do: -1
-  defp element_sign(n) when n < 0, do: -1
-  defp element_sign(n) when n > 0, do: 1
+
+  defp element_sign(%Complex{re: re, im: im}) when re == :nan or im == :nan do
+    Complex.new(:nan, :nan)
+  end
+
+  defp element_sign(%Complex{re: re, im: im} = z) when re == 0 and im == 0 do
+    z
+  end
+
+  defp element_sign(%Complex{re: re, im: im}) when is_number(re) and is_number(im) do
+    scale = max(Kernel.abs(re), Kernel.abs(im))
+    sr = re / scale
+    si = im / scale
+    mag = :math.sqrt(sr * sr + si * si)
+    Complex.new(sr / mag, si / mag)
+  end
+
+  defp element_sign(%Complex{re: re, im: im} = z) do
+    mag = Complex.abs(z)
+    Complex.new(Complex.divide(re, mag), Complex.divide(im, mag))
+  end
+
+  defp element_sign(n) when is_number(n) and n < 0, do: -1
+  defp element_sign(n) when is_number(n) and n > 0, do: 1
   defp element_sign(n), do: n
 
   # https://en.wikipedia.org/wiki/Hamming_weight

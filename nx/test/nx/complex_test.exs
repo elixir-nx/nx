@@ -99,6 +99,51 @@ defmodule Nx.ComplexTest do
       assert_all_close(Nx.phase(@arg), Complex.phase(@arg))
     end
 
+    test "sign" do
+      for type <- [{:c, 64}, {:c, 128}] do
+        input =
+          Nx.tensor(
+            [
+              Complex.new(0, 0),
+              Complex.new(3, 0),
+              Complex.new(-3, 0),
+              Complex.new(0, -2),
+              Complex.new(-3, 4),
+              @arg,
+              @arg2
+            ],
+            type: type
+          )
+
+        expected =
+          Nx.tensor(
+            [
+              Complex.new(0, 0),
+              Complex.new(1, 0),
+              Complex.new(-1, 0),
+              Complex.new(0, -1),
+              Complex.new(-0.6, 0.8),
+              Complex.divide(@arg, Complex.abs(@arg)),
+              Complex.divide(@arg2, Complex.abs(@arg2))
+            ],
+            type: type
+          )
+
+        assert_all_close(Nx.sign(input), expected)
+      end
+
+      # Overflow/underflow-safe unit scaling for extreme c128 magnitudes
+      large = Nx.tensor(Complex.new(1.0e308, 1.0e308), type: {:c, 128})
+      inv_sqrt2 = 1.0 / :math.sqrt(2.0)
+      assert_all_close(Nx.sign(large), Complex.new(inv_sqrt2, inv_sqrt2))
+
+      # NaN components propagate to NaN + NaNi
+      nan_c = Nx.complex(Nx.Constants.nan(), 1.0)
+      sign_nan = Nx.sign(nan_c)
+      assert Nx.to_number(Nx.is_nan(Nx.real(sign_nan))) == 1
+      assert Nx.to_number(Nx.is_nan(Nx.imag(sign_nan))) == 1
+    end
+
     for fun <- [:erf, :erfc, :erf_inv, :round, :floor, :ceil] do
       test "#{fun}" do
         assert_raise ArgumentError, "Nx.#{unquote(fun)}/1 does not support complex inputs", fn ->
