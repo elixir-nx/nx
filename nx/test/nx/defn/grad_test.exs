@@ -2905,6 +2905,21 @@ defmodule Nx.Defn.GradTest do
       end)
     end
 
+    test "matches finite differences when the permutation is not its own transpose" do
+      # The pivot rows (first column 1, 4, 2) give a 3-cycle for P.
+      a = Nx.tensor([[1.0, 0.3, 0.1], [4.0, 3.0, 0.4], [2.0, 0.5, 4.0]], type: :f64)
+
+      {p, _l, _u} = Nx.LinAlg.lu(a)
+      assert Nx.to_flat_list(p) != Nx.to_flat_list(Nx.transpose(p))
+
+      fun = fn a ->
+        {_p, l, u} = Nx.LinAlg.lu(a)
+        Nx.concatenate([Nx.flatten(l), Nx.flatten(u)])
+      end
+
+      check_grads(fun, [a])
+    end
+
     test "computes the grad when only one output is consumed" do
       t = Nx.tensor([[4.0, 1.0, 0.5], [1.0, 3.0, 0.2], [0.5, 0.2, 2.0]])
 
