@@ -2,6 +2,7 @@ defmodule EXLA.BackendTest do
   use EXLA.Case, async: true
 
   import Nx, only: [sigil_VEC: 2]
+  import Nx.Testing
 
   setup do
     Nx.default_backend(EXLA.Backend)
@@ -9,13 +10,15 @@ defmodule EXLA.BackendTest do
     :ok
   end
 
-  @excluded_doctests [
+  # Functions excluded because their doctests may differ by one ULP in
+  # floating-point transcendentals across platforms or devices. Covered by
+  # numeric_doctest below with per-type ULP tolerance.
+  @rounding [
     asin: 1,
     atan: 1,
     tan: 1,
     acos: 1,
     cosh: 1,
-    erf_inv: 1,
     erfc: 1,
     sinh: 1,
     atanh: 1,
@@ -24,24 +27,29 @@ defmodule EXLA.BackendTest do
     exp: 1,
     expm1: 1,
     rsqrt: 1,
-    # Differ from the expected output in the last float digit on some platforms
     acosh: 1,
     cbrt: 1,
     covariance: 3,
     log10: 1,
-    acosh: 1,
-    # Doctests copied below as regular tests, so the ones that differ in the
-    # last float digit on CUDA can be tagged :skip_cuda
     atan2: 2,
     phase: 1,
     standard_deviation: 2,
     variance: 2,
-    weighted_mean: 3,
-    reduce: 4
+    weighted_mean: 3
   ]
 
-  doctest Nx,
-    except: [:moduledoc] ++ @excluded_doctests
+  # Functions excluded for reasons other than floating-point rounding:
+  #   erf_inv: 1  — NX-0056 not yet merged; Complex.erf_inv/1 reference is
+  #                 inaccurate by ~4.6e-8 so even ULP-tolerance would fail.
+  #   reduce: 4   — doctests copied below as regular tests for :skip_cuda tagging.
+  @unsupported [erf_inv: 1, reduce: 4]
+
+  doctest Nx, except: [:moduledoc] ++ @unsupported ++ @rounding
+
+  # Runs the rounding-excluded doctests with per-type ULP tolerance so
+  # structural coverage (type, shape, axis names, vectorized axes, exception
+  # examples) is not lost along with the float comparison.
+  numeric_doctest Nx, only: @rounding
 
   describe "doctests that differ on CUDA" do
     # These doctests differ from the expected output in the last float digit

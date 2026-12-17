@@ -562,4 +562,595 @@ defmodule Nx.Testing do
     do: :erlang.float_to_binary(value * 1.0, scientific: 4)
 
   defp format_number(value), do: inspect(value)
+
+  # -------------------------------------------------------------------------
+  # Tolerant doctests
+  # -------------------------------------------------------------------------
+
+  @doc """
+  Parses the printed `inspect` output of an `Nx.Tensor` into a tensor on
+  `Nx.BinaryBackend`.
+
+  Accepts the full range of formats that `Nx.Tensor` inspect produces:
+  scalars, N-dimensional tensors, vectorized tensors, every numeric type
+  (including bf16, f8, complex), and the special float values `:nan`,
+  `:infinity`, and `:neg_infinity`.
+
+  Lines added by backend implementations (such as `EXLA.Backend<host:0,
+  ...>`) and the `[donatable]` marker on the type line are silently ignored,
+  so the function works on strings produced by any backend.
+
+  ## Examples
+
+      iex> Nx.Testing.parse_inspected!("#Nx.Tensor<\\n  s32\\n  7\\n>")
+      #Nx.Tensor<
+        s32
+        7
+      >
+
+      iex> text = "#Nx.Tensor<\\n  f32[x: 3]\\n  [1.0, 2.0, 3.0]\\n>"
+      iex> Nx.Testing.parse_inspected!(text)
+      #Nx.Tensor<
+        f32[x: 3]
+        [1.0, 2.0, 3.0]
+      >
+
+  """
+  def parse_inspected!(text) do
+    unless String.starts_with?(text, "#Nx.Tensor<") do
+      raise ArgumentError,
+            "expected a string starting with \"#Nx.Tensor<\", got: #{inspect(text)}"
+    end
+
+    inner =
+      text
+      |> String.trim_leading("#Nx.Tensor<")
+      |> String.trim_leading("\n")
+      |> String.trim_trailing(">")
+      |> String.trim_trailing("\n")
+
+    lines =
+      inner
+      |> String.split("\n")
+      |> Enum.map(&strip_tensor_indent/1)
+      |> Enum.reject(&(&1 == ""))
+
+    {vectorized_axes, lines} = take_vectorized_line(lines)
+    {type, _shape, names, lines} = take_type_shape_line(lines)
+
+    data_lines = Enum.reject(lines, &backend_sig_line?/1)
+    data = eval_tensor_data(Enum.join(data_lines, "\n"))
+
+    tensor = Nx.tensor(data, type: type, backend: Nx.BinaryBackend)
+
+    if vectorized_axes == [] do
+      Nx.rename(tensor, names)
+    else
+      tensor
+      |> Nx.vectorize(vectorized_axes)
+      |> Nx.rename(names)
+    end
+  end
+
+  @doc """
+  Generates one ExUnit test per doctest example group in `module`'s docs,
+  comparing tensor-valued results with ULP-scale floating-point tolerance.
+
+  For each `iex>` example with an `#Nx.Tensor<...>` expected output:
+
+    * The vectorized axes, type, shape, and axis names must match exactly.
+    * Floating-point values are compared within `ulps: 4` machine-epsilon
+      tolerance per the type (a few ULPs covers transcendental rounding
+      differences across backends and platforms).
+    * Integer and u8 predicate values are compared exactly.
+    * Complex values are compared component-wise at the float tolerance.
+
+  All other expected outputs (exceptions, non-tensor terms, other
+  `#Name<...>` structs) are compared exactly, as `doctest/2` does.
+
+  The actual tensor is copied to `Nx.BinaryBackend` with `Nx.backend_copy/2`
+  before comparison, so the original buffer is not consumed and later
+  expressions in the same example block can still use it.
+
+  ## Options
+
+    * `:only` — run only these `{fun, arity}` pairs. Defaults to `:all`.
+    * `:except` — skip these `{fun, arity}` pairs. Defaults to `[]`.
+    * `:ulps` — tolerance as a multiple of the type's machine epsilon.
+      Defaults to `4`.
+
+  ## Example
+
+      @rounding [asin: 1, atan: 1, exp: 1]
+      doctest Nx, except: [:moduledoc] ++ @rounding
+      numeric_doctest Nx, only: @rounding
+
+  """
+  defmacro numeric_doctest(module, opts \\ []) do
+    caller = __CALLER__
+    module = Macro.expand(module, caller)
+    env_file = caller.file
+    env_line = caller.line
+
+    # `bind_quoted:` causes Elixir to evaluate each bound value at the CALL
+    # SITE at compile time. This means module attributes like `@rounding` in
+    # `only: @rounding` are resolved to their actual values before the for
+    # loop runs. The for loop itself runs at compile time (at the call site),
+    # so each call to `register_test` and `def` happens before ExUnit.Case's
+    # @before_compile reads @ex_unit_tests.
+    only_ast = Keyword.get(opts, :only, :all)
+    except_ast = Keyword.get(opts, :except, [])
+    ulps_ast = Keyword.get(opts, :ulps, 4)
+
+    quote bind_quoted: [
+            module: module,
+            only: only_ast,
+            except: except_ast,
+            ulps: ulps_ast,
+            env_file: env_file,
+            env_line: env_line
+          ] do
+      resolved_opts = [only: only, except: except, ulps: ulps]
+
+      for {test_name, test_body} <- Nx.Testing.__extract_numeric_doctests__(module, resolved_opts) do
+        @file env_file
+        doc = ExUnit.Case.register_test(__MODULE__, env_file, env_line, :doctest, test_name, [])
+        def unquote(doc)(_), do: unquote(test_body)
+      end
+    end
+  end
+
+  @doc false
+  def __extract_numeric_doctests__(module, opts) do
+    only = Keyword.get(opts, :only, :all)
+    except = Keyword.get(opts, :except, [])
+    ulps = Keyword.get(opts, :ulps, 4)
+
+    case Code.fetch_docs(module) do
+      {:docs_v1, _, :elixir, _, _, _, docs} ->
+        Enum.flat_map(docs, fn
+          {{:function, fun_name, arity}, _ann, _sig, %{"en" => doc_text}, _meta} ->
+            key = {fun_name, arity}
+
+            if numeric_dt_include?(key, only, except) do
+              groups = extract_example_groups(doc_text)
+              build_numeric_tests(module, fun_name, arity, groups, ulps)
+            else
+              []
+            end
+
+          _ ->
+            []
+        end)
+
+      _ ->
+        []
+    end
+  end
+
+  @doc false
+  def __numeric_check__(actual, expected_text, opts) do
+    ulps = opts[:ulps] || 4
+
+    cond do
+      String.starts_with?(expected_text, "#Nx.Tensor<") ->
+        check_tensor_result(actual, expected_text, ulps)
+        :ok
+
+      String.starts_with?(expected_text, "#") ->
+        actual_str = inspect(actual, limit: :infinity)
+
+        if actual_str != expected_text do
+          flunk("""
+          Inspect output mismatch.
+
+          expected:
+
+          #{expected_text}
+
+          got:
+
+          #{actual_str}
+          """)
+        end
+
+        :ok
+
+      true ->
+        {expected_val, _} = Code.eval_string(expected_text, [])
+
+        if actual !== expected_val do
+          flunk("""
+          Value mismatch.
+
+          expected: #{inspect(expected_val)}
+          got:      #{inspect(actual)}
+          """)
+        end
+
+        :ok
+    end
+  end
+
+  # --- parse_inspected! private helpers ---
+
+  defp strip_tensor_indent(<<"  ", rest::binary>>), do: rest
+  defp strip_tensor_indent(line), do: line
+
+  defp take_vectorized_line([line | rest]) when is_binary(line) do
+    if String.starts_with?(line, "vectorized[") do
+      {sizes, names} = parse_shape_names(String.trim_leading(line, "vectorized"))
+      axes = Enum.zip(names, sizes)
+      {axes, rest}
+    else
+      {[], [line | rest]}
+    end
+  end
+
+  defp take_vectorized_line([]), do: {[], []}
+
+  defp take_type_shape_line([line | rest]) do
+    line = String.replace(line, " [donatable]", "")
+
+    {type, shape, names} =
+      case String.split(line, "[", parts: 2) do
+        [type_str] ->
+          {parse_type_string(type_str), {}, []}
+
+        [type_str, shape_rest] ->
+          {sizes, names} = parse_shape_names("[" <> shape_rest)
+          {parse_type_string(type_str), List.to_tuple(sizes), names}
+      end
+
+    {type, shape, names, rest}
+  end
+
+  defp backend_sig_line?(line), do: String.contains?(line, "Backend<")
+
+  defp parse_shape_names(shape_str) do
+    Regex.scan(~r/\[([^\]]+)\]/, shape_str, capture: :all_but_first)
+    |> List.flatten()
+    |> Enum.map(fn part ->
+      case String.split(part, ":", parts: 2) do
+        [name, size_str] ->
+          {String.to_atom(String.trim(name)), String.trim(size_str) |> String.to_integer()}
+
+        [size_str] ->
+          {nil, String.to_integer(String.trim(size_str))}
+      end
+    end)
+    |> Enum.unzip()
+    |> then(fn {names_or_nils, sizes} -> {sizes, names_or_nils} end)
+  end
+
+  defp parse_type_string(str), do: Nx.Type.normalize!(String.to_atom(str))
+
+  defp eval_tensor_data(data_str) do
+    processed =
+      data_str
+      |> replace_complex_literals()
+      |> String.replace("-Inf", "__NX_NEG_INF__")
+      |> String.replace("Inf", ":infinity")
+      |> String.replace("__NX_NEG_INF__", ":neg_infinity")
+      |> String.replace("NaN", ":nan")
+
+    {result, _} = Code.eval_string(processed, [])
+    result
+  rescue
+    error ->
+      raise ArgumentError,
+            "failed to parse tensor data #{inspect(data_str)}: #{inspect(error)}"
+  end
+
+  defp replace_complex_literals(str) do
+    # Matches RE[+-]IMi where RE is a signed float/special and IM is non-negative
+    Regex.replace(
+      ~r/(-?(?:NaN|Inf|\d+(?:\.\d+)?(?:[eE][+-]?\d+)?))([-+])(NaN|Inf|\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)i/,
+      str,
+      fn _, re_str, sign, im_str ->
+        im = if sign == "+", do: im_str, else: "-#{im_str}"
+        "Complex.new(#{re_str}, #{im})"
+      end
+    )
+  end
+
+  # --- __numeric_check__ private helpers ---
+
+  defp check_tensor_result(actual, expected_text, ulps) do
+    {expected_va, expected_type, expected_shape, expected_names, _data_lines} =
+      parse_tensor_parts(expected_text)
+
+    if actual.vectorized_axes != expected_va or actual.type != expected_type or
+         actual.shape != expected_shape or actual.names != expected_names do
+      flunk("""
+      Tensor structure mismatch.
+
+      expected:
+
+      #{expected_text}
+
+      got:
+
+      #{inspect(actual, limit: :infinity)}
+      """)
+    end
+
+    expected_tensor = parse_inspected!(expected_text)
+    actual_copy = Nx.backend_copy(actual, Nx.BinaryBackend)
+
+    if Nx.Type.integer?(actual.type) do
+      equal =
+        actual_copy
+        |> Nx.equal(expected_tensor)
+        |> Nx.devectorize()
+        |> Nx.all()
+        |> Nx.to_number()
+
+      if equal != 1 do
+        flunk("""
+        Integer tensor values differ.
+
+        expected:
+
+        #{expected_text}
+
+        got:
+
+        #{inspect(actual_copy, limit: :infinity)}
+        """)
+      end
+    else
+      tol = ulp_tolerance(actual.type, ulps)
+
+      close =
+        actual_copy
+        |> Nx.all_close(expected_tensor, atol: tol, rtol: tol, equal_nan: true)
+        |> Nx.devectorize()
+        |> Nx.all()
+        |> Nx.to_number()
+
+      if close != 1 do
+        abs_diff = actual_copy |> Nx.subtract(expected_tensor) |> Nx.abs()
+        max_abs = abs_diff |> Nx.devectorize() |> Nx.reduce_max() |> Nx.to_number()
+
+        flunk("""
+        Tensor values differ by more than #{ulps} ULPs (tolerance #{tol}).
+
+        max absolute difference: #{max_abs}
+
+        expected:
+
+        #{expected_text}
+
+        got:
+
+        #{inspect(actual_copy, limit: :infinity)}
+        """)
+      end
+    end
+  end
+
+  # Returns {vectorized_axes, type, shape, names, data_lines} without building
+  # the tensor — used for the structural check before parse_inspected!.
+  defp parse_tensor_parts(text) do
+    inner =
+      text
+      |> String.trim_leading("#Nx.Tensor<")
+      |> String.trim_leading("\n")
+      |> String.trim_trailing(">")
+      |> String.trim_trailing("\n")
+
+    lines =
+      inner
+      |> String.split("\n")
+      |> Enum.map(&strip_tensor_indent/1)
+      |> Enum.reject(&(&1 == ""))
+
+    {vectorized_axes, lines} = take_vectorized_line(lines)
+    {type, shape, names, lines} = take_type_shape_line(lines)
+    data_lines = Enum.reject(lines, &backend_sig_line?/1)
+
+    {vectorized_axes, type, shape, names, data_lines}
+  end
+
+  # Machine epsilon per float type; ULP = ulps × eps
+  defp ulp_tolerance({:f, 64}, ulps), do: ulps * 2.220446049250313e-16
+  defp ulp_tolerance({:f, 32}, ulps), do: ulps * 1.1920928955078125e-7
+  defp ulp_tolerance({:f, 16}, ulps), do: ulps * 9.765625e-4
+  defp ulp_tolerance({:bf, 16}, ulps), do: ulps * 7.8125e-3
+  defp ulp_tolerance({:f, 8}, ulps), do: ulps * 7.8125e-3
+  defp ulp_tolerance({:f8_e4m3fn, 8}, ulps), do: ulps * 1.0 / 448.0
+  defp ulp_tolerance({:c, 128}, ulps), do: ulps * 2.220446049250313e-16
+  defp ulp_tolerance({:c, 64}, ulps), do: ulps * 1.1920928955078125e-7
+  defp ulp_tolerance(_other, ulps), do: ulps * 1.0e-6
+
+  # --- Doctest extraction helpers ---
+
+  defp numeric_dt_include?(key, :all, except), do: key not in except
+  defp numeric_dt_include?(key, only, except), do: key in only and key not in except
+
+  defp build_numeric_tests(module, fun_name, arity, groups, ulps) do
+    groups
+    |> Enum.with_index(1)
+    |> Enum.map(fn {group, idx} ->
+      test_name = "numeric_doctest #{inspect(module)}.#{fun_name}/#{arity} (#{idx})"
+      {test_name, generate_numeric_test_body(group, ulps)}
+    end)
+  end
+
+  # Returns the test body AST (not a full `test/2` call) so the caller can
+  # define a function via ExUnit.Case.register_test + def.
+  defp generate_numeric_test_body(group, ulps) do
+    {body_stmts, _counter} =
+      Enum.map_reduce(group, 1, fn {code_str, expected}, counter ->
+        stmts = generate_expr_stmts(code_str, expected, counter, ulps)
+        {stmts, counter + 1}
+      end)
+
+    stmts = List.flatten(body_stmts)
+    {:__block__, [], stmts}
+  end
+
+  defp generate_expr_stmts(code_str, nil, _counter, _ulps) do
+    [Code.string_to_quoted!(code_str)]
+  end
+
+  defp generate_expr_stmts(code_str, expected_str, _counter, ulps) do
+    case parse_exception_expected(expected_str) do
+      {:exception, exc_mod, message} ->
+        expr_ast = Code.string_to_quoted!(code_str)
+
+        [
+          quote do
+            assert_raise(unquote(exc_mod), unquote(message), fn ->
+              unquote(expr_ast)
+            end)
+          end
+        ]
+
+      :not_exception ->
+        result_var = Macro.unique_var(:nx_dt, nil)
+        expr_ast = Code.string_to_quoted!(code_str)
+
+        [
+          {:=, [], [result_var, expr_ast]},
+          quote do
+            Nx.Testing.__numeric_check__(
+              unquote(result_var),
+              unquote(expected_str),
+              ulps: unquote(ulps)
+            )
+          end
+        ]
+    end
+  end
+
+  defp parse_exception_expected(<<"** (", rest::binary>>) do
+    case Regex.run(~r/^([^\)]+)\) (.*)$/s, rest) do
+      [_, type_name, message] ->
+        exc_mod = type_name |> String.split(".") |> Module.concat()
+        {:exception, exc_mod, message}
+
+      nil ->
+        :not_exception
+    end
+  end
+
+  defp parse_exception_expected(_str), do: :not_exception
+
+  # State-machine doctest parser.  Returns a list of groups; each group is a
+  # list of {code_string, expected_string | nil} pairs.  Variables carry over
+  # within a group.
+  defp extract_example_groups(doc_text) do
+    initial = %{
+      mode: :idle,
+      indent: 0,
+      expr_lines: [],
+      expected_lines: [],
+      group: [],
+      groups: []
+    }
+
+    state =
+      doc_text
+      |> String.split("\n")
+      |> Enum.reduce(initial, &parse_doctest_line/2)
+      |> finalize_doctest_state()
+
+    state.groups
+  end
+
+  defp parse_doctest_line(line, state) do
+    case match_prompt_type(line) do
+      {:iex, code, indent} -> handle_iex_line(code, indent, state)
+      {:continuation, code} -> handle_continuation_line(code, state)
+      :blank when state.mode != :idle -> handle_blank_line(state)
+      :blank -> state
+      :other -> handle_expected_line(line, state)
+    end
+  end
+
+  defp match_prompt_type(line) do
+    case Regex.run(~r/^(\s+)iex(?:\(\d+\))?> (.*)$/, line) do
+      [_, spaces, code] ->
+        {:iex, code, String.length(spaces)}
+
+      nil ->
+        case Regex.run(~r/^\s+\.\.\.(?:\(\d+\))?> (.*)$/, line) do
+          [_, code] -> {:continuation, code}
+          nil -> if String.trim(line) == "", do: :blank, else: :other
+        end
+    end
+  end
+
+  defp handle_iex_line(code, indent, %{mode: :idle} = state) do
+    %{state | mode: :in_prompt, indent: indent, expr_lines: [code], expected_lines: [], group: []}
+  end
+
+  defp handle_iex_line(code, _indent, %{mode: :in_prompt} = state) do
+    prev_code = Enum.join(state.expr_lines, "\n")
+    new_group = state.group ++ [{prev_code, nil}]
+    %{state | expr_lines: [code], expected_lines: [], group: new_group}
+  end
+
+  defp handle_iex_line(code, _indent, %{mode: :in_expected} = state) do
+    prev_code = Enum.join(state.expr_lines, "\n")
+    prev_expected = Enum.join(state.expected_lines, "\n")
+    new_group = state.group ++ [{prev_code, prev_expected}]
+    %{state | mode: :in_prompt, expr_lines: [code], expected_lines: [], group: new_group}
+  end
+
+  defp handle_continuation_line(code, %{mode: :in_prompt} = state) do
+    %{state | expr_lines: state.expr_lines ++ [code]}
+  end
+
+  defp handle_continuation_line(_code, state), do: state
+
+  defp handle_blank_line(%{mode: :in_prompt} = state) do
+    prev_code = Enum.join(state.expr_lines, "\n")
+    group = state.group ++ [{prev_code, nil}]
+    %{state | mode: :idle, groups: state.groups ++ [group], group: [], expr_lines: [], expected_lines: []}
+  end
+
+  defp handle_blank_line(%{mode: :in_expected} = state) do
+    prev_code = Enum.join(state.expr_lines, "\n")
+    prev_expected = Enum.join(state.expected_lines, "\n")
+    group = state.group ++ [{prev_code, prev_expected}]
+    %{state | mode: :idle, groups: state.groups ++ [group], group: [], expr_lines: [], expected_lines: []}
+  end
+
+  defp handle_expected_line(line, %{mode: :in_prompt} = state) do
+    stripped = strip_expected_indent(line, state.indent)
+    %{state | mode: :in_expected, expected_lines: [stripped]}
+  end
+
+  defp handle_expected_line(line, %{mode: :in_expected} = state) do
+    stripped = strip_expected_indent(line, state.indent)
+    %{state | expected_lines: state.expected_lines ++ [stripped]}
+  end
+
+  defp handle_expected_line(_line, state), do: state
+
+  defp finalize_doctest_state(%{mode: :idle} = state), do: state
+
+  defp finalize_doctest_state(%{mode: :in_prompt} = state) do
+    prev_code = Enum.join(state.expr_lines, "\n")
+    group = state.group ++ [{prev_code, nil}]
+    %{state | groups: state.groups ++ [group]}
+  end
+
+  defp finalize_doctest_state(%{mode: :in_expected} = state) do
+    prev_code = Enum.join(state.expr_lines, "\n")
+    prev_expected = Enum.join(state.expected_lines, "\n")
+    group = state.group ++ [{prev_code, prev_expected}]
+    %{state | groups: state.groups ++ [group]}
+  end
+
+  defp strip_expected_indent(line, indent) do
+    if byte_size(line) >= indent do
+      binary_part(line, indent, byte_size(line) - indent)
+    else
+      line
+    end
+  end
 end
