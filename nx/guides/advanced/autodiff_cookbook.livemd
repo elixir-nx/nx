@@ -11,9 +11,8 @@ Mix.install([
 The [Automatic Differentiation](automatic_differentiation.livemd) guide shows how to use `Nx.Defn.grad/2` on a scalar function.
 This guide collects recipes for the cases that come up next: choosing the weights of the output, differentiating once more, getting one gradient per example, controlling what is differentiated, and differentiating through control flow.
 
-Every recipe uses only `Nx.Defn.grad/2`, `Nx.Defn.Kernel.stop_grad/1`, `Nx.Defn.Kernel.custom_grad/3` and plain tensor operations.
+The recipes use `Nx.Defn.grad/2`, `Nx.Defn.Kernel.stop_grad/1`, `Nx.Defn.Kernel.custom_grad/3`, vectorization, `while` and `cond`, and plain tensor operations.
 There are no `jvp`, `jacobian` or `hessian` functions in Nx at the moment, so the recipes build the products they need out of `grad`.
-If such functions are added later, they will replace the patterns shown here.
 
 The recipes call `grad` inside `defn`, so that operators such as `*` and `**` work on tensors.
 Outside of `defn`, use `Nx.multiply/2`, `Nx.pow/2` and so on inside the function you pass to `Nx.Defn.grad/2`.
@@ -230,7 +229,7 @@ A model made only of element-wise operations returns one gradient per example.
 Because the behavior may change in a later version, compare against a loop on a small batch before relying on the shape you get.
 
 To get one gradient per example, give the parameters the same vectorized axis as the data.
-`Nx.broadcast_vectors/1` does this without copying the values per example in your code:
+`Nx.broadcast_vectors/1` adds the vectorized axis to the parameters, repeating their values for each example:
 
 ```elixir
 [weights_per_example, bias_per_example, _examples] =
