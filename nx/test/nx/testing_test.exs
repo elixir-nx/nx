@@ -702,14 +702,54 @@ defmodule Nx.TestingTest do
   end
 
   describe "numeric_doctest/2 macro" do
-    # Exercises the macro on the actual Nx module's docs: runs numeric_doctest
-    # for a couple of well-known functions and checks the tests pass.
-    # (Full BinaryBackend coverage lives in numeric_doctest_test.exs.)
-
     test "doctest for Nx.Testing itself compiles and runs" do
       # The doctest call at the top of this file covers parse_inspected!/1 examples.
-      # This test is a placeholder that confirms compilation succeeded.
       assert true
+    end
+
+    test "__extract_numeric_doctests__ respects per-entry ulps override" do
+      # A 3-tuple entry like {:asin, 1, ulps: 8} overrides the macro-level ulps.
+      # We verify by calling __extract_numeric_doctests__ directly and checking
+      # that the generated body includes the per-function ulps value.
+      result = Nx.Testing.__extract_numeric_doctests__(Nx, only: [{:asin, 1, ulps: 8}], ulps: 4)
+
+      # asin/1 has 2 example groups, so we get 2 test name/body pairs
+      assert length(result) == 2
+
+      # The generated body should contain the value 8 (overridden ulps),
+      # not 4 (the macro-level default).
+      {_name, body_ast} = hd(result)
+      body_str = Macro.to_string(body_ast)
+      assert body_str =~ "ulps: 8"
+      refute body_str =~ "ulps: 4"
+    end
+
+    test "__extract_numeric_doctests__ uses macro-level ulps when no per-entry override" do
+      result = Nx.Testing.__extract_numeric_doctests__(Nx, only: [asin: 1], ulps: 7)
+      {_name, body_ast} = hd(result)
+      body_str = Macro.to_string(body_ast)
+      assert body_str =~ "ulps: 7"
+    end
+
+    test "__extract_numeric_doctests__ handles mixed 2-tuple and 3-tuple only: entries" do
+      result =
+        Nx.Testing.__extract_numeric_doctests__(
+          Nx,
+          only: [{:asin, 1}, {:atan, 1, ulps: 16}],
+          ulps: 4
+        )
+
+      # asin has 2 groups, atan has 2 groups → 4 total
+      assert length(result) == 4
+
+      asin_bodies = result |> Enum.filter(fn {n, _} -> n =~ "asin" end)
+      atan_bodies = result |> Enum.filter(fn {n, _} -> n =~ "atan" end)
+
+      {_n, asin_body} = hd(asin_bodies)
+      assert Macro.to_string(asin_body) =~ "ulps: 4"
+
+      {_n, atan_body} = hd(atan_bodies)
+      assert Macro.to_string(atan_body) =~ "ulps: 16"
     end
   end
 

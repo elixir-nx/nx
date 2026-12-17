@@ -654,14 +654,17 @@ defmodule Nx.Testing do
 
   ## Options
 
-    * `:only` — run only these `{fun, arity}` pairs. Defaults to `:all`.
+    * `:only` — run only these functions. Each entry may be a `{fun, arity}`
+      pair (uses the macro-level `:ulps`) or a `{fun, arity, options}` triple
+      (overrides `:ulps` for that function, e.g. `{:logsumexp, 2, ulps: 16}`).
+      Defaults to `:all`.
     * `:except` — skip these `{fun, arity}` pairs. Defaults to `[]`.
     * `:ulps` — tolerance as a multiple of the type's machine epsilon.
       Defaults to `4`.
 
   ## Example
 
-      @rounding [asin: 1, atan: 1, exp: 1]
+      @rounding [asin: 1, atan: 1, {:logsumexp, 2, ulps: 16}]
       doctest Nx, except: [:moduledoc] ++ @rounding
       numeric_doctest Nx, only: @rounding
 
@@ -713,8 +716,10 @@ defmodule Nx.Testing do
             key = {fun_name, arity}
 
             if numeric_dt_include?(key, only, except) do
+              fun_opts = entry_opts_for(key, only)
+              fun_ulps = Keyword.get(fun_opts, :ulps, ulps)
               groups = extract_example_groups(doc_text)
-              build_numeric_tests(module, fun_name, arity, groups, ulps)
+              build_numeric_tests(module, fun_name, arity, groups, fun_ulps)
             else
               []
             end
@@ -966,8 +971,26 @@ defmodule Nx.Testing do
 
   # --- Doctest extraction helpers ---
 
-  defp numeric_dt_include?(key, :all, except), do: key not in except
-  defp numeric_dt_include?(key, only, except), do: key in only and key not in except
+  # Strips per-entry options from an only: entry, returning the bare {fun, arity}.
+  defp entry_key({fun, arity, _opts}), do: {fun, arity}
+  defp entry_key(entry), do: entry
+
+  # Returns the per-entry opts for `key` in the only: list, or [] if none.
+  defp entry_opts_for(_key, :all), do: []
+
+  defp entry_opts_for(key, only) do
+    case Enum.find(only, fn entry -> entry_key(entry) == key end) do
+      {_fun, _arity, opts} -> opts
+      _ -> []
+    end
+  end
+
+  defp numeric_dt_include?(key, :all, except), do: key not in Enum.map(except, &entry_key/1)
+
+  defp numeric_dt_include?(key, only, except) do
+    key not in Enum.map(except, &entry_key/1) and
+      Enum.any?(only, fn entry -> entry_key(entry) == key end)
+  end
 
   defp build_numeric_tests(module, fun_name, arity, groups, ulps) do
     groups

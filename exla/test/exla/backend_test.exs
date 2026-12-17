@@ -46,9 +46,9 @@ defmodule EXLA.BackendTest do
 
   doctest Nx, except: [:moduledoc] ++ @unsupported ++ @rounding
 
-  # Runs the rounding-excluded doctests with per-type ULP tolerance so
-  # structural coverage (type, shape, axis names, vectorized axes, exception
-  # examples) is not lost along with the float comparison.
+  # Runs the rounding-excluded doctests with ULP tolerance so structural
+  # coverage (type, shape, axis names, vectorized axes, exception examples)
+  # is not lost along with the float comparison.
   numeric_doctest Nx, only: @rounding
 
   describe "doctests that differ on CUDA" do
