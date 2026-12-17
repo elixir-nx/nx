@@ -654,13 +654,18 @@ defmodule Nx.Testing do
 
   ## Options
 
-    * `:only` — run only these functions. Each entry may be a `{fun, arity}`
-      pair (uses the macro-level `:ulps`) or a `{fun, arity, options}` triple
-      (overrides `:ulps` for that function, e.g. `{:logsumexp, 2, ulps: 16}`).
-      Defaults to `:all`.
-    * `:except` — skip these `{fun, arity}` pairs. Defaults to `[]`.
+    * `:only` — (required) the functions to run. Each entry may be a
+      `{fun, arity}` pair (uses the macro-level `:ulps`) or a
+      `{fun, arity, options}` triple (overrides `:ulps` for that function,
+      e.g. `{:logsumexp, 2, ulps: 16}`). There is no default; `:only` must be
+      given explicitly so callers are always clear about which functions run.
     * `:ulps` — tolerance as a multiple of the type's machine epsilon.
       Defaults to `4`.
+
+  > #### No `:except` option {: .warning}
+  >
+  > `numeric_doctest/2` does not accept `:except`. Use `:only` to list the
+  > functions you want. Passing `:except` raises `ArgumentError` at compile time.
 
   ## Example
 
@@ -675,25 +680,33 @@ defmodule Nx.Testing do
     env_file = caller.file
     env_line = caller.line
 
+    if Keyword.has_key?(opts, :except) do
+      raise ArgumentError,
+            "numeric_doctest does not support :except; list functions to run with :only instead"
+    end
+
+    unless Keyword.has_key?(opts, :only) do
+      raise ArgumentError,
+            "numeric_doctest requires :only to explicitly list which functions to run"
+    end
+
+    only_ast = opts[:only]
+    ulps_ast = Keyword.get(opts, :ulps, 4)
+
     # `bind_quoted:` causes Elixir to evaluate each bound value at the CALL
     # SITE at compile time. This means module attributes like `@rounding` in
     # `only: @rounding` are resolved to their actual values before the for
     # loop runs. The for loop itself runs at compile time (at the call site),
     # so each call to `register_test` and `def` happens before ExUnit.Case's
     # @before_compile reads @ex_unit_tests.
-    only_ast = Keyword.get(opts, :only, :all)
-    except_ast = Keyword.get(opts, :except, [])
-    ulps_ast = Keyword.get(opts, :ulps, 4)
-
     quote bind_quoted: [
             module: module,
             only: only_ast,
-            except: except_ast,
             ulps: ulps_ast,
             env_file: env_file,
             env_line: env_line
           ] do
-      resolved_opts = [only: only, except: except, ulps: ulps]
+      resolved_opts = [only: only, ulps: ulps]
 
       for {test_name, test_body} <- Nx.Testing.__extract_numeric_doctests__(module, resolved_opts) do
         @file env_file
@@ -706,7 +719,6 @@ defmodule Nx.Testing do
   @doc false
   def __extract_numeric_doctests__(module, opts) do
     only = Keyword.get(opts, :only, :all)
-    except = Keyword.get(opts, :except, [])
     ulps = Keyword.get(opts, :ulps, 4)
 
     case Code.fetch_docs(module) do
@@ -715,7 +727,7 @@ defmodule Nx.Testing do
           {{:function, fun_name, arity}, _ann, _sig, %{"en" => doc_text}, _meta} ->
             key = {fun_name, arity}
 
-            if numeric_dt_include?(key, only, except) do
+            if numeric_dt_include?(key, only) do
               fun_opts = entry_opts_for(key, only)
               fun_ulps = Keyword.get(fun_opts, :ulps, ulps)
               groups = extract_example_groups(doc_text)
@@ -834,9 +846,8 @@ defmodule Nx.Testing do
     processed =
       data_str
       |> replace_complex_literals()
-      |> String.replace("-Inf", "__NX_NEG_INF__")
+      |> String.replace("-Inf", ":neg_infinity")
       |> String.replace("Inf", ":infinity")
-      |> String.replace("__NX_NEG_INF__", ":neg_infinity")
       |> String.replace("NaN", ":nan")
 
     {result, _} = Code.eval_string(processed, [])
@@ -985,11 +996,10 @@ defmodule Nx.Testing do
     end
   end
 
-  defp numeric_dt_include?(key, :all, except), do: key not in Enum.map(except, &entry_key/1)
+  defp numeric_dt_include?(_key, :all), do: true
 
-  defp numeric_dt_include?(key, only, except) do
-    key not in Enum.map(except, &entry_key/1) and
-      Enum.any?(only, fn entry -> entry_key(entry) == key end)
+  defp numeric_dt_include?(key, only) do
+    Enum.any?(only, fn entry -> entry_key(entry) == key end)
   end
 
   defp build_numeric_tests(module, fun_name, arity, groups, ulps) do

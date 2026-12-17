@@ -707,6 +707,33 @@ defmodule Nx.TestingTest do
       assert true
     end
 
+    test "raises at compile time when :except is given" do
+      assert_raise ArgumentError, ~r/does not support :except/, fn ->
+        Code.eval_string("""
+        import Nx.Testing
+        numeric_doctest Nx, except: [asin: 1], only: [atan: 1]
+        """)
+      end
+    end
+
+    test "raises at compile time when :only is missing" do
+      assert_raise ArgumentError, ~r/requires :only/, fn ->
+        Code.eval_string("""
+        import Nx.Testing
+        numeric_doctest Nx
+        """)
+      end
+    end
+
+    test "raises at compile time when :only is missing even with other opts" do
+      assert_raise ArgumentError, ~r/requires :only/, fn ->
+        Code.eval_string("""
+        import Nx.Testing
+        numeric_doctest Nx, ulps: 8
+        """)
+      end
+    end
+
     test "__extract_numeric_doctests__ respects per-entry ulps override" do
       # A 3-tuple entry like {:asin, 1, ulps: 8} overrides the macro-level ulps.
       # We verify by calling __extract_numeric_doctests__ directly and checking
