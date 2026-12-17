@@ -23,8 +23,14 @@ defmodule Nx.Helpers do
   end
 
   def check_grads!(func, x, opts) when is_function(func) and is_list(opts) do
-    grad = fn x -> x |> Nx.Defn.grad(func) |> Nx.sum() end
-    check_grads!(func, grad, x, opts)
+    # `:step` is the full width of the difference, `:eps` the half width.
+    opts =
+      case Keyword.pop(opts, :step) do
+        {nil, opts} -> opts
+        {step, opts} -> Keyword.put(opts, :eps, step / 2)
+      end
+
+    Nx.Testing.check_grads(func, [x], opts)
   end
 
   def check_grads!(func, x) when is_function(func), do: check_grads!(func, x, [])
