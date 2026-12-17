@@ -26,11 +26,18 @@ defmodule Nx.LinAlg.SVD do
 
     tensor = Nx.revectorize(input_tensor, [vector: :auto], target_shape: target_shape)
 
+    # Without rounding, QR already returns an orthogonal basis for zero inputs.
     {u, s, vt} =
-      if Nx.all(tensor == 0) do
-        svd_all_zeros(tensor, opts)
-      else
-        svd_non_zero(tensor, opts)
+      case {opts[:full_matrices?], opts[:eps]} do
+        {false, eps} when eps == 0 ->
+          svd_non_zero(tensor, opts)
+
+        _ ->
+          if Nx.all(tensor == 0) do
+            svd_all_zeros(tensor, opts)
+          else
+            svd_non_zero(tensor, opts)
+          end
       end
 
     # we can force [] as the vectorized axes because we are guaranteed that the input is devectorized
@@ -110,14 +117,13 @@ defmodule Nx.LinAlg.SVD do
   end
 
   defnp svd_non_full(tensor, opts) do
-    {m, _n} = Nx.shape(tensor)
+    {m, n} = Nx.shape(tensor)
 
     # Gram matrix approach: G = AᵀA lives in n × n space regardless of m, avoiding
     # large QDWH intermediates (e.g. (m+n) × (m+n) QR steps) when m ≈ n.
     # Trade-off: forming AᵀA squares the condition number, so the smallest singular
-    # values lose ~half their float precision. Well-conditioned matrices are fine;
-    # ill-conditioned inputs that depend on small singular values should use
-    # full_matrices?: true instead.
+    # values lose ~half their float precision. refine_small_subspace/5 recovers
+    # them from the triangular factor of AV.
     # Inspired by https://github.com/ausimian/emily/pull/85 and
     # https://elixirforum.com/t/porting-sakana-ais-trinity-qwen-based-model-to-elixir-bumblebee-nx-axon/75171/10
 
@@ -144,6 +150,13 @@ defmodule Nx.LinAlg.SVD do
 
     # eps: 0 keeps QR from zeroing entries below its absolute default
     {q, r} = Nx.LinAlg.qr(av, eps: 0)
+
+    {q, r, v} =
+      case n do
+        n when n > 2 -> refine_small_subspace(q, r, v, eps, opts)
+        _ -> {q, r, v}
+      end
+
     d = Nx.take_diagonal(r)
     s = Nx.abs(d)
 
@@ -153,12 +166,55 @@ defmodule Nx.LinAlg.SVD do
     q = Nx.take(q, sort_idx, axis: 1)
     v = Nx.take(v, sort_idx, axis: 1)
 
-    # same default tolerance as numpy, scipy and PyTorch (m >= n here)
-    keep = s > m * eps * s[0]
-    s = Nx.select(keep, s, 0)
-    u = q * Nx.select(keep, Nx.sign(d), 0)
+    case rounding_eps(opts, eps) do
+      relative_eps when relative_eps == 0 ->
+        # Keep every direction so the caller can apply its own cutoff.
+        {q * Nx.select(d < 0, -1, 1), s, v}
 
-    {u, s, v}
+      relative_eps ->
+        keep = s > m * relative_eps * s[0]
+        {q * Nx.select(keep, Nx.sign(d), 0), Nx.select(keep, s, 0), v}
+    end
+  end
+
+  # Forming the Gram matrix can hide rotations between small singular
+  # vectors. When the corresponding block of R is not diagonal, resolve
+  # those directions at the scale of the block itself.
+  defnp refine_small_subspace(q, r, v, eps, opts) do
+    # Some QR implementations leave rounding noise below the diagonal.
+    r = Nx.triu(r)
+    diagonal = Nx.abs(Nx.take_diagonal(r))
+    peak = Nx.reduce_max(diagonal)
+    precision = Nx.sqrt(eps)
+    small = diagonal <= precision * peak
+
+    # A large off-diagonal entry of R signals unresolved directions
+    # even when both diagonal entries exceed the Gram precision limit.
+    off_diagonal = Nx.put_diagonal(r, Nx.broadcast(0, Nx.shape(diagonal)))
+    coupled = Nx.abs(off_diagonal) > precision * Nx.new_axis(diagonal, 1)
+    small = small or Nx.any(coupled, axes: [0]) or Nx.any(coupled, axes: [1])
+    mask = small and Nx.new_axis(small, 1)
+    tail = Nx.select(mask, r, 0)
+    scale = Nx.reduce_max(Nx.abs(tail))
+    refine = Nx.any(mask and Nx.abs(off_diagonal) > eps * scale)
+
+    if Nx.any(Nx.devectorize(refine)) do
+      tail = tail / Nx.select(scale == 0, 1, scale)
+      gram = Nx.dot(Nx.transpose(tail), tail)
+      # Negative eigenvalues keep the other directions separate.
+      padding = -diagonal / Nx.select(peak == 0, 1, peak)
+      gram = Nx.put_diagonal(gram, Nx.select(small, Nx.take_diagonal(gram), padding))
+      {_, rotation} = Nx.LinAlg.eigh(gram, max_iter: opts[:max_iter], eps: eps)
+
+      rotated = Nx.dot(r, rotation)
+      order = Nx.argsort(Nx.sum(rotated ** 2, axes: [0]), direction: :desc)
+      {basis, triangular} = Nx.LinAlg.qr(Nx.take(rotated, order, axis: 1), eps: 0)
+
+      {Nx.select(refine, Nx.dot(q, basis), q), Nx.select(refine, triangular, r),
+       Nx.select(refine, Nx.dot(v, Nx.take(rotation, order, axis: 1)), v)}
+    else
+      {q, r, v}
+    end
   end
 
   defnp svd_non_zero(input_tensor, opts) do
@@ -266,6 +322,8 @@ defmodule Nx.LinAlg.SVD do
   # f16 is not enough precision to compute SVD
   deftransformp(min_precision_type({:f, 64}), do: {:f, 64})
   deftransformp(min_precision_type(_), do: {:f, 32})
+
+  deftransformp rounding_eps(opts, eps), do: opts[:eps] || eps
 
   deftransformp type_eps(t) do
     t

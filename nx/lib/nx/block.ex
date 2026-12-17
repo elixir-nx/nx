@@ -23,7 +23,7 @@ defmodule Nx.Block.LinAlg.Eigh do
 end
 
 defmodule Nx.Block.LinAlg.SVD do
-  defstruct max_iter: 100, full_matrices?: true
+  defstruct max_iter: 100, full_matrices?: true, eps: nil
 end
 
 defmodule Nx.Block.LinAlg.LU do
