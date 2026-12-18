@@ -1003,7 +1003,63 @@ defmodule EXLA.Defn do
     {[p, l, u], cache}
   end
 
-  defp cached_recur_operator(op, expr, state, cache) do
+  defp cached_recur_operator(
+         :dot,
+         %T{
+           type: {:f, 32},
+           data: %Expr{
+             args: [
+               %T{type: {:f, 32}, shape: shape} = left,
+               [i],
+               [],
+               %T{type: {:f, 32}, shape: {r, c}} = right,
+               [j],
+               []
+             ]
+           }
+         } = expr,
+         %{client: %{platform: :host}, precision: :default} = state,
+         cache
+       )
+       when i > 0 and i == tuple_size(shape) - 1 and j in [0, 1] and
+              r in 1..2_147_483_647 and c in 1..2_147_483_647 do
+    if :os.type() == {:unix, :darwin} and
+         match?(~c"aarch64-" ++ _, :erlang.system_info(:system_architecture)) and
+         Tuple.product(Tuple.delete_at(shape, i)) in 1..2_147_483_647 do
+      # Pass the original weight to BLAS to avoid a copy for each transpose.
+      {right, axis} =
+        case right.data do
+          %Expr{op: :transpose, args: [weight, [1, 0]]} -> {weight, 1 - j}
+          _ -> {right, j}
+        end
+
+      {lhs, cache} = recur_operator(left, state, cache) |> unwrap_single_tensor!()
+      {rhs, cache} = recur_operator(right, state, cache) |> unwrap_single_tensor!()
+      layout = "dense<[#{Enum.join(i..0//-1, ", ")}]> : tensor<#{i + 1}xindex>"
+
+      attrs = [
+        {"operand_layouts", "[#{layout}, dense<[1, 0]> : tensor<2xindex>]"},
+        {"result_layouts", "[#{layout}]"}
+      ]
+
+      [value] =
+        Value.custom_call(
+          [lhs, rhs],
+          [expr_to_typespec(expr)],
+          "exla_sgemm",
+          [{"axis", "#{axis} : i64"}],
+          attrs
+        )
+
+      {value, cache}
+    else
+      lower_operator(:dot, expr, state, cache)
+    end
+  end
+
+  defp cached_recur_operator(op, expr, state, cache), do: lower_operator(op, expr, state, cache)
+
+  defp lower_operator(op, expr, state, cache) do
     {args, cache} = Tree.apply_args(expr, cache, &recur_operator(&1, state, &2))
     {to_operator(op, args, expr, state), cache}
   end
