@@ -972,14 +972,7 @@ defmodule Nx.BinaryBackend do
   end
 
   @impl true
-  def sign(out, tensor), do: element_wise_unary_op(out, tensor, &element_sign/1)
-
-  defp element_sign(:nan), do: :nan
-  defp element_sign(:infinity), do: 1
-  defp element_sign(:neg_infinity), do: -1
-  defp element_sign(n) when n < 0, do: -1
-  defp element_sign(n) when n > 0, do: 1
-  defp element_sign(n), do: n
+  def sign(out, tensor), do: element_wise_unary_op(out, tensor, &Complex.sign/1)
 
   # https://en.wikipedia.org/wiki/Hamming_weight
   # There are algorithms with faster worst case but they are size specific.
