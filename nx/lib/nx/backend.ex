@@ -160,16 +160,17 @@ defmodule Nx.Backend do
     open = IA.color("[", :list, inspect_opts)
     sep = IA.color(",", :list, inspect_opts)
     close = IA.color("]", :list, inspect_opts)
+    precision = Keyword.get(inspect_opts.custom_options, :nx_precision, nil)
 
     dims = Tuple.to_list(shape)
 
     {data, _rest, _limit} =
-      chunk(dims, binary, type, inspect_opts.limit, {open, sep, close})
+      chunk(dims, binary, type, inspect_opts.limit, {open, sep, close, precision})
 
     data
   end
 
-  defp chunk([], data, type, limit, _docs) do
+  defp chunk([], data, type, limit, {_open, _sep, _close, precision}) do
     {doc, tail} =
       case type do
         {:s, size} ->
@@ -183,17 +184,17 @@ defmodule Nx.Backend do
         {:c, size} ->
           half = div(size, 2)
           <<re::size(^half)-bitstring, im::size(^half)-bitstring, tail::binary>> = data
-          {complex_to_string(re, im, half), tail}
+          {complex_to_string(re, im, half, precision), tail}
 
         {type, size} ->
           <<float::size(^size)-bitstring, tail::bitstring>> = data
-          {float_to_string(float, type, size), tail}
+          {float_to_string(float, type, size, precision), tail}
       end
 
     if limit == :infinity, do: {doc, tail, limit}, else: {doc, tail, limit - 1}
   end
 
-  defp chunk([dim | dims], data, type, limit, {open, sep, close} = docs) do
+  defp chunk([dim | dims], data, type, limit, {open, sep, close, _precision} = docs) do
     {acc, rest, limit} =
       chunk_each(dim, data, [], limit, fn chunk, limit ->
         chunk(dims, chunk, type, limit, docs)
@@ -254,9 +255,51 @@ defmodule Nx.Backend do
   defp float_to_string(<<bits::8-native-unsigned>>, :f8_e4m3fn, 8),
     do: Nx.Ryu.bits_to_decimal(bits, 3, 4, :fn)
 
+  # With precision: format f64 directly; for other float types, round-trip
+  # through the full-precision string so non-finite values pass unchanged.
+  defp float_to_string(<<float::64-float-native>>, :f, 64, precision) when is_integer(precision),
+    do: :erlang.float_to_binary(float, [{:decimals, precision}, :compact])
+
+  defp float_to_string(binary, :f, 64, _precision),
+    do: float_to_string(binary, :f, 64)
+
+  defp float_to_string(binary, type, size, precision) when is_integer(precision) do
+    case float_to_string(binary, type, size) do
+      "NaN" ->
+        "NaN"
+
+      "Inf" ->
+        "Inf"
+
+      "-Inf" ->
+        "-Inf"
+
+      str ->
+        {float, ""} = Float.parse(str)
+        :erlang.float_to_binary(float, [{:decimals, precision}, :compact])
+    end
+  end
+
+  defp float_to_string(binary, type, size, nil), do: float_to_string(binary, type, size)
+
   defp complex_to_string(re, im, float_unit) do
     re_str = float_to_string(re, :f, float_unit)
     im_str = float_to_string(im, :f, float_unit)
+
+    im_str =
+      case im_str do
+        "-" <> _ -> im_str
+        s -> "+" <> s
+      end
+
+    re_str <> im_str <> "i"
+  end
+
+  defp complex_to_string(re, im, float_unit, nil), do: complex_to_string(re, im, float_unit)
+
+  defp complex_to_string(re, im, float_unit, precision) do
+    re_str = float_to_string(re, :f, float_unit, precision)
+    im_str = float_to_string(im, :f, float_unit, precision)
 
     im_str =
       case im_str do

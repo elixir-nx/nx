@@ -906,6 +906,56 @@ defmodule NxTest do
                >\
                """
     end
+
+    test "nx_precision custom option rounds floats to N decimal places" do
+      t = Nx.tensor([1.23456789, 0.1001674211615598], type: :f64)
+
+      assert inspect(t, custom_options: [nx_precision: 4]) == """
+             #Nx.Tensor<
+               f64[2]
+               [1.2346, 0.1002]
+             >\
+             """
+    end
+
+    test "nx_precision does not affect integer tensors" do
+      t = Nx.tensor([1, 2, 3], type: :s32)
+
+      assert inspect(t, custom_options: [nx_precision: 4]) == inspect(t)
+    end
+
+    test "nx_precision preserves NaN, Inf, and -Inf" do
+      t = Nx.tensor([:nan, :infinity, :neg_infinity], type: :f32)
+
+      assert inspect(t, custom_options: [nx_precision: 4]) == """
+             #Nx.Tensor<
+               f32[3]
+               [NaN, Inf, -Inf]
+             >\
+             """
+    end
+
+    test "nx_precision applies to complex component floats" do
+      t = Nx.tensor([Complex.new(1.23456, 2.34567)], type: :c64)
+
+      assert inspect(t, custom_options: [nx_precision: 3]) == """
+             #Nx.Tensor<
+               c64[1]
+               [1.235+2.346i]
+             >\
+             """
+    end
+
+    test "nx_precision with trailing zeros removed by :compact" do
+      t = Nx.tensor([1.0, 2.5], type: :f32)
+
+      assert inspect(t, custom_options: [nx_precision: 4]) == """
+             #Nx.Tensor<
+               f32[2]
+               [1.0, 2.5]
+             >\
+             """
+    end
   end
 
   describe "window aggregates" do

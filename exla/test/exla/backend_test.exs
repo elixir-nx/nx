@@ -9,6 +9,9 @@ defmodule EXLA.BackendTest do
     :ok
   end
 
+  # nx_backend: false suppresses the EXLA backend signature line via the new
+  # custom_options mechanism, replacing the compile-time add_backend_on_inspect
+  # config in exla/config/config.exs.
   @excluded_doctests [
     asin: 1,
     atan: 1,
@@ -29,7 +32,6 @@ defmodule EXLA.BackendTest do
     cbrt: 1,
     covariance: 3,
     log10: 1,
-    acosh: 1,
     # Doctests copied below as regular tests, so the ones that differ in the
     # last float digit on CUDA can be tagged :skip_cuda
     atan2: 2,
@@ -41,7 +43,8 @@ defmodule EXLA.BackendTest do
   ]
 
   doctest Nx,
-    except: [:moduledoc] ++ @excluded_doctests
+    except: [:moduledoc] ++ @excluded_doctests,
+    inspect_opts: [custom_options: [nx_backend: false]]
 
   describe "doctests that differ on CUDA" do
     # These doctests differ from the expected output in the last float digit

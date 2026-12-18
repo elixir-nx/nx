@@ -235,26 +235,30 @@ defmodule EXLA.Backend do
           "Deallocated"
         end
 
-      maybe_add_signature(message, tensor)
+      maybe_add_signature(message, tensor, inspect_opts)
     else
       limit = if inspect_opts.limit == :infinity, do: :infinity, else: inspect_opts.limit + 1
 
       tensor
       |> to_binary(min(limit, Nx.size(tensor)))
       |> then(&Nx.Backend.inspect(tensor, &1, inspect_opts))
-      |> maybe_add_signature(tensor)
+      |> maybe_add_signature(tensor, inspect_opts)
     end
   end
 
   if Application.compile_env(:exla, :add_backend_on_inspect, true) do
-    defp maybe_add_signature(result, %T{data: %B{buffer: buffer}}) do
-      %EXLA.DeviceBuffer{client_name: client_name, device_id: device_id, ref: ref} = buffer
-      ~c"#Ref<" ++ rest = :erlang.ref_to_list(ref)
-      info = "EXLA.Backend<#{client_name}:#{device_id}, " <> List.to_string(rest)
-      Inspect.Algebra.concat([info, Inspect.Algebra.line(), result])
+    defp maybe_add_signature(result, %T{data: %B{buffer: buffer}}, inspect_opts) do
+      if Keyword.get(inspect_opts.custom_options, :nx_backend) == false do
+        result
+      else
+        %EXLA.DeviceBuffer{client_name: client_name, device_id: device_id, ref: ref} = buffer
+        ~c"#Ref<" ++ rest = :erlang.ref_to_list(ref)
+        info = "EXLA.Backend<#{client_name}:#{device_id}, " <> List.to_string(rest)
+        Inspect.Algebra.concat([info, Inspect.Algebra.line(), result])
+      end
     end
   else
-    defp maybe_add_signature(result, _tensor) do
+    defp maybe_add_signature(result, _tensor, _inspect_opts) do
       result
     end
   end
