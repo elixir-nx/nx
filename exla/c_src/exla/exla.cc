@@ -334,7 +334,7 @@ get_buffer_device_pointer(ErlNifEnv *env, fine::ResourcePtr<ExlaClient> client,
   auto buffer = decode_exla_buffer(env, buffer_term);
 
   uint64_t device_size = unwrap(buffer->GetOnDeviceSizeInBytes());
-  uint64_t ptr = unwrap(buffer->GetDevicePointer(client->client()));
+  uint64_t ptr = unwrap(buffer->GetDevicePointer(client.get()));
 
   if (pointer_kind == "local") {
     return std::make_tuple(pointer_kind, ptr, device_size);
@@ -388,7 +388,7 @@ get_buffer_device_pointer(ErlNifEnv *env, fine::ResourcePtr<ExlaClient> client,
   throw std::invalid_argument("unexpected pointer type");
 }
 
-FINE_NIF(get_buffer_device_pointer, 0);
+FINE_NIF(get_buffer_device_pointer, ERL_NIF_DIRTY_JOB_IO_BOUND);
 
 fine::ResourcePtr<ExlaBuffer> create_buffer_from_device_pointer(
     ErlNifEnv *env, fine::ResourcePtr<ExlaClient> client,
@@ -433,7 +433,9 @@ fine::ResourcePtr<ExlaBuffer> create_buffer_from_device_pointer(
   auto memory_space = unwrap(device->default_memory_space());
   auto buffer = unwrap(client->client()->CreateViewOfDeviceBuffer(
       ptr, shape, memory_space, on_delete_callback));
-  return fine::make_resource<ExlaBuffer>(std::move(buffer));
+  auto result = fine::make_resource<ExlaBuffer>(std::move(buffer));
+  result->SetShared();
+  return result;
 }
 
 FINE_NIF(create_buffer_from_device_pointer, 0);
@@ -602,8 +604,8 @@ FINE_NIF(get_supported_platforms, 0);
 std::variant<ExlaExecutable::RunResult, fine::Error<fine::Atom, std::string>>
 run(ErlNifEnv *env, fine::ResourcePtr<ExlaExecutable> executable,
     ExlaExecutable::RunArguments arguments, int64_t device_id,
-    std::optional<ErlNifPid> callback_server_pid) {
-  auto status_or = executable->Run(env, arguments, device_id);
+    std::optional<ErlNifPid> callback_server_pid, bool async) {
+  auto status_or = executable->Run(env, arguments, device_id, async);
 
   if (callback_server_pid.has_value()) {
     auto pid = callback_server_pid.value();
@@ -630,8 +632,9 @@ run(ErlNifEnv *env, fine::ResourcePtr<ExlaExecutable> executable,
 std::variant<ExlaExecutable::RunResult, fine::Error<fine::Atom, std::string>>
 run_cpu(ErlNifEnv *env, fine::ResourcePtr<ExlaExecutable> executable,
         ExlaExecutable::RunArguments arguments, int64_t device_id,
-        std::optional<ErlNifPid> callback_server_pid) {
-  return run(env, executable, arguments, device_id, callback_server_pid);
+        std::optional<ErlNifPid> callback_server_pid, bool async) {
+  return run(env, executable, arguments, device_id, callback_server_pid,
+             async);
 }
 
 FINE_NIF(run_cpu, ERL_NIF_DIRTY_JOB_CPU_BOUND);
@@ -639,8 +642,9 @@ FINE_NIF(run_cpu, ERL_NIF_DIRTY_JOB_CPU_BOUND);
 std::variant<ExlaExecutable::RunResult, fine::Error<fine::Atom, std::string>>
 run_io(ErlNifEnv *env, fine::ResourcePtr<ExlaExecutable> executable,
        ExlaExecutable::RunArguments arguments, int64_t device_id,
-       std::optional<ErlNifPid> callback_server_pid) {
-  return run(env, executable, arguments, device_id, callback_server_pid);
+       std::optional<ErlNifPid> callback_server_pid, bool async) {
+  return run(env, executable, arguments, device_id, callback_server_pid,
+             async);
 }
 
 FINE_NIF(run_io, ERL_NIF_DIRTY_JOB_IO_BOUND);
@@ -821,6 +825,12 @@ fine::Ok<> write_to_pointer(ErlNifEnv *env, uint64_t address, ErlNifBinary data,
   return fine::Ok();
 }
 
+// Returns true when the computation that writes the buffer completed.
+bool buffer_ready(ErlNifEnv *env, fine::Term buffer_term) {
+  auto buffer = decode_exla_buffer(env, buffer_term);
+  return buffer->buffer()->GetReadyFuture().IsReady();
+}
+
 #else
 fine::Error<fine::Atom> write_to_pointer(ErlNifEnv *env, uint64_t address,
                                          ErlNifBinary data, uint64_t offset) {
@@ -831,9 +841,16 @@ fine::Error<fine::Atom> write_to_pointer(ErlNifEnv *env, uint64_t address,
   return fine::Error(atoms::not_implemented);
 }
 
+fine::Error<fine::Atom> buffer_ready(ErlNifEnv *env, fine::Term buffer_term) {
+  (void)env;
+  (void)buffer_term;
+  return fine::Error(atoms::not_implemented);
+}
+
 #endif // EXLA_PROD
 
 FINE_NIF(write_to_pointer, 0);
+FINE_NIF(buffer_ready, 0);
 
 } // namespace exla
 
