@@ -32,7 +32,7 @@ defmodule Nx.DoctestTest do
     standard_deviation: 2,
     variance: 2,
     weighted_mean: 3
-    # erf_inv: 1 excluded: NX-0056 not yet merged; Complex.erf_inv/1 reference
+    # erf_inv: 1 excluded: Complex.erf_inv/1 reference
     # has ~4.6e-8 max error so numeric comparison would still fail.
   ]
 

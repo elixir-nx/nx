@@ -39,7 +39,7 @@ defmodule EXLA.BackendTest do
   ]
 
   # Functions excluded for reasons other than floating-point rounding:
-  #   erf_inv: 1  — NX-0056 not yet merged; Complex.erf_inv/1 reference is
+  #   erf_inv: 1  — Complex.erf_inv/1 reference is
   #                 inaccurate by ~4.6e-8 so even ULP-tolerance would fail.
   #   reduce: 4   — doctests copied below as regular tests for :skip_cuda tagging.
   @unsupported [erf_inv: 1, reduce: 4]
