@@ -115,7 +115,7 @@ defmodule Nx.Conformance.Config do
         validate_tolerance!(opts)
 
       :error ->
-        Enum.find_value(config.tolerance, [ulps: 4], fn {selector, spec} ->
+        Enum.find_value(config.tolerance, [ulps: 0], fn {selector, spec} ->
           if selector == :default or matches?(selector, tags.nx_fun, tags.conformance_case, tags),
             do: spec
         end)

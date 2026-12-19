@@ -3,6 +3,9 @@ defmodule EXLA.ConformanceTest do
     backend: EXLA.Backend,
     compiler: EXLA,
     tolerance: [
+      {{{Nx, :acosh, 1}, "complex values"}, [ulps: 1]},
+      {{{Nx, :atan2, 2}, "broadcasts a scalar over named axes"}, [ulps: 1]},
+      {{{Nx, :standard_deviation, 2}, "keeps the reduced axis"}, [ulps: 1]},
       {{{Nx, :standard_deviation, 2}, "small spread around a large mean"}, [ulps: 6]},
       {{{Nx, :reduce, 4}, "sums repeated tenths"}, [ulps: 12]}
     ]
