@@ -583,11 +583,103 @@ defmodule NxTest do
   end
 
   describe "all_close/3" do
+    test "NaN and infinity are not close to other values" do
+      zero = Nx.tensor(0, type: :u8)
+      assert_equal(Nx.all_close(Nx.tensor(:nan), Nx.tensor(:nan)), zero)
+      assert_equal(Nx.all_close(Nx.tensor(:nan), Nx.tensor(0)), zero)
+      assert_equal(Nx.all_close(Nx.tensor(:infinity), Nx.tensor(:neg_infinity)), zero)
+      assert_equal(Nx.all_close(Nx.tensor(1.0e30), Nx.tensor(:infinity)), zero)
+    end
+
     test "integer tensors with minimum signed value in tolerance bound (s8 -128)" do
       a = Nx.tensor([[5, 6], [7, 8]], type: :s8)
       b = Nx.tensor([[1, 2], [3, 4]], type: :s8)
       x = Nx.left_shift(a, b)
       assert Nx.all_close(x, x) |> Nx.to_number() == 1
+    end
+  end
+
+  describe "sum/2" do
+    test "sums scalars, floats, and a single axis" do
+      assert_equal(Nx.sum(Nx.tensor(42)), Nx.tensor(42))
+      assert_equal(Nx.sum(Nx.tensor([[1.0, 2.0], [3.0, 4.0]])), Nx.tensor(10.0))
+      assert_equal(Nx.sum(Nx.tensor([1, 2, 3]), axes: [0]), Nx.tensor(6))
+    end
+
+    test "widens s16 to s32" do
+      assert_equal(Nx.sum(Nx.tensor([[101, 102], [103, 104]], type: :s16)), Nx.tensor(410))
+    end
+
+    test "aggregates over each axis" do
+      t = Nx.iota({2, 2, 3}, names: [:x, :y, :z])
+      assert_equal(Nx.sum(t, axes: [:y]), Nx.tensor([[3, 5, 7], [15, 17, 19]], names: [:x, :z]))
+      assert_equal(Nx.sum(t, axes: [:z]), Nx.tensor([[3, 12], [21, 30]], names: [:x, :y]))
+    end
+  end
+
+  describe "product/2" do
+    test "multiplies scalars, floats, and a single axis" do
+      assert_equal(Nx.product(Nx.tensor(42)), Nx.tensor(42))
+      assert_equal(Nx.product(Nx.tensor([[1.0, 2.0], [3.0, 4.0]])), Nx.tensor(24.0))
+      assert_equal(Nx.product(Nx.tensor([1, 2, 3]), axes: [0]), Nx.tensor(6))
+    end
+
+    test "aggregates over each axis" do
+      t = Nx.iota({2, 2, 3}, names: [:x, :y, :z])
+
+      assert_equal(
+        Nx.product(t, axes: [:y]),
+        Nx.tensor([[0, 4, 10], [54, 70, 88]], names: [:x, :z])
+      )
+
+      assert_equal(Nx.product(t, axes: [:z]), Nx.tensor([[0, 60], [336, 990]], names: [:x, :y]))
+
+      assert_equal(
+        Nx.product(t, axes: [-3]),
+        Nx.tensor([[0, 7, 16], [27, 40, 55]], names: [:y, :z])
+      )
+    end
+  end
+
+  describe "mean/2" do
+    test "averages scalars, a single axis, and unsigned integers" do
+      assert_equal(Nx.mean(Nx.tensor(42)), Nx.tensor(42.0))
+      assert_equal(Nx.mean(Nx.tensor([1, 2, 3]), axes: [0]), Nx.tensor(2.0))
+
+      assert_equal(
+        Nx.mean(Nx.tensor([1, 2, 3], type: :u8, names: [:x]), axes: [:x]),
+        Nx.tensor(2.0)
+      )
+    end
+
+    test "aggregates over the last axis" do
+      t = Nx.iota({2, 2, 3}, names: [:x, :y, :z])
+      assert_equal(Nx.mean(t, axes: [-1]), Nx.tensor([[1.0, 4.0], [7.0, 10.0]], names: [:x, :y]))
+    end
+
+    test "aggregates the inner axis of vectorized input" do
+      t = Nx.iota({2, 5}, vectorized_axes: [x: 2])
+      expected = Nx.tensor([[2.0, 7.0], [2.0, 7.0]]) |> Nx.vectorize(:x)
+      assert_equal(Nx.mean(t, axes: [1]), expected)
+    end
+  end
+
+  describe "all/2" do
+    test "aggregates over the second axis" do
+      t = Nx.tensor([[-1, 0, 1], [2, 3, 4]], names: [:x, :y])
+      assert_equal(Nx.all(t, axes: [:y]), Nx.tensor([0, 1], type: :u8, names: [:x]))
+    end
+
+    test "vectorized input" do
+      t = Nx.tensor([1, 0]) |> Nx.vectorize(:x)
+      assert_equal(Nx.all(t), Nx.tensor([1, 0], type: :u8) |> Nx.vectorize(:x))
+    end
+  end
+
+  describe "any/2" do
+    test "aggregates over the second axis" do
+      t = Nx.tensor([[0, 1, 0], [0, 1, 2]], names: [:x, :y])
+      assert_equal(Nx.any(t, axes: [:y]), Nx.tensor([1, 1], type: :u8, names: [:x]))
     end
   end
 
@@ -1786,6 +1878,16 @@ defmodule NxTest do
   end
 
   describe "reduce_min/2" do
+    test "aggregates over the second axis" do
+      t = Nx.tensor([[3, 1, 4], [2, 1, 1]], names: [:x, :y])
+      assert_equal(Nx.reduce_min(t, axes: [:y]), Nx.tensor([1, 1], names: [:x]))
+    end
+
+    test "scalars" do
+      assert_equal(Nx.reduce_min(Nx.tensor(42)), Nx.tensor(42))
+      assert_equal(Nx.reduce_min(Nx.tensor(42.0)), Nx.tensor(42.0))
+    end
+
     test "works with non finites" do
       t =
         Nx.tensor([
@@ -1851,6 +1953,16 @@ defmodule NxTest do
   end
 
   describe "reduce_max/2" do
+    test "aggregates over the second axis" do
+      t = Nx.tensor([[3, 1, 4], [2, 1, 1]], names: [:x, :y])
+      assert_equal(Nx.reduce_max(t, axes: [:y]), Nx.tensor([4, 2], names: [:x]))
+    end
+
+    test "scalars" do
+      assert_equal(Nx.reduce_max(Nx.tensor(42)), Nx.tensor(42))
+      assert_equal(Nx.reduce_max(Nx.tensor(42.0)), Nx.tensor(42.0))
+    end
+
     test "works with non finites" do
       t =
         Nx.tensor([
@@ -1893,6 +2005,22 @@ defmodule NxTest do
   end
 
   describe "argmin/2" do
+    test "scalar, an axis by name, and a low tie break" do
+      t = Nx.tensor([[[4, 2, 3], [1, -5, 3]], [[6, 2, 3], [4, 8, 3]]], names: [:x, :y, :z])
+      assert_equal(Nx.argmin(4), Nx.tensor(0))
+      assert_equal(Nx.argmin(t, axis: :z), Nx.tensor([[1, 1], [1, 2]], names: [:x, :y]))
+
+      assert_equal(
+        Nx.argmin(t, tie_break: :low, axis: :y),
+        Nx.tensor([[1, 1, 0], [1, 0, 0]], names: [:x, :z])
+      )
+    end
+
+    test "vectorized input along the inner axis" do
+      v = Nx.tensor([[1, 2, 3], [6, 5, 4]]) |> Nx.vectorize(:x)
+      assert_equal(Nx.argmin(v, axis: 0), Nx.tensor([0, 2]) |> Nx.vectorize(:x))
+    end
+
     test "works with non finites" do
       t =
         Nx.tensor([
@@ -1925,6 +2053,22 @@ defmodule NxTest do
   end
 
   describe "argmax" do
+    test "scalar, an axis by name, and a low tie break" do
+      t = Nx.tensor([[[4, 2, 3], [1, -5, 3]], [[6, 2, 3], [4, 8, 3]]], names: [:x, :y, :z])
+      assert_equal(Nx.argmax(4), Nx.tensor(0))
+      assert_equal(Nx.argmax(t, axis: :z), Nx.tensor([[0, 2], [0, 1]], names: [:x, :y]))
+
+      assert_equal(
+        Nx.argmax(t, tie_break: :low, axis: :y),
+        Nx.tensor([[0, 0, 0], [0, 1, 0]], names: [:x, :z])
+      )
+    end
+
+    test "vectorized input along the inner axis" do
+      v = Nx.tensor([[1, 2, 3], [6, 5, 4]]) |> Nx.vectorize(:x)
+      assert_equal(Nx.argmax(v, axis: 0), Nx.tensor([2, 0]) |> Nx.vectorize(:x))
+    end
+
     test "works with non finites" do
       t =
         Nx.tensor([
@@ -3344,6 +3488,13 @@ defmodule NxTest do
   end
 
   describe "variance/1" do
+    test "combines axes and ddof" do
+      t = Nx.tensor([[1, 2], [3, 4]])
+      assert_all_close(Nx.variance(t, axes: [1]), Nx.tensor([0.25, 0.25]))
+      assert_all_close(Nx.variance(t, axes: [0], ddof: 1), Nx.tensor([2.0, 2.0]))
+      assert_all_close(Nx.variance(t, axes: [1], ddof: 1), Nx.tensor([0.5, 0.5]))
+    end
+
     test "calculates variance of a tensor" do
       t = Nx.tensor([[4, 5], [2, 3], [1, 0]])
       assert Nx.variance(t) == Nx.tensor(2.9166667461395264)
@@ -3371,6 +3522,21 @@ defmodule NxTest do
   end
 
   describe "standard_deviation/1" do
+    test "combines axes and ddof" do
+      t = Nx.tensor([[1, 2], [10, 20]])
+      assert_all_close(Nx.standard_deviation(t, axes: [1]), Nx.tensor([0.5, 5.0]))
+
+      assert_all_close(
+        Nx.standard_deviation(t, axes: [0], ddof: 1),
+        Nx.tensor([6.363961, 12.727922])
+      )
+
+      assert_all_close(
+        Nx.standard_deviation(t, axes: [1], ddof: 1),
+        Nx.tensor([0.70710677, 7.071068])
+      )
+    end
+
     test "calculates the standard deviation of a tensor" do
       t = Nx.tensor([[4, 5], [2, 3], [1, 0]])
       assert Nx.standard_deviation(t) == Nx.tensor(1.707825127659933)
@@ -3461,6 +3627,20 @@ defmodule NxTest do
   end
 
   describe "weighted_mean/3" do
+    test "scalars, a single axis, and unsigned integers" do
+      assert_all_close(Nx.weighted_mean(Nx.tensor(42), Nx.tensor(2)), Nx.tensor(42.0))
+
+      t = Nx.tensor([1, 2, 3], names: [:x])
+      assert_all_close(Nx.weighted_mean(t, Nx.tensor([4, 5, 6]), axes: [0]), Nx.tensor(2.1333334))
+
+      t = Nx.tensor([1, 2, 3], type: :u8, names: [:x])
+
+      assert_all_close(
+        Nx.weighted_mean(t, Nx.tensor([1, 3, 5]), axes: [:x]),
+        Nx.tensor(2.4444444)
+      )
+    end
+
     test "shape of input differs from shape of weights" do
       t = Nx.iota({4, 6})
       weights = Nx.tensor([1, 2, 3, 4])
@@ -3471,6 +3651,23 @@ defmodule NxTest do
   end
 
   describe "median/2" do
+    test "scalars and flattened inputs" do
+      assert_equal(Nx.median(Nx.tensor(42)), Nx.tensor(42))
+      assert_equal(Nx.median(Nx.iota({2, 3, 3})), Nx.tensor(8.5))
+    end
+
+    test "aggregates over named axes" do
+      t = Nx.tensor([[1, 2, 3], [4, 5, 6]], names: [:x, :y])
+      assert_equal(Nx.median(t, axis: :y), Nx.tensor([2, 5], names: [:x]))
+
+      t = Nx.iota({2, 2, 3}, names: [:x, :y, :z])
+
+      assert_equal(
+        Nx.median(t, axis: :x),
+        Nx.tensor([[3.0, 4.0, 5.0], [6.0, 7.0, 8.0]], names: [:y, :z])
+      )
+    end
+
     test "uses optional keep axis with unsorted tensor" do
       t = Nx.tensor([[[4, 5, 8], [1, 6, 7]], [[3, 9, 2], [7, 5, 6]]])
 
@@ -3583,6 +3780,17 @@ defmodule NxTest do
   end
 
   describe "mode" do
+    test "scalars and unaggregated inputs" do
+      assert_equal(Nx.mode(Nx.tensor(42)), Nx.tensor(42))
+      assert_equal(Nx.mode(Nx.tensor([[1]])), Nx.tensor(1))
+      assert_equal(Nx.mode(Nx.tensor([[1, 2, 2, 3, 5], [1, 1, 76, 8, 1]])), Nx.tensor(1))
+    end
+
+    test "aggregates over the second axis" do
+      t = Nx.tensor([[1, 2, 2, 3, 5], [1, 1, 76, 8, 1]])
+      assert_equal(Nx.mode(t, axis: 1), Nx.tensor([2, 1]))
+    end
+
     test "axis" do
       assert Nx.tensor([[1, 2, 3]]) |> Nx.mode(axis: 0) == Nx.tensor([1, 2, 3])
       assert Nx.tensor([[1, 2, 3]]) |> Nx.mode(axis: 0, keep_axis: true) == Nx.tensor([[1, 2, 3]])
@@ -4000,6 +4208,16 @@ defmodule NxTest do
   end
 
   describe "logsumexp" do
+    test "aggregates a matrix without axes and over the second axis" do
+      t = Nx.tensor([[1, 2], [3, 4], [5, 6]], names: [:x, :y])
+      assert_all_close(Nx.logsumexp(t), Nx.tensor(6.4561934))
+
+      assert_all_close(
+        Nx.logsumexp(t, axes: [:y]),
+        Nx.tensor([2.3132617, 4.3132615, 6.3132615], names: [:x])
+      )
+    end
+
     test "removes the right axes" do
       tensor = Nx.tensor([[[11.0], [12.0], [13.0]]])
 

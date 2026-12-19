@@ -9242,12 +9242,6 @@ defmodule Nx do
         [1, 0, 1]
       >
 
-      iex> Nx.all(Nx.tensor([[-1, 0, 1], [2, 3, 4]], names: [:x, :y]), axes: [:y])
-      #Nx.Tensor<
-        u8[x: 2]
-        [0, 1]
-      >
-
   ### Keeping axes
 
       iex> Nx.all(Nx.tensor([[-1, 0, 1], [2, 3, 4]], names: [:x, :y]), axes: [:y], keep_axes: true)
@@ -9270,14 +9264,6 @@ defmodule Nx do
           [0],
           [1]
         ]
-      >
-
-      iex> t = Nx.vectorize(Nx.tensor([1, 0]), :x)
-      iex> Nx.all(t)
-      #Nx.Tensor<
-        vectorized[x: 2]
-        u8
-        [1, 0]
       >
 
   """
@@ -9313,12 +9299,6 @@ defmodule Nx do
       #Nx.Tensor<
         u8[y: 3]
         [0, 1, 1]
-      >
-
-      iex> Nx.any(Nx.tensor([[0, 1, 0], [0, 1, 2]], names: [:x, :y]), axes: [:y])
-      #Nx.Tensor<
-        u8[x: 2]
-        [1, 1]
       >
 
   ### Keeping axes
@@ -9387,22 +9367,8 @@ defmodule Nx do
         1
       >
 
-  Although `NaN` by definition isn't equal to itself, so this implementation
-  also considers all `NaN`s different from each other by default:
-
-      iex> Nx.all_close(Nx.tensor(:nan), Nx.tensor(:nan))
-      #Nx.Tensor<
-        u8
-        0
-      >
-
-      iex> Nx.all_close(Nx.tensor(:nan), Nx.tensor(0))
-      #Nx.Tensor<
-        u8
-        0
-      >
-
-  We can change this behavior with the `:equal_nan` option:
+  `NaN` is not equal to itself, so `NaN`s are different from each other by
+  default. The `:equal_nan` option changes this:
 
       iex> t = Nx.tensor([:nan, 1])
       iex> Nx.all_close(t, t, equal_nan: true) # nan == nan -> true
@@ -9416,25 +9382,12 @@ defmodule Nx do
         0
       >
 
-  Infinities behave as expected, being "close" to themselves but not
-  to other numbers:
+  An infinity is close to itself:
 
       iex> Nx.all_close(Nx.tensor(:infinity), Nx.tensor(:infinity))
       #Nx.Tensor<
         u8
         1
-      >
-
-      iex> Nx.all_close(Nx.tensor(:infinity), Nx.tensor(:neg_infinity))
-      #Nx.Tensor<
-        u8
-        0
-      >
-
-      iex> Nx.all_close(Nx.tensor(1.0e30), Nx.tensor(:infinity))
-      #Nx.Tensor<
-        u8
-        0
       >
 
   Integer tensors where `b` contains the minimum signed value (e.g. `s8` `-128`) still compare equal to themselves:
@@ -9547,22 +9500,10 @@ defmodule Nx do
 
   By default the sum always returns a scalar:
 
-      iex> Nx.sum(Nx.tensor(42))
-      #Nx.Tensor<
-        s32
-        42
-      >
-
       iex> Nx.sum(Nx.tensor([1, 2, 3]))
       #Nx.Tensor<
         s32
         6
-      >
-
-      iex> Nx.sum(Nx.tensor([[1.0, 2.0], [3.0, 4.0]]))
-      #Nx.Tensor<
-        f32
-        10.0
       >
 
   Giving a tensor with low precision casts it to a higher
@@ -9574,19 +9515,7 @@ defmodule Nx do
         410
       >
 
-      iex> Nx.sum(Nx.tensor([[101, 102], [103, 104]], type: :s16))
-      #Nx.Tensor<
-        s32
-        410
-      >
-
   ### Aggregating over an axis
-
-      iex> Nx.sum(Nx.tensor([1, 2, 3]), axes: [0])
-      #Nx.Tensor<
-        s32
-        6
-      >
 
   Same tensor over different axes combinations:
 
@@ -9597,22 +9526,6 @@ defmodule Nx do
         [
           [6, 8, 10],
           [12, 14, 16]
-        ]
-      >
-      iex> Nx.sum(t, axes: [:y])
-      #Nx.Tensor<
-        s32[x: 2][z: 3]
-        [
-          [3, 5, 7],
-          [15, 17, 19]
-        ]
-      >
-      iex> Nx.sum(t, axes: [:z])
-      #Nx.Tensor<
-        s32[x: 2][y: 2]
-        [
-          [3, 12],
-          [21, 30]
         ]
       >
       iex> Nx.sum(t, axes: [:x, :z])
@@ -9719,12 +9632,6 @@ defmodule Nx do
 
   ## Examples
 
-      iex> Nx.mean(Nx.tensor(42))
-      #Nx.Tensor<
-        f32
-        42.0
-      >
-
       iex> Nx.mean(Nx.tensor([1, 2, 3]))
       #Nx.Tensor<
         f32
@@ -9732,18 +9639,6 @@ defmodule Nx do
       >
 
   ### Aggregating over an axis
-
-      iex> Nx.mean(Nx.tensor([1, 2, 3]), axes: [0])
-      #Nx.Tensor<
-        f32
-        2.0
-      >
-
-      iex> Nx.mean(Nx.tensor([1, 2, 3], type: :u8, names: [:x]), axes: [:x])
-      #Nx.Tensor<
-        f32
-        2.0
-      >
 
       iex> t = Nx.tensor(Nx.iota({2, 2, 3}), names: [:x, :y, :z])
       iex> Nx.mean(t, axes: [:x])
@@ -9760,16 +9655,6 @@ defmodule Nx do
       #Nx.Tensor<
         f32[y: 2]
         [4.0, 7.0]
-      >
-
-      iex> t = Nx.tensor(Nx.iota({2, 2, 3}), names: [:x, :y, :z])
-      iex> Nx.mean(t, axes: [-1])
-      #Nx.Tensor<
-        f32[x: 2][y: 2]
-        [
-          [1.0, 4.0],
-          [7.0, 10.0]
-        ]
       >
 
   ### Keeping axes
@@ -9806,15 +9691,6 @@ defmodule Nx do
         [
           [2.5, 3.5, 4.5, 5.5, 6.5],
           [2.5, 3.5, 4.5, 5.5, 6.5]
-        ]
-      >
-      iex> Nx.mean(t, axes: [1])
-      #Nx.Tensor<
-        vectorized[x: 2]
-        f32[2]
-        [
-          [2.0, 7.0],
-          [2.0, 7.0]
         ]
       >
 
@@ -9854,12 +9730,6 @@ defmodule Nx do
 
   ## Examples
 
-      iex> Nx.weighted_mean(Nx.tensor(42), Nx.tensor(2))
-      #Nx.Tensor<
-        f32
-        42.0
-      >
-
       iex> Nx.weighted_mean(Nx.tensor([1, 2, 3]), Nx.tensor([3, 2, 1]))
       #Nx.Tensor<
         f32
@@ -9867,18 +9737,6 @@ defmodule Nx do
       >
 
   ### Aggregating over axes
-
-      iex> Nx.weighted_mean(Nx.tensor([1, 2, 3], names: [:x]), Nx.tensor([4, 5, 6]), axes: [0])
-      #Nx.Tensor<
-        f32
-        2.1333334
-      >
-
-      iex> Nx.weighted_mean(Nx.tensor([1, 2, 3], type: :u8, names: [:x]), Nx.tensor([1, 3, 5]), axes: [:x])
-      #Nx.Tensor<
-        f32
-        2.4444444
-      >
 
       iex> t = Nx.iota({3, 4})
       iex> weights = Nx.tensor([1, 2, 3, 4])
@@ -10023,12 +9881,6 @@ defmodule Nx do
 
   ## Examples
 
-      iex> Nx.median(Nx.tensor(42))
-      #Nx.Tensor<
-        s32
-        42
-      >
-
       iex> Nx.median(Nx.tensor([1, 2, 3]))
       #Nx.Tensor<
         s32
@@ -10041,34 +9893,12 @@ defmodule Nx do
         1.5
       >
 
-      iex> Nx.median(Nx.iota({2, 3, 3}))
-      #Nx.Tensor<
-        f32
-        8.5
-      >
-
   ### Aggregating over an axis
 
       iex> Nx.median(Nx.tensor([[1, 2, 3], [4, 5, 6]], names: [:x, :y]), axis: 0)
       #Nx.Tensor<
         f32[y: 3]
         [2.5, 3.5, 4.5]
-      >
-
-      iex> Nx.median(Nx.tensor([[1, 2, 3], [4, 5, 6]], names: [:x, :y]), axis: :y)
-      #Nx.Tensor<
-        s32[x: 2]
-        [2, 5]
-      >
-
-      iex> t = Nx.tensor(Nx.iota({2, 2, 3}), names: [:x, :y, :z])
-      iex> Nx.median(t, axis: :x)
-      #Nx.Tensor<
-        f32[y: 2][z: 3]
-        [
-          [3.0, 4.0, 5.0],
-          [6.0, 7.0, 8.0]
-        ]
       >
 
       iex> t = Nx.tensor([[[1, 2, 2], [3, 4, 2]], [[4, 5, 2], [7, 9, 2]]])
@@ -10176,28 +10006,10 @@ defmodule Nx do
 
   ## Examples
 
-      iex> Nx.mode(Nx.tensor(42))
-      #Nx.Tensor<
-        s32
-        42
-      >
-
-      iex> Nx.mode(Nx.tensor([[1]]))
-      #Nx.Tensor<
-        s32
-        1
-      >
-
       iex> Nx.mode(Nx.tensor([1, 2, 2, 3, 5]))
       #Nx.Tensor<
         s32
         2
-      >
-
-      iex> Nx.mode(Nx.tensor([[1, 2, 2, 3, 5], [1, 1, 76, 8, 1]]))
-      #Nx.Tensor<
-        s32
-        1
       >
 
   ### Aggregating over an axis
@@ -10206,12 +10018,6 @@ defmodule Nx do
       #Nx.Tensor<
         s32[5]
         [1, 1, 2, 3, 1]
-      >
-
-      iex> Nx.mode(Nx.tensor([[1, 2, 2, 3, 5], [1, 1, 76, 8, 1]]), axis: 1)
-      #Nx.Tensor<
-        s32[2]
-        [2, 1]
       >
 
       iex> Nx.mode(Nx.tensor([[[1]]]), axis: 1)
@@ -10359,22 +10165,10 @@ defmodule Nx do
 
   By default the product always returns a scalar:
 
-      iex> Nx.product(Nx.tensor(42))
-      #Nx.Tensor<
-        s32
-        42
-      >
-
       iex> Nx.product(Nx.tensor([1, 2, 3]))
       #Nx.Tensor<
         s32
         6
-      >
-
-      iex> Nx.product(Nx.tensor([[1.0, 2.0], [3.0, 4.0]]))
-      #Nx.Tensor<
-        f32
-        24.0
       >
 
   Giving a tensor with low precision casts it to a higher
@@ -10394,12 +10188,6 @@ defmodule Nx do
 
   ### Aggregating over an axis
 
-      iex> Nx.product(Nx.tensor([1, 2, 3]), axes: [0])
-      #Nx.Tensor<
-        s32
-        6
-      >
-
   Same tensor over different axes combinations:
 
       iex> t = Nx.iota({2, 2, 3}, names: [:x, :y, :z])
@@ -10411,34 +10199,10 @@ defmodule Nx do
           [27, 40, 55]
         ]
       >
-      iex> Nx.product(t, axes: [:y])
-      #Nx.Tensor<
-        s32[x: 2][z: 3]
-        [
-          [0, 4, 10],
-          [54, 70, 88]
-        ]
-      >
       iex> Nx.product(t, axes: [:x, :z])
       #Nx.Tensor<
         s32[y: 2]
         [0, 59400]
-      >
-      iex> Nx.product(t, axes: [:z])
-      #Nx.Tensor<
-        s32[x: 2][y: 2]
-        [
-          [0, 60],
-          [336, 990]
-        ]
-      >
-      iex> Nx.product(t, axes: [-3])
-      #Nx.Tensor<
-        s32[y: 2][z: 3]
-        [
-          [0, 7, 16],
-          [27, 40, 55]
-        ]
       >
 
   ### Keeping axes
@@ -10501,18 +10265,6 @@ defmodule Nx do
 
   ## Examples
 
-      iex> Nx.reduce_max(Nx.tensor(42))
-      #Nx.Tensor<
-        s32
-        42
-      >
-
-      iex> Nx.reduce_max(Nx.tensor(42.0))
-      #Nx.Tensor<
-        f32
-        42.0
-      >
-
       iex> Nx.reduce_max(Nx.tensor([1, 2, 3]))
       #Nx.Tensor<
         s32
@@ -10526,13 +10278,6 @@ defmodule Nx do
       #Nx.Tensor<
         s32[y: 3]
         [3, 1, 4]
-      >
-
-      iex> t = Nx.tensor([[3, 1, 4], [2, 1, 1]], names: [:x, :y])
-      iex> Nx.reduce_max(t, axes: [:y])
-      #Nx.Tensor<
-        s32[x: 2]
-        [4, 2]
       >
 
       iex> t = Nx.tensor([[[1, 2], [4, 5]], [[2, 4], [3, 8]]], names: [:x, :y, :z])
@@ -10593,18 +10338,6 @@ defmodule Nx do
 
   ## Examples
 
-      iex> Nx.reduce_min(Nx.tensor(42))
-      #Nx.Tensor<
-        s32
-        42
-      >
-
-      iex> Nx.reduce_min(Nx.tensor(42.0))
-      #Nx.Tensor<
-        f32
-        42.0
-      >
-
       iex> Nx.reduce_min(Nx.tensor([1, 2, 3]))
       #Nx.Tensor<
         s32
@@ -10618,13 +10351,6 @@ defmodule Nx do
       #Nx.Tensor<
         s32[y: 3]
         [2, 1, 1]
-      >
-
-      iex> t = Nx.tensor([[3, 1, 4], [2, 1, 1]], names: [:x, :y])
-      iex> Nx.reduce_min(t, axes: [:y])
-      #Nx.Tensor<
-        s32[x: 2]
-        [1, 1]
       >
 
       iex> t = Nx.tensor([[[1, 2], [4, 5]], [[2, 4], [3, 8]]], names: [:x, :y, :z])
@@ -10744,12 +10470,6 @@ defmodule Nx do
 
   ## Examples
 
-      iex> Nx.argmax(4)
-      #Nx.Tensor<
-        s32
-        0
-      >
-
       iex> t = Nx.tensor([[[4, 2, 3], [1, -5, 3]], [[6, 2, 3], [4, 8, 3]]])
       iex> Nx.argmax(t)
       #Nx.Tensor<
@@ -10796,27 +10516,7 @@ defmodule Nx do
         ]
       >
 
-      iex> t = Nx.tensor([[[4, 2, 3], [1, -5, 3]], [[6, 2, 3], [4, 8, 3]]], names: [:x, :y, :z])
-      iex> Nx.argmax(t, axis: :z)
-      #Nx.Tensor<
-        s32[x: 2][y: 2]
-        [
-          [0, 2],
-          [0, 1]
-        ]
-      >
-
   ### Tie breaks
-
-      iex> t = Nx.tensor([[[4, 2, 3], [1, -5, 3]], [[6, 2, 3], [4, 8, 3]]], names: [:x, :y, :z])
-      iex> Nx.argmax(t, tie_break: :low, axis: :y)
-      #Nx.Tensor<
-        s32[x: 2][z: 3]
-        [
-          [0, 0, 0],
-          [0, 1, 0]
-        ]
-      >
 
       iex> t = Nx.tensor([[[4, 2, 3], [1, -5, 3]], [[6, 2, 3], [4, 8, 3]]], names: [:x, :y, :z])
       iex> Nx.argmax(t, tie_break: :high, axis: :y, type: :u32)
@@ -10848,12 +10548,6 @@ defmodule Nx do
 
       iex> v = Nx.tensor([[1, 2, 3], [6, 5, 4]]) |> Nx.vectorize(:x)
       iex> Nx.argmax(v)
-      #Nx.Tensor<
-        vectorized[x: 2]
-        s32
-        [2, 0]
-      >
-      iex> Nx.argmax(v, axis: 0)
       #Nx.Tensor<
         vectorized[x: 2]
         s32
@@ -10891,12 +10585,6 @@ defmodule Nx do
     * `:type` - The type of the resulting tensor. Defaults to `:s32`.
 
   ## Examples
-
-      iex> Nx.argmin(4)
-      #Nx.Tensor<
-        s32
-        0
-      >
 
       iex> t = Nx.tensor([[[4, 2, 3], [1, -5, 3]], [[6, 2, 3], [4, 8, 3]]])
       iex> Nx.argmin(t)
@@ -10944,27 +10632,7 @@ defmodule Nx do
         ]
       >
 
-      iex> t = Nx.tensor([[[4, 2, 3], [1, -5, 3]], [[6, 2, 3], [4, 8, 3]]], names: [:x, :y, :z])
-      iex> Nx.argmin(t, axis: :z)
-      #Nx.Tensor<
-        s32[x: 2][y: 2]
-        [
-          [1, 1],
-          [1, 2]
-        ]
-      >
-
   ### Tie breaks
-
-      iex> t = Nx.tensor([[[4, 2, 3], [1, -5, 3]], [[6, 2, 3], [4, 8, 3]]], names: [:x, :y, :z])
-      iex> Nx.argmin(t, tie_break: :low, axis: :y)
-      #Nx.Tensor<
-        s32[x: 2][z: 3]
-        [
-          [1, 1, 0],
-          [1, 0, 0]
-        ]
-      >
 
       iex> t = Nx.tensor([[[4, 2, 3], [1, -5, 3]], [[6, 2, 3], [4, 8, 3]]], names: [:x, :y, :z])
       iex> Nx.argmin(t, tie_break: :high, axis: :y, type: :u32)
@@ -10996,12 +10664,6 @@ defmodule Nx do
 
       iex> v = Nx.tensor([[1, 2, 3], [6, 5, 4]]) |> Nx.vectorize(:x)
       iex> Nx.argmin(v)
-      #Nx.Tensor<
-        vectorized[x: 2]
-        s32
-        [0, 2]
-      >
-      iex> Nx.argmin(v, axis: 0)
       #Nx.Tensor<
         vectorized[x: 2]
         s32
@@ -16484,24 +16146,6 @@ defmodule Nx do
         [1.0, 1.0]
       >
 
-      iex> Nx.variance(Nx.tensor([[1, 2], [3, 4]]), axes: [1])
-      #Nx.Tensor<
-        f32[2]
-        [0.25, 0.25]
-      >
-
-      iex> Nx.variance(Nx.tensor([[1, 2], [3, 4]]), axes: [0], ddof: 1)
-      #Nx.Tensor<
-        f32[2]
-        [2.0, 2.0]
-      >
-
-      iex> Nx.variance(Nx.tensor([[1, 2], [3, 4]]), axes: [1], ddof: 1)
-      #Nx.Tensor<
-        f32[2]
-        [0.5, 0.5]
-      >
-
   ### Keeping axes
 
       iex> Nx.variance(Nx.tensor([[1, 2], [3, 4]]), axes: [1], keep_axes: true)
@@ -16571,24 +16215,6 @@ defmodule Nx do
       #Nx.Tensor<
         f32[2]
         [4.5, 9.0]
-      >
-
-      iex> Nx.standard_deviation(Nx.tensor([[1, 2], [10, 20]]), axes: [1])
-      #Nx.Tensor<
-        f32[2]
-        [0.5, 5.0]
-      >
-
-      iex> Nx.standard_deviation(Nx.tensor([[1, 2], [10, 20]]), axes: [0], ddof: 1)
-      #Nx.Tensor<
-        f32[2]
-        [6.363961, 12.727922]
-      >
-
-      iex> Nx.standard_deviation(Nx.tensor([[1, 2], [10, 20]]), axes: [1], ddof: 1)
-      #Nx.Tensor<
-        f32[2]
-        [0.70710677, 7.071068]
       >
 
   ### Keeping axes
@@ -18356,12 +17982,6 @@ defmodule Nx do
         6.356537
       >
 
-      iex> Nx.logsumexp(Nx.tensor([[1, 2], [3, 4], [5, 6]]))
-      #Nx.Tensor<
-        f32
-        6.4561934
-      >
-
   ### Aggregating over an axis
 
       iex> t = Nx.tensor([[1, 2], [3, 4], [5, 6]], names: [:x, :y])
@@ -18369,13 +17989,6 @@ defmodule Nx do
       #Nx.Tensor<
         f32[y: 2]
         [5.1429315, 6.1429315]
-      >
-
-      iex> t = Nx.tensor([[1, 2], [3, 4], [5, 6]], names: [:x, :y])
-      iex> Nx.logsumexp(t, axes: [:y])
-      #Nx.Tensor<
-        f32[x: 3]
-        [2.3132617, 4.3132615, 6.3132615]
       >
 
       iex> t = Nx.tensor([[[1, 2], [3, 4]], [[5, 6], [7, 8]]], names: [:x, :y, :z])
