@@ -793,7 +793,19 @@ FINE_NIF(runtime_callback_reply, ERL_NIF_DIRTY_JOB_IO_BOUND);
 // Logging
 
 fine::Ok<> start_log_sink(ErlNifEnv *env, ErlNifPid logger_pid) {
-  ExlaLogSink *sink = new ExlaLogSink(logger_pid);
+  // Abseil allows InitializeLog only once per process, so the sink is
+  // created once and later calls (a restarted EXLA.Logger) only update
+  // the pid it sends to.
+  static ExlaLogSink *sink = nullptr;
+  static std::mutex sink_mutex;
+  std::lock_guard<std::mutex> lock(sink_mutex);
+
+  if (sink != nullptr) {
+    sink->SetPid(logger_pid);
+    return fine::Ok();
+  }
+
+  sink = new ExlaLogSink(logger_pid);
 
   // In addition to sinks, logs go to stderr above the given threshold.
   // We could disable it entirely with kInfinity, but we keep errors

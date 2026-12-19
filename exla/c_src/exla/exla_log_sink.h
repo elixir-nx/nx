@@ -1,6 +1,7 @@
 #ifndef EXLA_LOG_SINK_H_
 #define EXLA_LOG_SINK_H_
 
+#include <mutex>
 #include <string>
 
 #include "exla_nif_util.h"
@@ -17,6 +18,12 @@ namespace exla {
 class ExlaLogSink : public absl::LogSink {
 public:
   explicit ExlaLogSink(ErlNifPid sink_pid) : sink_pid_(sink_pid) {}
+
+  // Redirects logs to a new GenServer, used when the logger restarts.
+  void SetPid(ErlNifPid sink_pid) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    sink_pid_ = sink_pid;
+  }
 
   void Send(const absl::LogEntry &entry) {
     auto string = std::string(entry.text_message());
@@ -36,7 +43,10 @@ public:
     auto message = fine::encode(
         env, std::make_tuple(severity_to_atom(severity), string, filename, line));
 
-    enif_send(NULL, &sink_pid_, env, message);
+    {
+      std::lock_guard<std::mutex> lock(mutex_);
+      enif_send(NULL, &sink_pid_, env, message);
+    }
 
     enif_free_env(env);
   }
@@ -57,6 +67,7 @@ private:
     }
   }
 
+  std::mutex mutex_;
   ErlNifPid sink_pid_;
 };
 
