@@ -5,7 +5,7 @@ defmodule Nx.Conformance.Aggregation do
     quote do
       @moduletag group: :aggregation
 
-      conformance_describe "Nx.standard_deviation/2", {Nx, :standard_deviation, 2} do
+      conformance_describe {Nx, :standard_deviation, 2} do
         @tag :f64
         conformance_test "sample deviation" do
           input = Nx.tensor([1.25, -2.0, 4.5, 6.0], type: :f64)
@@ -41,7 +41,7 @@ defmodule Nx.Conformance.Aggregation do
         end
       end
 
-      conformance_describe "Nx.reduce/4", {Nx, :reduce, 4} do
+      conformance_describe {Nx, :reduce, 4} do
         @describetag :callback_fun
 
         @tag :f32

@@ -27,10 +27,13 @@ defmodule Nx.Conformance.Case do
     :ok
   end
 
-  defmacro conformance_describe(description, mfa, do: block) do
+  defmacro conformance_describe(description \\ nil, mfa, do: block) do
     quote do
-      describe unquote(description) do
-        @describetag nx_fun: unquote(mfa), mfa: unquote(mfa)
+      {module, function, arity} = mfa = unquote(mfa)
+      description = unquote(description) || Exception.format_mfa(module, function, arity)
+
+      describe description do
+        @describetag nx_fun: mfa, mfa: mfa
         unquote(block)
       end
     end
