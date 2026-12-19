@@ -39,6 +39,13 @@ defmodule Nx.Conformance.Aggregation do
           input = Nx.tensor([[1.0, 3.0], [4.0, 8.0]])
           assert_conforms(&Nx.standard_deviation(&1, axes: [1]), [input], jit: true)
         end
+
+        @tag :f32
+        @tag :jit
+        conformance_test "small spread around a large mean" do
+          input = Nx.tensor([20_000.0, 20_000.0, 20_000.0, 20_000.0, 20_001.0])
+          assert_conforms(&Nx.standard_deviation(&1, []), [input], jit: true)
+        end
       end
 
       conformance_describe {Nx, :reduce, 4} do
@@ -47,6 +54,12 @@ defmodule Nx.Conformance.Aggregation do
         @tag :f32
         conformance_test "full reduction" do
           input = Nx.tensor([[1.0, -2.5], [0.5, 4.0]])
+          assert_conforms(fn t -> Nx.reduce(t, 0.0, [], &Nx.add/2) end, [input])
+        end
+
+        @tag :f64
+        conformance_test "sums repeated tenths" do
+          input = Nx.broadcast(Nx.tensor(0.1, type: :f64), {128})
           assert_conforms(fn t -> Nx.reduce(t, 0.0, [], &Nx.add/2) end, [input])
         end
 

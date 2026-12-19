@@ -174,10 +174,15 @@ defmodule Nx.Conformance.ConfigTest do
     assert signed.dtype == :f64
     assert signed.case_name == "signed zeros"
     assert signed.conformance_case == "signed zeros"
-    assert signed.skip == "signed zero is unsupported"
-    assert Enum.count(tags, &(&1[:skip] == "callbacks are unsupported")) == 2
-    assert Enum.count(tags, &(&1[:skip] == "no compiler configured")) == 2
-    assert Enum.count(tags, & &1[:skip]) == 5
+
+    for tag <- tags do
+      cond do
+        tag[:signed_zero] -> assert tag.skip == "signed zero is unsupported"
+        tag[:callback_fun] -> assert tag.skip == "callbacks are unsupported"
+        tag[:jit] -> assert tag.skip == "no compiler configured"
+        true -> refute tag[:skip]
+      end
+    end
   end
 
   test "warns once for stale selectors across both groups" do
