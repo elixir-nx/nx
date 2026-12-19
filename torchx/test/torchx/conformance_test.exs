@@ -11,7 +11,13 @@ defmodule Torchx.ConformanceTest do
   overrides =
     case default_device do
       :cpu ->
-        [{{{Nx, :atan2, 2}, "broadcasts a scalar over named axes"}, [ulps: 1]}]
+        overrides = [{{{Nx, :atan2, 2}, "broadcasts a scalar over named axes"}, [ulps: 1]}]
+
+        if match?({:win32, _}, :os.type()) do
+          [{{{Nx, :acosh, 1}, "complex values"}, [ulps: 1]} | overrides]
+        else
+          overrides
+        end
 
       :mps ->
         [
