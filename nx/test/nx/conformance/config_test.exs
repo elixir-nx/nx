@@ -24,6 +24,7 @@ defmodule Nx.Conformance.ConfigTest do
           [groups: []],
           [groups: [:missing]],
           [groups: [:aggregation, :aggregation]],
+          [tolerance: [default: [ulps: 1]]],
           [unknown: true]
         ] do
       assert_raise ArgumentError, fn ->
@@ -42,12 +43,12 @@ defmodule Nx.Conformance.ConfigTest do
           {Nx, :atan2, -1}
         ] do
       assert_raise ArgumentError, fn -> config(skip: [{selector, "reason"}]) end
-      assert_raise ArgumentError, fn -> config(tolerance: [{selector, [ulps: 2]}]) end
+      assert_raise ArgumentError, fn -> config(overrides: [{selector, [ulps: 2]}]) end
     end
 
     assert_raise ArgumentError, fn -> config(skip: [jit: true]) end
     assert_raise ArgumentError, fn -> config(skip: [:jit]) end
-    assert_raise ArgumentError, fn -> config(tolerance: [unknown: [ulps: 1]]) end
+    assert_raise ArgumentError, fn -> config(overrides: [unknown: [ulps: 1]]) end
   end
 
   test "matches all overlapping selectors, requiring every tag and an exact name" do
@@ -84,38 +85,81 @@ defmodule Nx.Conformance.ConfigTest do
       {{@atan2, "signed zeros"}, [rtol: 1.0e-10]}
     ]
 
-    assert Config.resolve_tolerance(config([]), @tags) == [ulps: 0]
-    assert Config.resolve_tolerance(config(tolerance: [f32: [ulps: 2]]), @tags) == [ulps: 0]
+    defaults = %{tolerance: [ulps: 0], equal_nan: true}
+    assert Config.resolve_overrides(config([]), @tags) == defaults
+    assert Config.resolve_overrides(config(overrides: [f32: [ulps: 2]]), @tags) == defaults
 
     for count <- 1..length(layers) do
       entries = Enum.take(layers, count)
       {_, expected} = List.last(entries)
 
-      for tolerance <- [entries, Enum.reverse(entries)] do
-        assert Config.resolve_tolerance(config(tolerance: tolerance), @tags) == expected
+      for overrides <- [entries, Enum.reverse(entries)] do
+        assert Config.resolve_overrides(config(overrides: overrides), @tags).tolerance == expected
       end
     end
 
     tags = Map.put(@tags, :conformance_opts, ulps: 0)
-    assert Config.resolve_tolerance(config(tolerance: layers), tags) == [ulps: 0]
+    assert Config.resolve_overrides(config(overrides: layers), tags) == defaults
   end
 
-  test "validates both configured and per-test tolerances" do
+  test "resolves NaN handling independently of the tolerance for each case" do
+    config =
+      config(
+        overrides: [
+          {:default, [ulps: 2, equal_nan: false]},
+          {@atan2, [atol: 1.0e-6]},
+          {{@atan2, "signed zeros"}, [equal_nan: true]}
+        ]
+      )
+
+    assert Config.resolve_overrides(config, @tags) == %{
+             tolerance: [atol: 1.0e-6],
+             equal_nan: true
+           }
+
+    other = %{@tags | conformance_case: "other"}
+
+    assert Config.resolve_overrides(config, other) == %{
+             tolerance: [atol: 1.0e-6],
+             equal_nan: false
+           }
+
+    tags = Map.put(@tags, :conformance_opts, equal_nan: false)
+    assert Config.resolve_overrides(config, tags) == Config.resolve_overrides(config, other)
+  end
+
+  test "validates configured and per-test assertion options" do
     for spec <- [
           [],
           [ulps: -1],
           [ulps: 1.5],
           [ulps: 0, rtol: 0],
+          [ulps: 1, atol: 0, equal_nan: false],
+          [equal_nan: nil],
+          [skip: "unsupported"],
           [atol: -1],
           [rtol: nil],
           [eps: 1]
         ] do
-      assert_raise ArgumentError, fn -> config(tolerance: [default: spec]) end
+      assert_raise ArgumentError, fn -> config(overrides: [default: spec]) end
 
       assert_raise ArgumentError, fn ->
-        Config.resolve_tolerance(config([]), Map.put(@tags, :conformance_opts, spec))
+        Config.resolve_overrides(config([]), Map.put(@tags, :conformance_opts, spec))
       end
     end
+  end
+
+  test "only the matching case rejects matching NaNs" do
+    config = config(overrides: [{{@atan2, "signed zeros"}, [equal_nan: false]}])
+    input = Nx.tensor([:nan])
+    Nx.Conformance.Case.setup_defaults(config, @tags)
+
+    assert_raise ExUnit.AssertionError, fn ->
+      Assertions.assert_conforms(&Function.identity/1, [input])
+    end
+
+    Nx.Conformance.Case.setup_defaults(config, %{@tags | conformance_case: "other"})
+    Assertions.assert_conforms(&Function.identity/1, [input])
   end
 
   test "setup sets defaults only in the test process" do

@@ -23,7 +23,7 @@ defmodule Nx.Conformance.Case do
   def setup_defaults(config, tags) do
     Nx.default_backend(config.backend)
     Nx.Defn.default_options(compiler: config.compiler || Nx.Defn.Evaluator)
-    Config.put_tolerance(Config.resolve_tolerance(config, tags))
+    Config.put_overrides(Config.resolve_overrides(config, tags))
     :ok
   end
 
