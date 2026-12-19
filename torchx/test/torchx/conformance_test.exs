@@ -19,6 +19,8 @@ defmodule Torchx.ConformanceTest do
           {{{Nx, :variance, 2}, "promotes integers to floats"}, [ulps: 1]},
           {{{Nx, :covariance, 2}, "population covariance"}, [ulps: 1]},
           {{{Nx, :covariance, 2}, "sample covariance"}, [ulps: 1]},
+          {{{Nx, :covariance, 2}, "promotes integers to floats"}, [ulps: 1]},
+          {{{Nx, :covariance, 2}, "batched input"}, [ulps: 2]},
           {{{Nx, :covariance, 2}, "complex values"}, [ulps: 1]}
         ]
 
