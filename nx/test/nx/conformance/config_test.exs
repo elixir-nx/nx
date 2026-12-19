@@ -1,7 +1,7 @@
 defmodule Nx.Conformance.ConfigTest do
   use ExUnit.Case, async: true
 
-  alias Nx.Conformance.{Config, Oracle}
+  alias Nx.Conformance.{Assertions, Config}
 
   @atan2 {Nx, :atan2, 2}
   @tags %{
@@ -197,7 +197,7 @@ defmodule Nx.Conformance.ConfigTest do
       Nx.acosh(input)
     end
 
-    Oracle.assert_conforms(fun, [Nx.tensor([2.0])], jit: true)
+    Assertions.assert_conforms(fun, [Nx.tensor([2.0])], jit: true)
     assert_received {:input, Nx.BinaryBackend}
     assert_received {:input, Nx.Defn.Expr}
   end
@@ -217,7 +217,7 @@ defmodule Nx.Conformance.ConfigTest do
     end
   end
 
-  describe "oracle" do
+  describe "assertions" do
     setup do
       Nx.default_backend(CopyOnlyBackend)
       Nx.Defn.default_options(compiler: Nx.Defn.Debug, debug: true)
@@ -226,7 +226,7 @@ defmodule Nx.Conformance.ConfigTest do
 
     test "restores the previous backend and compiler options on error" do
       assert_raise RuntimeError, "reference failed", fn ->
-        Oracle.reference(fn ->
+        Assertions.reference(fn ->
           assert Nx.default_backend() == {Nx.BinaryBackend, []}
           assert Nx.Defn.default_options() == [compiler: Nx.Defn.Evaluator]
           raise "reference failed"
@@ -240,7 +240,7 @@ defmodule Nx.Conformance.ConfigTest do
     test "copies each device result once and returns the host tensor" do
       for value <- [1.0, 42] do
         assert %Nx.Tensor{data: %Nx.BinaryBackend{}} =
-                 Oracle.assert_conforms(fn -> Nx.tensor([value]) end, [])
+                 Assertions.assert_conforms(fn -> Nx.tensor([value]) end, [])
 
         assert_received {:copy, {Nx.BinaryBackend, []}, [compiler: Nx.Defn.Evaluator]}
         refute_received {:copy, _, _}
@@ -254,7 +254,7 @@ defmodule Nx.Conformance.ConfigTest do
       input = Nx.tensor([1.0])
 
       assert_raise ExUnit.AssertionError, ~r/max absolute difference: 1.0/, fn ->
-        Oracle.assert_conforms(
+        Assertions.assert_conforms(
           fn
             %Nx.Tensor{data: %CopyOnlyBackend{}} -> Nx.tensor([2.0])
             host -> host
@@ -271,7 +271,7 @@ defmodule Nx.Conformance.ConfigTest do
     end
 
     test "rejects mismatched types, shapes, names and vectorized axes" do
-      Oracle.reference(fn ->
+      Assertions.reference(fn ->
         expected = Nx.tensor([1.0])
 
         for actual <- [
@@ -280,7 +280,9 @@ defmodule Nx.Conformance.ConfigTest do
               Nx.tensor([1.0], names: [:x]),
               Nx.vectorize(Nx.tensor([[1.0]]), :batch)
             ] do
-          assert_raise ExUnit.AssertionError, fn -> Oracle.assert_metadata(actual, expected) end
+          assert_raise ExUnit.AssertionError, fn ->
+            Assertions.assert_metadata(actual, expected)
+          end
         end
       end)
     end

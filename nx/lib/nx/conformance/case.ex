@@ -7,7 +7,7 @@ defmodule Nx.Conformance.Case do
   using opts do
     quote do
       import Nx.Conformance.Case
-      import Nx.Conformance.Oracle
+      import Nx.Conformance.Assertions
       import Nx.Testing
 
       @conformance_config unquote(opts)[:config]

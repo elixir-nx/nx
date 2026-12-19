@@ -1,4 +1,4 @@
-defmodule Nx.Conformance.Oracle do
+defmodule Nx.Conformance.Assertions do
   @moduledoc false
 
   import ExUnit.Assertions
