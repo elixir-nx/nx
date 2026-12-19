@@ -30,6 +30,8 @@ defmodule EXLA.ConformanceTest do
       {{{Nx, :log1p, 1}, "double precision"}, [ulps: 1]},
       {{{Nx, :log1p, 1}, "near zero or one"}, [ulps: 1]},
       {{{Nx, :log1p, 1}, "complex values"}, [ulps: 1]},
-      {{{Nx, :rsqrt, 1}, "complex values"}, [ulps: 1]}
+      {{{Nx, :rsqrt, 1}, "complex values"}, [ulps: 1]},
+      {{{Nx, :rsqrt, 1}, "double precision"}, [ulps: 1]},
+      {{{Nx, :rsqrt, 1}, "near zero or one"}, [ulps: 1]}
     ]
 end

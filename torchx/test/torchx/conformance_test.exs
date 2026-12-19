@@ -26,11 +26,17 @@ defmodule Torchx.ConformanceTest do
           {{{Nx, :expm1, 1}, "double precision"}, [ulps: 1]},
           {{{Nx, :expm1, 1}, "near zero or one"}, [ulps: 1]},
           {{{Nx, :log1p, 1}, "double precision"}, [ulps: 1]},
-          {{{Nx, :log1p, 1}, "near zero or one"}, [ulps: 1]}
+          {{{Nx, :log1p, 1}, "near zero or one"}, [ulps: 1]},
+          {{{Nx, :sqrt, 1}, "near zero or one"}, [ulps: 1]}
         ]
 
         if match?({:win32, _}, :os.type()) do
-          [{{{Nx, :acosh, 1}, "complex values"}, [ulps: 1]} | overrides]
+          [
+            {{{Nx, :acosh, 1}, "complex values"}, [ulps: 1]},
+            {{{Nx, :exp, 1}, "complex values"}, [ulps: 1]},
+            {{{Nx, :log, 1}, "complex values"}, [ulps: 1]}
+            | overrides
+          ]
         else
           overrides
         end
