@@ -668,6 +668,220 @@ defmodule Nx.Conformance.Aggregation do
           assert_conforms(&Nx.logsumexp(&1, axes: [0]), [input], jit: true)
         end
       end
+
+      conformance_describe {Nx, :argmin, 2} do
+        @tag :f32
+        conformance_test "index in the flattened tensor" do
+          input = Nx.tensor([[1.5, -2.0, 4.25], [0.5, 8.0, -3.0]])
+          assert_conforms(&Nx.argmin(&1, []), [input])
+        end
+
+        @tag :s32
+        conformance_test "along an axis" do
+          input = Nx.tensor([[4, -1, 3], [2, 8, -6], [4, 8, 0]])
+          assert_conforms(&Nx.argmin(&1, axis: 1), [input])
+        end
+
+        @tag :f32
+        conformance_test "ties prefer the lower index" do
+          input = Nx.tensor([[2.0, 7.0, 7.0, 2.0], [7.0, 7.0, 2.0, 2.0]])
+          assert_conforms(&Nx.argmin(&1, axis: 1), [input])
+        end
+
+        @tag :f32
+        conformance_test "ties prefer the higher index" do
+          input = Nx.tensor([[2.0, 7.0, 7.0, 2.0], [7.0, 7.0, 2.0, 2.0]])
+          assert_conforms(&Nx.argmin(&1, axis: 1, tie_break: :high), [input])
+        end
+
+        @tag :u8
+        conformance_test "unsigned integers with an s64 result" do
+          input = Nx.tensor([[200, 3, 255], [0, 128, 7]], type: :u8)
+          assert_conforms(&Nx.argmin(&1, axis: 0, type: :s64), [input])
+        end
+
+        @tag :f32
+        @tag :nan_inf
+        conformance_test "infinite values" do
+          input = Nx.tensor([[:infinity, 2.0, :neg_infinity], [:neg_infinity, 5.0, :infinity]])
+          assert_conforms(&Nx.argmin(&1, axis: 1), [input])
+        end
+
+        @tag :f32
+        @tag :named_axes
+        conformance_test "keeps the reduced axis" do
+          input = Nx.tensor([[1.0, 2.0, 4.0], [2.0, 0.5, 2.0]], names: [:row, :column])
+          assert_conforms(&Nx.argmin(&1, axis: :column, keep_axis: true), [input])
+        end
+
+        @tag :s32
+        @tag :vectorized
+        conformance_test "vectorized input" do
+          input = Nx.tensor([[4, -1, 3], [2, 8, -6]]) |> Nx.vectorize(:batch)
+          assert_conforms(&Nx.argmin(&1, axis: 0), [input])
+        end
+
+        @tag :f32
+        @tag :jit
+        conformance_test "compiled" do
+          input = Nx.tensor([[1.0, 3.0], [4.0, -8.0]])
+          assert_conforms(&Nx.argmin(&1, axis: 1), [input], jit: true)
+        end
+      end
+
+      conformance_describe {Nx, :argmax, 2} do
+        @tag :f32
+        conformance_test "index in the flattened tensor" do
+          input = Nx.tensor([[1.5, -2.0, 4.25], [0.5, 8.0, -3.0]])
+          assert_conforms(&Nx.argmax(&1, []), [input])
+        end
+
+        @tag :s32
+        conformance_test "along an axis" do
+          input = Nx.tensor([[4, -1, 3], [2, 8, -6], [4, 8, 0]])
+          assert_conforms(&Nx.argmax(&1, axis: 1), [input])
+        end
+
+        @tag :f32
+        conformance_test "ties prefer the lower index" do
+          input = Nx.tensor([[2.0, 7.0, 7.0, 2.0], [7.0, 7.0, 2.0, 2.0]])
+          assert_conforms(&Nx.argmax(&1, axis: 1), [input])
+        end
+
+        @tag :f32
+        conformance_test "ties prefer the higher index" do
+          input = Nx.tensor([[2.0, 7.0, 7.0, 2.0], [7.0, 7.0, 2.0, 2.0]])
+          assert_conforms(&Nx.argmax(&1, axis: 1, tie_break: :high), [input])
+        end
+
+        @tag :u8
+        conformance_test "unsigned integers with an s64 result" do
+          input = Nx.tensor([[200, 3, 255], [0, 128, 7]], type: :u8)
+          assert_conforms(&Nx.argmax(&1, axis: 0, type: :s64), [input])
+        end
+
+        @tag :f32
+        @tag :nan_inf
+        conformance_test "infinite values" do
+          input = Nx.tensor([[:infinity, 2.0, :neg_infinity], [:neg_infinity, 5.0, :infinity]])
+          assert_conforms(&Nx.argmax(&1, axis: 1), [input])
+        end
+
+        @tag :f32
+        @tag :named_axes
+        conformance_test "keeps the reduced axis" do
+          input = Nx.tensor([[1.0, 2.0, 4.0], [2.0, 0.5, 2.0]], names: [:row, :column])
+          assert_conforms(&Nx.argmax(&1, axis: :column, keep_axis: true), [input])
+        end
+
+        @tag :s32
+        @tag :vectorized
+        conformance_test "vectorized input" do
+          input = Nx.tensor([[4, -1, 3], [2, 8, -6]]) |> Nx.vectorize(:batch)
+          assert_conforms(&Nx.argmax(&1, axis: 0), [input])
+        end
+
+        @tag :f32
+        @tag :jit
+        conformance_test "compiled" do
+          input = Nx.tensor([[1.0, 3.0], [4.0, -8.0]])
+          assert_conforms(&Nx.argmax(&1, axis: 1), [input], jit: true)
+        end
+      end
+
+      conformance_describe {Nx, :median, 2} do
+        @tag :f32
+        conformance_test "all elements" do
+          input = Nx.tensor([[1.5, -2.0, 4.25], [0.5, 8.0, -3.0], [2.0, 2.0, 7.0]])
+          assert_conforms(&Nx.median(&1, []), [input])
+        end
+
+        @tag :s32
+        conformance_test "odd length" do
+          input = Nx.tensor([[4, -1, 3], [2, 8, -6], [5, 5, 1]])
+          assert_conforms(&Nx.median(&1, axis: 0), [input])
+        end
+
+        @tag :s32
+        conformance_test "even length" do
+          input = Nx.tensor([[4, -1, 3, 9], [2, 8, -6, 1]])
+          assert_conforms(&Nx.median(&1, axis: 1), [input])
+        end
+
+        @tag :f64
+        conformance_test "even length floats" do
+          input = Nx.tensor([[4.5, -1.25, 3.0, 9.75], [2.0, 8.5, -6.0, 1.0]], type: :f64)
+          assert_conforms(&Nx.median(&1, axis: 1), [input])
+        end
+
+        @tag :f32
+        @tag :named_axes
+        conformance_test "keeps the reduced axis" do
+          input = Nx.tensor([[1.0, 2.0, 4.0], [2.0, 0.5, 2.0]], names: [:row, :column])
+          assert_conforms(&Nx.median(&1, axis: :column, keep_axis: true), [input])
+        end
+
+        @tag :s32
+        @tag :vectorized
+        conformance_test "vectorized input" do
+          input = Nx.tensor([[4, -1, 3], [2, 8, -6]]) |> Nx.vectorize(:batch)
+          assert_conforms(&Nx.median(&1, axis: 0), [input])
+        end
+
+        @tag :f32
+        @tag :jit
+        conformance_test "compiled" do
+          input = Nx.tensor([[1.0, 3.0, 2.0], [4.0, -8.0, 0.0]])
+          assert_conforms(&Nx.median(&1, axis: 1), [input], jit: true)
+        end
+      end
+
+      conformance_describe {Nx, :mode, 2} do
+        @tag :f32
+        conformance_test "all elements" do
+          input = Nx.tensor([[1.5, -2.0, 4.25], [0.5, 8.0, -3.0], [2.0, 2.0, 7.0]])
+          assert_conforms(&Nx.mode(&1, []), [input])
+        end
+
+        @tag :s32
+        conformance_test "odd length" do
+          input = Nx.tensor([[4, -1, 3], [2, 8, -6], [5, 5, 1]])
+          assert_conforms(&Nx.mode(&1, axis: 0), [input])
+        end
+
+        @tag :s32
+        conformance_test "even length" do
+          input = Nx.tensor([[4, -1, 3, 9], [2, 8, -6, 1]])
+          assert_conforms(&Nx.mode(&1, axis: 1), [input])
+        end
+
+        @tag :f64
+        conformance_test "even length floats" do
+          input = Nx.tensor([[4.5, -1.25, 3.0, 9.75], [2.0, 8.5, -6.0, 1.0]], type: :f64)
+          assert_conforms(&Nx.mode(&1, axis: 1), [input])
+        end
+
+        @tag :f32
+        @tag :named_axes
+        conformance_test "keeps the reduced axis" do
+          input = Nx.tensor([[1.0, 2.0, 4.0], [2.0, 0.5, 2.0]], names: [:row, :column])
+          assert_conforms(&Nx.mode(&1, axis: :column, keep_axis: true), [input])
+        end
+
+        @tag :s32
+        @tag :vectorized
+        conformance_test "vectorized input" do
+          input = Nx.tensor([[4, -1, 3], [2, 8, -6]]) |> Nx.vectorize(:batch)
+          assert_conforms(&Nx.mode(&1, axis: 0), [input])
+        end
+
+        @tag :f32
+        @tag :jit
+        conformance_test "compiled" do
+          input = Nx.tensor([[1.0, 3.0, 2.0], [4.0, -8.0, 0.0]])
+          assert_conforms(&Nx.mode(&1, axis: 1), [input], jit: true)
+        end
+      end
     end
   end
 end
