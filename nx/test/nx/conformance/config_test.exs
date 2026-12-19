@@ -1,0 +1,275 @@
+defmodule Nx.Conformance.ConfigTest do
+  use ExUnit.Case, async: true
+
+  alias Nx.Conformance.{Config, Oracle}
+
+  @atan2 {Nx, :atan2, 2}
+  @tags %{
+    group: :element_wise,
+    nx_fun: @atan2,
+    conformance_case: "signed zeros",
+    f64: true,
+    signed_zero: true
+  }
+
+  defp config(opts), do: Config.validate!([backend: Nx.BinaryBackend] ++ opts)
+
+  test "validates the backend, compiler and group options" do
+    assert_raise ArgumentError, fn -> Config.validate!([]) end
+
+    for opts <- [
+          [backend: {Nx.BinaryBackend, :invalid}],
+          [compiler: String],
+          [async: nil],
+          [groups: []],
+          [groups: [:missing]],
+          [groups: [:aggregation, :aggregation]],
+          [unknown: true]
+        ] do
+      assert_raise ArgumentError, fn ->
+        Config.validate!(Keyword.put_new(opts, :backend, Nx.BinaryBackend))
+      end
+    end
+  end
+
+  test "rejects malformed selectors and reasons" do
+    for selector <- [
+          ~r/zeros/,
+          {@atan2, ~r/zeros/},
+          {@atan2, nil},
+          {@atan2, []},
+          {@atan2, [:f64, 1]},
+          {Nx, :atan2, -1}
+        ] do
+      assert_raise ArgumentError, fn -> config(skip: [{selector, "reason"}]) end
+      assert_raise ArgumentError, fn -> config(tolerance: [{selector, [ulps: 2]}]) end
+    end
+
+    assert_raise ArgumentError, fn -> config(skip: [jit: true]) end
+    assert_raise ArgumentError, fn -> config(skip: [:jit]) end
+    assert_raise ArgumentError, fn -> config(tolerance: [unknown: [ulps: 1]]) end
+  end
+
+  test "matches all overlapping selectors, requiring every tag and an exact name" do
+    matching = [
+      :f64,
+      {:group, :element_wise},
+      @atan2,
+      {@atan2, :signed_zero},
+      {@atan2, [:signed_zero, :f64]},
+      {@atan2, "signed zeros"}
+    ]
+
+    other = [
+      :f32,
+      {:group, :aggregation},
+      {Nx, :atan2, 1},
+      {{Nx, :acosh, 1}, :f64},
+      {@atan2, [:jit, :f64]},
+      {@atan2, "zeros"}
+    ]
+
+    skip = for selector <- matching ++ other, do: {selector, "reason"}
+    matches = Config.match_skip(config(skip: skip), @atan2, "signed zeros", @tags)
+    assert Enum.map(matches, &elem(&1, 0)) == matching
+  end
+
+  test "more specific tolerances replace the whole previous spec regardless of order" do
+    layers = [
+      {:default, [ulps: 5]},
+      {:f64, [atol: 1.0e-8, rtol: 0]},
+      {{:group, :element_wise}, [ulps: 3]},
+      {@atan2, [atol: 1.0e-9]},
+      {{@atan2, [:f64, :signed_zero]}, [ulps: 2]},
+      {{@atan2, "signed zeros"}, [rtol: 1.0e-10]}
+    ]
+
+    assert Config.resolve_tolerance(config([]), @tags) == [ulps: 4]
+
+    for count <- 1..length(layers) do
+      entries = Enum.take(layers, count)
+      {_, expected} = List.last(entries)
+
+      for tolerance <- [entries, Enum.reverse(entries)] do
+        assert Config.resolve_tolerance(config(tolerance: tolerance), @tags) == expected
+      end
+    end
+
+    tags = Map.put(@tags, :conformance_opts, ulps: 0)
+    assert Config.resolve_tolerance(config(tolerance: layers), tags) == [ulps: 0]
+  end
+
+  test "validates both configured and per-test tolerances" do
+    for spec <- [
+          [],
+          [ulps: -1],
+          [ulps: 1.5],
+          [ulps: 0, rtol: 0],
+          [atol: -1],
+          [rtol: nil],
+          [eps: 1]
+        ] do
+      assert_raise ArgumentError, fn -> config(tolerance: [default: spec]) end
+
+      assert_raise ArgumentError, fn ->
+        Config.resolve_tolerance(config([]), Map.put(@tags, :conformance_opts, spec))
+      end
+    end
+  end
+
+  test "setup sets defaults only in the test process" do
+    config = config(tolerance: [f64: [ulps: 0]])
+    Nx.Conformance.Case.setup_defaults(config, @tags)
+    assert Config.get_tolerance() == [ulps: 0]
+    assert Nx.default_backend() == {Nx.BinaryBackend, []}
+    assert Nx.Defn.default_options() == [compiler: Nx.Defn.Evaluator]
+    assert Task.async(&Config.get_tolerance/0) |> Task.await() == nil
+
+    assert_raise ExUnit.AssertionError, fn ->
+      Nx.Testing.assert_all_close(Nx.tensor(1.0), Nx.tensor(1.00001))
+    end
+  end
+
+  @skip [
+    {{@atan2, "signed zeros"}, "signed zero is unsupported"},
+    {:signed_zero, "overlaps the case selector"},
+    {:callback_fun, "callbacks are unsupported"},
+    {:missing, "unused"},
+    {:also_missing, "also unused"}
+  ]
+
+  config = Config.validate!(backend: Nx.BinaryBackend, skip: @skip)
+
+  defmodule ElementWise do
+    use Nx.Conformance.Case, config: config, register: false
+    use Nx.Conformance.ElementWise
+  end
+
+  defmodule Aggregation do
+    use Nx.Conformance.Case, config: config, register: false
+    use Nx.Conformance.Aggregation
+  end
+
+  test "generates tags and skip reasons before ExUnit runs setup" do
+    tests = ElementWise.__ex_unit__().tests ++ Aggregation.__ex_unit__().tests
+    tags = Enum.map(tests, & &1.tags)
+    signed = Enum.find(tags, & &1[:signed_zero])
+    assert signed.group == :element_wise
+    assert signed.mfa == @atan2
+    assert signed.nx_fun == @atan2
+    assert signed.nx_fun_type == {@atan2, :f64}
+    assert signed.dtype == :f64
+    assert signed.case_name == "signed zeros"
+    assert signed.conformance_case == "signed zeros"
+    assert signed.skip == "signed zero is unsupported"
+    assert Enum.count(tags, &(&1[:skip] == "callbacks are unsupported")) == 2
+    assert Enum.count(tags, &(&1[:skip] == "no compiler configured")) == 2
+    assert Enum.count(tags, & &1[:skip]) == 5
+  end
+
+  test "warns once for stale selectors across both groups" do
+    output =
+      ExUnit.CaptureIO.capture_io(:stderr, fn ->
+        Nx.Conformance.warn_unmatched(@skip, [ElementWise, Aggregation], __ENV__)
+      end)
+
+    assert output =~ "skip selectors matched no tests: [:missing, :also_missing]"
+  end
+
+  test "JIT tests trace the target function with tensor arguments" do
+    Nx.Conformance.Case.setup_defaults(config(compiler: Nx.Defn.Evaluator), @tags)
+
+    fun = fn input ->
+      send(self(), {:input, input.data.__struct__})
+      Nx.acosh(input)
+    end
+
+    Oracle.assert_conforms(fun, [Nx.tensor([2.0])], jit: true)
+    assert_received {:input, Nx.BinaryBackend}
+    assert_received {:input, Nx.Defn.Expr}
+  end
+
+  defmodule CopyOnlyBackend do
+    defstruct [:binary]
+
+    def init(opts), do: opts
+
+    def from_binary(tensor, binary, _opts) do
+      %{tensor | data: %__MODULE__{binary: binary}}
+    end
+
+    def backend_copy(tensor, Nx.BinaryBackend, opts) do
+      send(self(), {:copy, Nx.default_backend(), Nx.Defn.default_options()})
+      Nx.BinaryBackend.from_binary(tensor, tensor.data.binary, opts)
+    end
+  end
+
+  describe "oracle" do
+    setup do
+      Nx.default_backend(CopyOnlyBackend)
+      Nx.Defn.default_options(compiler: Nx.Defn.Debug, debug: true)
+      :ok
+    end
+
+    test "restores the previous backend and compiler options on error" do
+      assert_raise RuntimeError, "reference failed", fn ->
+        Oracle.reference(fn ->
+          assert Nx.default_backend() == {Nx.BinaryBackend, []}
+          assert Nx.Defn.default_options() == [compiler: Nx.Defn.Evaluator]
+          raise "reference failed"
+        end)
+      end
+
+      assert Nx.default_backend() == {CopyOnlyBackend, []}
+      assert Nx.Defn.default_options() == [compiler: Nx.Defn.Debug, debug: true]
+    end
+
+    test "copies each device result once and returns the host tensor" do
+      for value <- [1.0, 42] do
+        assert %Nx.Tensor{data: %Nx.BinaryBackend{}} =
+                 Oracle.assert_conforms(fn -> Nx.tensor([value]) end, [])
+
+        assert_received {:copy, {Nx.BinaryBackend, []}, [compiler: Nx.Defn.Evaluator]}
+        refute_received {:copy, _, _}
+      end
+
+      assert Nx.default_backend() == {CopyOnlyBackend, []}
+      assert Nx.Defn.default_options() == [compiler: Nx.Defn.Debug, debug: true]
+    end
+
+    test "uses the host input and result for failure diagnostics" do
+      input = Nx.tensor([1.0])
+
+      assert_raise ExUnit.AssertionError, ~r/max absolute difference: 1.0/, fn ->
+        Oracle.assert_conforms(
+          fn
+            %Nx.Tensor{data: %CopyOnlyBackend{}} -> Nx.tensor([2.0])
+            host -> host
+          end,
+          [input]
+        )
+      end
+
+      assert_received {:copy, {Nx.BinaryBackend, []}, [compiler: Nx.Defn.Evaluator]}
+      assert_received {:copy, {Nx.BinaryBackend, []}, [compiler: Nx.Defn.Evaluator]}
+      refute_received {:copy, _, _}
+      assert Nx.default_backend() == {CopyOnlyBackend, []}
+      assert Nx.Defn.default_options() == [compiler: Nx.Defn.Debug, debug: true]
+    end
+
+    test "rejects mismatched types, shapes, names and vectorized axes" do
+      Oracle.reference(fn ->
+        expected = Nx.tensor([1.0])
+
+        for actual <- [
+              Nx.tensor([1]),
+              Nx.tensor(1.0),
+              Nx.tensor([1.0], names: [:x]),
+              Nx.vectorize(Nx.tensor([[1.0]]), :batch)
+            ] do
+          assert_raise ExUnit.AssertionError, fn -> Oracle.assert_metadata(actual, expected) end
+        end
+      end)
+    end
+  end
+end

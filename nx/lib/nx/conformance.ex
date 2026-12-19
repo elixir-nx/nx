@@ -1,0 +1,76 @@
+defmodule Nx.Conformance do
+  @moduledoc """
+  Runs the same ExUnit tests against an Nx backend and `Nx.BinaryBackend`.
+
+  The suite checks each result's type, shape, names, and vectorized axes
+  before comparing values. It generates one test module per group under
+  the caller's module.
+
+      defmodule MyBackend.ConformanceTest do
+        use Nx.Conformance,
+          backend: MyBackend,
+          compiler: MyCompiler,
+          skip: [{{Nx, :reduce, 4}, "callbacks are not supported"}],
+          tolerance: [default: [ulps: 4], f64: [ulps: 8]]
+      end
+
+  `:backend` accepts a module or `{module, options}`. Omit `:compiler` to
+  skip JIT tests. `:groups` defaults to `[:element_wise, :aggregation]`
+  and `:async` defaults to `false`.
+
+  Each `:skip` entry pairs a selector with a reason. Select a tag, a group
+  (`{:group, :aggregation}`), or a function (`{Nx, :atan2, 2}`). To narrow
+  a function selector, pair it with a tag, a list of required tags, or an
+  exact case name, such as `{{Nx, :atan2, 2}, "signed zeros"}`.
+
+  `:tolerance` pairs selectors with `:ulps` or `:atol` and `:rtol` options
+  for `Nx.Testing.assert_all_close/3`. Each layer replaces the previous
+  one: `[ulps: 4]`, `:default`, type, group, function, function with tags,
+  function with case name, then the test's `:conformance_opts` tag.
+  """
+
+  @doc false
+  def groups do
+    [element_wise: Nx.Conformance.ElementWise, aggregation: Nx.Conformance.Aggregation]
+  end
+
+  defmacro __using__(opts) do
+    quote do
+      config = Nx.Conformance.Config.validate!(unquote(opts))
+      Nx.Conformance.define_tests(__ENV__, config)
+    end
+  end
+
+  @doc false
+  def define_tests(env, config) do
+    modules =
+      for key <- config.groups do
+        group = Keyword.fetch!(groups(), key)
+        module = Module.concat(env.module, List.last(Module.split(group)))
+
+        body =
+          quote do
+            use Nx.Conformance.Case,
+              async: unquote(config.async),
+              config: unquote(Macro.escape(config))
+
+            use unquote(group)
+          end
+
+        Module.create(module, body, Macro.Env.location(env))
+        module
+      end
+
+    warn_unmatched(config.skip, modules, env)
+  end
+
+  @doc false
+  def warn_unmatched(skip, modules, env) do
+    matched = Enum.flat_map(modules, & &1.__conformance_matched_skips__())
+    stale = for {selector, _} <- skip, selector not in matched, do: selector
+
+    if stale != [] do
+      IO.warn("Nx.Conformance skip selectors matched no tests: #{inspect(stale)}", env)
+    end
+  end
+end
