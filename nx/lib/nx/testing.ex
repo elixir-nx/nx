@@ -21,12 +21,8 @@ defmodule Nx.Testing do
   Works with vectorized tensors — two tensors must share the same
   vectorized axes to be considered equal.
   """
-  def assert_equal(left, right) do
-    do_assert_equal(copy_to_binary(left), copy_to_binary(right))
-  end
-
-  defp do_assert_equal(left, right) when not is_tensor(left) or not is_tensor(right) do
-    if not Composite.compatible?(left, right, &tensor_equal?/2) do
+  def assert_equal(left, right) when not is_tensor(left) or not is_tensor(right) do
+    if not Nx.Defn.Composite.compatible?(left, right, &tensor_equal?/2) do
       flunk("""
       Tensor assertion failed.
       left: #{inspect(left)}
@@ -35,7 +31,7 @@ defmodule Nx.Testing do
     end
   end
 
-  defp do_assert_equal(left, right) do
+  def assert_equal(left, right) do
     if not tensor_equal?(left, right) do
       flunk("""
       Tensor assertion failed.
@@ -73,25 +69,11 @@ defmodule Nx.Testing do
     |> Enum.all?(&(&1 == 1))
   end
 
-  defp copy_to_binary(%Nx.Tensor{data: %Nx.BinaryBackend{}} = tensor), do: tensor
-  defp copy_to_binary(%Nx.Tensor{} = tensor), do: Nx.backend_copy(tensor, Nx.BinaryBackend)
-  defp copy_to_binary(value) when is_tensor(value), do: value
-
-  defp copy_to_binary(value) do
-    # Diagnostic inputs may mix tensors with values that aren't Nx containers.
-    if impl = Nx.Container.impl_for(value) do
-      {copy, nil} = impl.traverse(value, nil, fn item, nil -> {copy_to_binary(item), nil} end)
-      copy
-    else
-      value
-    end
-  end
-
   # Wrap raw scalars/lists in tensors so the struct-field accesses
   # (`.vectorized_axes`) and `Nx.shape/1` below don't crash. Tensors
   # pass through unchanged.
   defp to_tensor(%Nx.Tensor{} = t), do: t
-  defp to_tensor(other), do: Nx.tensor(other, backend: Nx.BinaryBackend)
+  defp to_tensor(other), do: Nx.tensor(other)
 
   defp flunk_vectorized_axes_mismatch(left, right) do
     flunk("""
@@ -145,7 +127,7 @@ defmodule Nx.Testing do
   defp input_section(nil), do: ""
 
   defp input_section(input) do
-    "\nfor input:\n\n#{inspect(copy_to_binary(input))}\n"
+    "\nfor input:\n\n#{inspect(input)}\n"
   end
 
   # Genuine shape mismatches are rejected, but we still allow a scalar
@@ -181,19 +163,12 @@ defmodule Nx.Testing do
   """
   def assert_all_close(left, right, opts \\ []) do
     opts = Keyword.validate!(opts, [:atol, :rtol, :ulps, equal_nan: false, input: nil])
-
-    # Nx.all_close/3 creates tensors for the tolerance literals.
-    Nx.with_default_backend(Nx.BinaryBackend, fn ->
-      left_t = left |> to_tensor() |> copy_to_binary()
-      right_t = right |> to_tensor() |> copy_to_binary()
-      assert_tensors_close(left_t, right_t, opts)
-    end)
-  end
-
-  defp assert_tensors_close(left_t, right_t, opts) do
-    {atol, rtol} = tolerances(left_t.type, right_t.type, opts)
     equal_nan = opts[:equal_nan]
     input = opts[:input]
+
+    left_t = to_tensor(left)
+    right_t = to_tensor(right)
+    {atol, rtol} = tolerances(left_t.type, right_t.type, opts)
 
     if left_t.vectorized_axes != right_t.vectorized_axes do
       flunk_vectorized_axes_mismatch(left_t, right_t)
@@ -206,6 +181,7 @@ defmodule Nx.Testing do
     equals =
       left_t
       |> Nx.all_close(right_t, atol: atol, rtol: rtol, equal_nan: equal_nan)
+      |> Nx.backend_transfer(Nx.BinaryBackend)
       |> Nx.to_flat_list()
       |> Enum.all?(&(&1 == 1))
 
