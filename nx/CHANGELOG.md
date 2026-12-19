@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Enhancements
+
+  * [Nx.Defn] Speed up gradients of `while` loops with a known iteration count by caching changing values. This reduces loop work from quadratic to linear and uses memory proportional to the iteration count.
+
 ## v1.1.0 (2026-11-27)
 
 ### Enhancements

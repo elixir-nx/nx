@@ -447,101 +447,17 @@ defmodule Nx.Defn.Grad do
         g |> Nx.broadcast(init) |> Nx.as_type(Nx.Type.to_floating(init.type))
       end)
 
-    n_args = length(flatten_initial)
+    loop = {initial, arg, condition, body}
 
-    # Now compute the gradient of the body, first we build the tree as usual.
-    {parents, nodes} = parents_tree(body, %{})
-
-    # Convert all gradients into while parameters and differentiate the body
-    # through them. Positions: arg is 0..n_args-1; grad_args continue from n_args.
-    build_grad_body = fn gs ->
-      {grad_args, pos_after_grads} =
-        Enum.map_reduce(gs, n_args, fn g, pos ->
-          {Expr.parameter(g, arg_context, pos), pos + 1}
-        end)
-
-      # The bodies have the grad_arg as their gradient, recursively.
-      {while_grads, []} =
-        Composite.reduce(body, {%{}, grad_args}, fn arg, {grads, [g | gs]} ->
-          {Map.put(grads, arg.data.id, [g]), gs}
-        end)
-
-      # Now grad over each input.
-      {grad_body, _} =
-        [arg]
-        |> Composite.flatten_list()
-        |> Enum.map_reduce({nodes, while_grads}, &to_grad(&1, {arg, %{}}, parents, &2))
-
-      {grad_args, pos_after_grads, grad_body}
-    end
-
-    {grad_args, pos_after_grads, grad_body} = build_grad_body.(gs)
-
-    # The body may compute a carry's gradient in a wider type than the carry it
-    # flows into: an f32 carry combined with an f64 one comes back f64. The loop
-    # requires the carry and the body to agree, so widen the carries to whatever
-    # the body produced and differentiate again.
-    promoted = Enum.zip_with(gs, grad_body, fn g, gb -> Nx.Type.merge(g.type, gb.type) end)
-
-    {gs, grad_args, pos_after_grads, grad_body} =
-      if promoted == Enum.map(gs, & &1.type) do
-        {gs, grad_args, pos_after_grads, grad_body}
-      else
-        gs = Enum.zip_with(gs, promoted, &Nx.as_type/2)
-        {grad_args, pos_after_grads, grad_body} = build_grad_body.(gs)
-        {gs, grad_args, pos_after_grads, grad_body}
+    while_gs =
+      case static_iterations(loop) do
+        0 -> gs
+        count -> while_gradients(loop, gs, count, context, arg_context)
       end
-
-    # Reverse-mode through while must apply body VJPs from last iteration to first.
-    # We rematerialize each intermediate state from `initial` (O(n²) time, O(1)
-    # extra memory) so the graph stays EXLA-compatible without a dynamic stack.
-    zero = Expr.tensor(0)
-    index_arg = Expr.parameter(zero, arg_context, n_args)
-
-    {_, n} =
-      Expr.while(
-        {initial, zero},
-        context,
-        {arg, index_arg},
-        condition,
-        {body, Nx.add(index_arg, 1)}
-      )
-
-    # Carry: {s, g, k, j, s0}. Keep {arg, grad_args} at the front so existing
-    # parameter positions stay valid; append {k, j, s0} with fresh parameters.
-    k_arg = Expr.parameter(n, arg_context, pos_after_grads)
-    j_arg = Expr.parameter(zero, arg_context, pos_after_grads + 1)
-
-    {s0_arg, _} =
-      Composite.traverse(initial, pos_after_grads + 2, fn t, pos ->
-        {Expr.parameter(t, arg_context, pos), pos + 1}
-      end)
-
-    remat? = Nx.less(j_arg, Nx.subtract(k_arg, 1))
-    grad_args_tuple = List.to_tuple(grad_args)
-    grad_body_tuple = List.to_tuple(grad_body)
-
-    reverse_body =
-      {
-        select_composite(remat?, body, s0_arg),
-        select_composite(remat?, grad_args_tuple, grad_body_tuple),
-        Nx.select(remat?, k_arg, Nx.subtract(k_arg, 1)),
-        Nx.select(remat?, Nx.add(j_arg, 1), zero),
-        s0_arg
-      }
-
-    {_s, while_gs, _k, _j, _s0} =
-      Expr.while(
-        {initial, List.to_tuple(gs), n, zero, initial},
-        context,
-        {arg, grad_args_tuple, k_arg, j_arg, s0_arg},
-        Nx.greater(k_arg, 0),
-        reverse_body
-      )
 
     # Now set the computed gradients for each input.
     {grads, []} =
-      Enum.reduce(flatten_initial, {grads, Tuple.to_list(while_gs)}, fn arg, {grads, [g | gs]} ->
+      Enum.reduce(flatten_initial, {grads, while_gs}, fn arg, {grads, [g | gs]} ->
         {Map.update(grads, arg.data.id, [g], &[g | &1]), gs}
       end)
 
@@ -646,6 +562,268 @@ defmodule Nx.Defn.Grad do
       g = clear_axis_names(g)
       Map.update(grads, child.data.id, [g], &[g | &1])
     end)
+  end
+
+  defp static_iterations({initial, arg, condition, body}) do
+    with %Expr{op: op, args: [counter, bound]} <- condition.data,
+         true <- op in [:less, :less_equal, :greater, :greater_equal],
+         %T{shape: {}, vectorized_axes: [], type: type, data: %Expr{op: :parameter, id: id}} <-
+           counter,
+         true <- Nx.Type.integer?(type),
+         %T{type: ^type, shape: {}, data: %Expr{op: :constant, args: [limit]}} <- bound,
+         {start, _, next} <-
+           [initial, arg, body]
+           |> Enum.map(&Composite.flatten_list([&1]))
+           |> Enum.zip()
+           |> Enum.find(fn {_, param, _} -> param.data.id == id end),
+         %T{type: ^type, shape: {}, data: %Expr{op: :constant, args: [first]}} <- start,
+         true <- fits_counter?(first, type) and fits_counter?(limit, type),
+         %T{type: ^type} <- next,
+         step when is_integer(step) and step != 0 <- counter_step(next.data, id) do
+      ascending? = op in [:less, :less_equal]
+      distance = if ascending?, do: limit - first, else: first - limit
+      distance = if op in [:less_equal, :greater_equal], do: distance + 1, else: distance
+
+      cond do
+        distance <= 0 ->
+          0
+
+        ascending? == (step > 0) ->
+          count = div(distance - 1, abs(step)) + 1
+          # The last update must not wrap, and history indices use s32.
+          if count <= 2_147_483_647 and fits_counter?(first + count * step, type),
+            do: count,
+            else: :dynamic
+
+        true ->
+          :dynamic
+      end
+    else
+      _ -> :dynamic
+    end
+  end
+
+  # Addition canonicalizes constants to the left operand.
+  defp counter_step(%Expr{op: :add, args: [constant, param]}, id) do
+    counter_step(param, constant, id, 1)
+  end
+
+  defp counter_step(%Expr{op: :subtract, args: [param, constant]}, id) do
+    counter_step(param, constant, id, -1)
+  end
+
+  defp counter_step(_, _), do: nil
+
+  defp counter_step(param, constant, id, sign) do
+    with %Expr{id: ^id} <- param.data,
+         %T{shape: {}, type: type, data: %Expr{op: :constant, args: [n]}} <- constant,
+         true <- Nx.Type.integer?(type) and fits_counter?(n, type) do
+      sign * n
+    else
+      _ -> nil
+    end
+  end
+
+  defp fits_counter?(value, {:s, bits}) do
+    limit = Integer.pow(2, bits - 1)
+    value >= -limit and value < limit
+  end
+
+  defp fits_counter?(value, {:u, bits}), do: value >= 0 and value < Integer.pow(2, bits)
+
+  defp while_gradients({_, arg, _, body} = loop, gs, count, context, arg_context) do
+    n_args = length(gs)
+
+    # Now compute the gradient of the body, first we build the tree as usual.
+    {parents, nodes} = parents_tree(body, %{})
+
+    # Convert all gradients into while parameters and differentiate the body
+    # through them. Positions: arg is 0..n_args-1; grad_args continue from n_args.
+    build_grad_body = fn gs ->
+      {grad_args, pos_after_grads} =
+        Enum.map_reduce(gs, n_args, fn g, pos ->
+          {Expr.parameter(g, arg_context, pos), pos + 1}
+        end)
+
+      # The bodies have the grad_arg as their gradient, recursively.
+      {while_grads, []} =
+        Composite.reduce(body, {%{}, grad_args}, fn arg, {grads, [g | gs]} ->
+          {Map.put(grads, arg.data.id, [g]), gs}
+        end)
+
+      # Now grad over each input.
+      {grad_body, _} =
+        [arg]
+        |> Composite.flatten_list()
+        |> Enum.map_reduce({nodes, while_grads}, &to_grad(&1, {arg, %{}}, parents, &2))
+
+      {grad_args, pos_after_grads, grad_body}
+    end
+
+    {grad_args, pos_after_grads, grad_body} = build_grad_body.(gs)
+
+    # The body may compute a carry's gradient in a wider type than the carry it
+    # flows into: an f32 carry combined with an f64 one comes back f64. The loop
+    # requires the carry and the body to agree, so widen the carries to whatever
+    # the body produced and differentiate again.
+    promoted = Enum.zip_with(gs, grad_body, fn g, gb -> Nx.Type.merge(g.type, gb.type) end)
+
+    {gs, grad_args, pos_after_grads, grad_body} =
+      if promoted == Enum.map(gs, & &1.type) do
+        {gs, grad_args, pos_after_grads, grad_body}
+      else
+        gs = Enum.zip_with(gs, promoted, &Nx.as_type/2)
+        {grad_args, pos_after_grads, grad_body} = build_grad_body.(gs)
+        {gs, grad_args, pos_after_grads, grad_body}
+      end
+
+    gradients = {List.to_tuple(gs), List.to_tuple(grad_args), List.to_tuple(grad_body)}
+    positions = {n_args, pos_after_grads}
+    reverse_while(count, loop, gradients, positions, context, arg_context) |> Tuple.to_list()
+  end
+
+  # Rematerialize prefixes when the history size is unknown.
+  defp reverse_while(
+         :dynamic,
+         {initial, arg, condition, body},
+         {gs, grad_args, grad_body},
+         {n_args, pos_after_grads},
+         context,
+         arg_context
+       ) do
+    zero = Expr.tensor(0)
+    index_arg = Expr.parameter(zero, arg_context, n_args)
+
+    {_, n} =
+      Expr.while(
+        {initial, zero},
+        context,
+        {arg, index_arg},
+        condition,
+        {body, Nx.add(index_arg, 1)}
+      )
+
+    # Carry: {s, g, k, j, s0}. Keep {arg, grad_args} at the front so existing
+    # parameter positions stay valid; append {k, j, s0} with fresh parameters.
+    k_arg = Expr.parameter(n, arg_context, pos_after_grads)
+    j_arg = Expr.parameter(zero, arg_context, pos_after_grads + 1)
+
+    s0_arg = while_parameters(initial, arg_context, pos_after_grads + 2)
+
+    remat? = Nx.less(j_arg, Nx.subtract(k_arg, 1))
+
+    reverse_body =
+      {
+        select_composite(remat?, body, s0_arg),
+        select_composite(remat?, grad_args, grad_body),
+        Nx.select(remat?, k_arg, Nx.subtract(k_arg, 1)),
+        Nx.select(remat?, Nx.add(j_arg, 1), zero),
+        s0_arg
+      }
+
+    {_s, while_gs, _k, _j, _s0} =
+      Expr.while(
+        {initial, gs, n, zero, initial},
+        context,
+        {arg, grad_args, k_arg, j_arg, s0_arg},
+        Nx.greater(k_arg, 0),
+        reverse_body
+      )
+
+    while_gs
+  end
+
+  defp reverse_while(
+         count,
+         {initial, arg, condition, body},
+         {gs, grad_args, grad_body},
+         {n_args, pos_after_grads},
+         context,
+         arg_context
+       ) do
+    # Store only changing leaves. In particular, a tensor generator is invariant.
+    params = Composite.flatten_list([arg])
+    results = Composite.flatten_list([body])
+
+    changed =
+      for {param, result} <- Enum.zip(params, results),
+          param.data.id != result.data.id,
+          do: param
+
+    history =
+      changed
+      |> Enum.map(fn param ->
+        shape = Tuple.insert_at(param.shape, 0, count)
+        Expr.constant(%{param | shape: shape, names: [nil | param.names]}, 0, [])
+      end)
+      |> List.to_tuple()
+
+    zero = Expr.tensor(0)
+    index = Expr.parameter(zero, arg_context, n_args)
+    buffers = while_parameters(history, arg_context, n_args + 1)
+
+    # Save the inputs to the body, before applying the update.
+    {writes, []} =
+      Composite.traverse(buffers, changed, fn buffer, [param | rest] ->
+        starts = [index | List.duplicate(0, Nx.rank(param))]
+        {Nx.put_slice(buffer, starts, Nx.new_axis(param, 0)), rest}
+      end)
+
+    {_, _, history} =
+      Expr.while(
+        {initial, zero, history},
+        context,
+        {arg, index, buffers},
+        condition,
+        {body, Nx.add(index, 1), writes}
+      )
+
+    remaining = Expr.parameter(zero, arg_context, pos_after_grads)
+    buffers = while_parameters(history, arg_context, pos_after_grads + 1)
+    previous = Nx.subtract(remaining, 1)
+    positions =
+      changed
+      |> Enum.with_index()
+      |> Map.new(fn {%T{data: %Expr{args: [pos]}}, i} -> {pos, i} end)
+
+    last = restore_state(initial, positions, history, count - 1)
+    state = restore_state(arg, positions, buffers, Nx.max(Nx.subtract(previous, 1), 0))
+
+    {_, while_gs, _, _} =
+      Expr.while(
+        {last, gs, Expr.tensor(count), history},
+        context,
+        {arg, grad_args, remaining, buffers},
+        Nx.greater(remaining, 0),
+        {state, grad_body, previous, buffers}
+      )
+
+    while_gs
+  end
+
+  defp while_parameters(state, context, position) do
+    {params, _} =
+      Composite.traverse(state, position, fn tensor, pos ->
+        {Expr.parameter(tensor, context, pos), pos + 1}
+      end)
+
+    params
+  end
+
+  defp restore_state(state, positions, history, index) do
+    {state, _} =
+      Composite.traverse(state, 0, fn param, pos ->
+        case positions do
+          %{^pos => i} ->
+            slice = history |> elem(i) |> Nx.slice_along_axis(index, 1) |> Nx.squeeze(axes: [0])
+            {slice, pos + 1}
+
+          %{} ->
+            {param, pos + 1}
+        end
+      end)
+
+    state
   end
 
   # Unused tuple outputs get a rank-0 zero from `sum_grad([])`. Broadcast
