@@ -84,7 +84,8 @@ defmodule Nx.Conformance.ConfigTest do
       {{@atan2, "signed zeros"}, [rtol: 1.0e-10]}
     ]
 
-    assert Config.resolve_tolerance(config([]), @tags) == [ulps: 4]
+    assert Config.resolve_tolerance(config([]), @tags) == [ulps: 0]
+    assert Config.resolve_tolerance(config(tolerance: [f32: [ulps: 2]]), @tags) == [ulps: 0]
 
     for count <- 1..length(layers) do
       entries = Enum.take(layers, count)
@@ -118,15 +119,14 @@ defmodule Nx.Conformance.ConfigTest do
   end
 
   test "setup sets defaults only in the test process" do
-    config = config(tolerance: [f64: [ulps: 0]])
-    Nx.Conformance.Case.setup_defaults(config, @tags)
+    Nx.Conformance.Case.setup_defaults(config([]), @tags)
     assert Config.get_tolerance() == [ulps: 0]
     assert Nx.default_backend() == {Nx.BinaryBackend, []}
     assert Nx.Defn.default_options() == [compiler: Nx.Defn.Evaluator]
     assert Task.async(&Config.get_tolerance/0) |> Task.await() == nil
 
     assert_raise ExUnit.AssertionError, fn ->
-      Nx.Testing.assert_all_close(Nx.tensor(1.0), Nx.tensor(1.00001))
+      Nx.Testing.assert_all_close(Nx.tensor(1.0), Nx.add(1.0, Nx.Constants.epsilon(:f32)))
     end
   end
 
