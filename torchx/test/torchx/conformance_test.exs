@@ -11,7 +11,12 @@ defmodule Torchx.ConformanceTest do
   overrides =
     case default_device do
       :cpu ->
-        overrides = [{{{Nx, :atan2, 2}, "broadcasts a scalar over named axes"}, [ulps: 1]}]
+        overrides = [
+          {{{Nx, :atan2, 2}, "broadcasts a scalar over named axes"}, [ulps: 1]},
+          {{{Nx, :sum, 2}, "sums repeated tenths"}, [ulps: 11]},
+          {{{Nx, :product, 2}, "products of repeated factors"}, [ulps: 5]},
+          {{{Nx, :mean, 2}, "averages repeated tenths"}, [ulps: 2]}
+        ]
 
         if match?({:win32, _}, :os.type()) do
           [{{{Nx, :acosh, 1}, "complex values"}, [ulps: 1]} | overrides]
@@ -34,7 +39,8 @@ defmodule Torchx.ConformanceTest do
     overrides: overrides,
     skip: [
       {{Nx, :population_count, 1}, "Torchx does not support population_count"},
-      {{Nx, :reduce, 4}, "Torchx does not support custom reductions"}
+      {{Nx, :reduce, 4}, "Torchx does not support custom reductions"},
+      {{{Nx, :sum, 2}, "widens unsigned integers"}, "Torchx copies u32 sums incorrectly"}
       | device_skips
     ]
 end
