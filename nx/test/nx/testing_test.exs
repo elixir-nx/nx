@@ -5,6 +5,20 @@ defmodule Nx.TestingTest do
 
   doctest Nx.Testing
 
+  defmodule CopyOnlyBackend do
+    defstruct [:binary]
+
+    def init(opts), do: opts
+
+    def from_binary(tensor, binary, _opts) do
+      %{tensor | data: %__MODULE__{binary: binary}}
+    end
+
+    def backend_copy(tensor, Nx.BinaryBackend, opts) do
+      Nx.BinaryBackend.from_binary(tensor, tensor.data.binary, opts)
+    end
+  end
+
   describe "assert_all_close/3" do
     test "passes on bit-identical tensors" do
       a = Nx.tensor([1.0, 2.0, 3.0])
@@ -15,6 +29,80 @@ defmodule Nx.TestingTest do
       a = Nx.tensor([1.0, 2.0, 3.0])
       b = Nx.tensor([1.00001, 2.00001, 3.00001])
       assert_all_close(a, b, atol: 1.0e-4)
+    end
+
+    test "uses the component type's epsilon for both tolerances" do
+      for {type, real} <- [f32: :f32, f64: :f64, c64: :f32, c128: :f64] do
+        eps = Nx.to_number(Nx.Constants.epsilon(real))
+        left = Nx.tensor([2 * eps, 1.0 + 4 * eps], type: type)
+        right = Nx.tensor([0.0, 1.0], type: type)
+
+        assert_all_close(left, right, ulps: 2)
+
+        error =
+          assert_raise ExUnit.AssertionError, fn -> assert_all_close(left, right, ulps: 1) end
+
+        assert error.message =~ "atol: #{eps}, rtol: #{eps}"
+      end
+    end
+
+    test "rejects invalid ulps and integer operands" do
+      for ulps <- [-1, 1.5, nil, :invalid] do
+        assert_raise ArgumentError, ~r/:ulps to be a non-negative integer/, fn ->
+          assert_all_close(1.0, 1.0, ulps: ulps)
+        end
+      end
+
+      for {left, right} <- [{1, 1.0}, {1.0, Nx.tensor(1, type: :u8)}] do
+        assert_raise ArgumentError, ~r/:ulps requires floating point or complex tensors/, fn ->
+          assert_all_close(left, right, ulps: 1)
+        end
+      end
+    end
+
+    test "rejects ulps together with absolute or relative tolerance" do
+      for opts <- [[ulps: 0, atol: 0.0], [ulps: 0, rtol: 0.0]] do
+        assert_raise ArgumentError, ~r/:ulps cannot be combined with :atol or :rtol/, fn ->
+          assert_all_close(1.0, 1.0, opts)
+        end
+      end
+    end
+
+    test "uses process defaults only when no tolerance is given" do
+      assert_all_close(1.0001, 1.0)
+      Process.put({Nx.Testing, :default_tolerance}, ulps: 0)
+
+      assert_raise ExUnit.AssertionError, fn ->
+        assert_all_close(1.0001, 1.0, input: :example, equal_nan: true)
+      end
+
+      assert_all_close(1.0001, 1.0, atol: 0.001)
+      assert_all_close(1.0001, 1.0, rtol: 0.001)
+
+      Process.put({Nx.Testing, :default_tolerance}, atol: 1.0, rtol: 1.0)
+      assert_all_close(1.5, 1.0)
+      assert_raise ExUnit.AssertionError, fn -> assert_all_close(1.5, 1.0, ulps: 0) end
+      assert_raise ExUnit.AssertionError, fn -> assert_all_close(1.5, 1.0, atol: 0.0) end
+    end
+
+    test "compares and reports copies even when the default backend cannot do arithmetic" do
+      host = Nx.tensor([1.0, 2.0]) |> Nx.vectorize(:batch)
+      device = Nx.backend_copy(host, CopyOnlyBackend)
+      other = Nx.tensor([1.0, 3.0]) |> Nx.vectorize(:batch)
+      Nx.default_backend(CopyOnlyBackend)
+
+      assert_all_close(device, host, ulps: 0)
+
+      error =
+        assert_raise ExUnit.AssertionError, fn ->
+          assert_all_close(other, device, input: {:example, device})
+        end
+
+      assert error.message =~ "atol: 0.0001, rtol: 0.0001"
+      assert error.message =~ "max relative difference: 0.5"
+      assert error.message =~ "right:\n\n#{inspect(host)}"
+      assert error.message =~ "for input:\n\n#{inspect({:example, host})}"
+      assert Nx.default_backend() == {CopyOnlyBackend, []}
     end
 
     test "passes on bit-identical vectorized tensors" do
@@ -94,6 +182,20 @@ defmodule Nx.TestingTest do
     test "passes on bit-identical tensors" do
       a = Nx.tensor([1, 2, 3])
       assert_equal(a, a)
+    end
+
+    test "compares and reports copies of tensors and composite leaves" do
+      host = Nx.tensor([1, 1])
+      device = Nx.backend_copy(host, CopyOnlyBackend)
+      Nx.default_backend(CopyOnlyBackend)
+
+      assert_equal(device, host)
+      assert_equal({%{x: host}}, {%{x: device}})
+      error = assert_raise ExUnit.AssertionError, fn -> assert_equal(device, 2) end
+      assert error.message =~ inspect(host)
+
+      error = assert_raise ExUnit.AssertionError, fn -> assert_equal({2}, {device}) end
+      assert error.message =~ "right: #{inspect({host})}"
     end
 
     test "passes on bit-identical vectorized tensors" do
