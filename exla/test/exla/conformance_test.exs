@@ -21,6 +21,15 @@ defmodule EXLA.ConformanceTest do
       {{{Nx, :covariance, 3}, "supplied mean"}, [ulps: 1]},
       {{{Nx, :covariance, 3}, "mean broadcast over the batch"}, [ulps: 1]},
       {{{Nx, :logsumexp, 2}, "exp scaling factor"}, [ulps: 1]},
-      {{{Nx, :logsumexp, 2}, "vectorized input"}, [ulps: 1]}
+      {{{Nx, :logsumexp, 2}, "vectorized input"}, [ulps: 1]},
+      {{Nx, :expm1, 1}, [ulps: 1]},
+      {{{Nx, :exp, 1}, "double precision"}, [ulps: 1]},
+      {{{Nx, :exp, 1}, "complex values"}, [ulps: 1]},
+      {{{Nx, :exp, 1}, "vectorized input"}, [ulps: 1]},
+      {{{Nx, :log, 1}, "complex values"}, [ulps: 1]},
+      {{{Nx, :log1p, 1}, "double precision"}, [ulps: 1]},
+      {{{Nx, :log1p, 1}, "near zero or one"}, [ulps: 1]},
+      {{{Nx, :log1p, 1}, "complex values"}, [ulps: 1]},
+      {{{Nx, :rsqrt, 1}, "complex values"}, [ulps: 1]}
     ]
 end

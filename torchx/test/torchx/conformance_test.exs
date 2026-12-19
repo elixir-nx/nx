@@ -21,7 +21,12 @@ defmodule Torchx.ConformanceTest do
           {{{Nx, :covariance, 2}, "sample covariance"}, [ulps: 1]},
           {{{Nx, :covariance, 2}, "promotes integers to floats"}, [ulps: 1]},
           {{{Nx, :covariance, 2}, "batched input"}, [ulps: 2]},
-          {{{Nx, :covariance, 2}, "complex values"}, [ulps: 1]}
+          {{{Nx, :covariance, 2}, "complex values"}, [ulps: 1]},
+          {{{Nx, :exp, 1}, "vectorized input"}, [ulps: 1]},
+          {{{Nx, :expm1, 1}, "double precision"}, [ulps: 1]},
+          {{{Nx, :expm1, 1}, "near zero or one"}, [ulps: 1]},
+          {{{Nx, :log1p, 1}, "double precision"}, [ulps: 1]},
+          {{{Nx, :log1p, 1}, "near zero or one"}, [ulps: 1]}
         ]
 
         if match?({:win32, _}, :os.type()) do
@@ -42,7 +47,11 @@ defmodule Torchx.ConformanceTest do
           {{{Nx, :logsumexp, 2}, "promotes integers to floats"}, [ulps: 1]},
           {{{Nx, :logsumexp, 2}, "exp scaling factor"}, [ulps: 1]},
           {{{Nx, :logsumexp, 2}, "keeps the reduced axes"}, [ulps: 1]},
-          {{{Nx, :logsumexp, 2}, "vectorized input"}, [ulps: 1]}
+          {{{Nx, :logsumexp, 2}, "vectorized input"}, [ulps: 1]},
+          {{Nx, :exp, 1}, [ulps: 1]},
+          {{Nx, :expm1, 1}, [ulps: 1]},
+          {{{Nx, :log, 1}, "promotes integers to floats"}, [ulps: 1]},
+          {{{Nx, :log1p, 1}, "vectorized input"}, [ulps: 1]}
         ]
 
       _ ->
@@ -55,7 +64,9 @@ defmodule Torchx.ConformanceTest do
     skip: [
       {{Nx, :population_count, 1}, "Torchx does not support population_count"},
       {{Nx, :reduce, 4}, "Torchx does not support custom reductions"},
-      {{{Nx, :sum, 2}, "widens unsigned integers"}, "Torchx copies u32 sums incorrectly"}
+      {{{Nx, :sum, 2}, "widens unsigned integers"}, "Torchx copies u32 sums incorrectly"},
+      {{{Nx, :expm1, 1}, :complex}, "Torchx does not support complex values for expm1"},
+      {{{Nx, :log1p, 1}, :complex}, "Torchx does not support complex values for log1p"}
       | device_skips
     ]
 end
