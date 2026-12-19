@@ -5,7 +5,7 @@ defmodule Nx.Conformance.ElementWise do
     quote do
       @moduletag group: :element_wise
 
-      conformance_describe "Nx.acosh/1", {Nx, :acosh, 1} do
+      conformance_describe {Nx, :acosh, 1} do
         @tag :f64
         conformance_test "near one" do
           input = Nx.tensor([1.0, 1.00000001, 1.5, 12.0], type: :f64)
@@ -44,7 +44,7 @@ defmodule Nx.Conformance.ElementWise do
         end
       end
 
-      conformance_describe "Nx.atan2/2", {Nx, :atan2, 2} do
+      conformance_describe {Nx, :atan2, 2} do
         @tag :f64
         conformance_test "all four quadrants" do
           y = Nx.tensor([1, 1, -1, -1], type: :f64)
@@ -77,7 +77,7 @@ defmodule Nx.Conformance.ElementWise do
         end
       end
 
-      conformance_describe "Nx.population_count/1", {Nx, :population_count, 1} do
+      conformance_describe {Nx, :population_count, 1} do
         @tag :s8
         conformance_test "signed bytes" do
           assert_conforms(&Nx.population_count/1, [Nx.tensor([-128, -1, 0, 127], type: :s8)])

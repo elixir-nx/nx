@@ -143,11 +143,24 @@ defmodule Nx.Conformance.ConfigTest do
   defmodule ElementWise do
     use Nx.Conformance.Case, config: config, register: false
     use Nx.Conformance.ElementWise
+
+    conformance_describe "custom description", {Nx, :atan2, 2} do
+      conformance_test "custom case" do
+        :ok
+      end
+    end
   end
 
   defmodule Aggregation do
     use Nx.Conformance.Case, config: config, register: false
     use Nx.Conformance.Aggregation
+  end
+
+  test "uses the formatted MFA unless the caller supplies a description" do
+    tests = ElementWise.__ex_unit__().tests
+    assert Enum.any?(tests, &(&1.name == :"test Nx.atan2/2 signed zeros"))
+    custom = Enum.find(tests, &(&1.name == :"test custom description custom case"))
+    assert custom.tags.nx_fun == @atan2
   end
 
   test "generates tags and skip reasons before ExUnit runs setup" do
