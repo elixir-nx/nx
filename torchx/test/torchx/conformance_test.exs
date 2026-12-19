@@ -15,7 +15,11 @@ defmodule Torchx.ConformanceTest do
           {{{Nx, :atan2, 2}, "broadcasts a scalar over named axes"}, [ulps: 1]},
           {{{Nx, :sum, 2}, "sums repeated tenths"}, [ulps: 11]},
           {{{Nx, :product, 2}, "products of repeated factors"}, [ulps: 5]},
-          {{{Nx, :mean, 2}, "averages repeated tenths"}, [ulps: 2]}
+          {{{Nx, :mean, 2}, "averages repeated tenths"}, [ulps: 2]},
+          {{{Nx, :variance, 2}, "promotes integers to floats"}, [ulps: 1]},
+          {{{Nx, :covariance, 2}, "population covariance"}, [ulps: 1]},
+          {{{Nx, :covariance, 2}, "sample covariance"}, [ulps: 1]},
+          {{{Nx, :covariance, 2}, "complex values"}, [ulps: 1]}
         ]
 
         if match?({:win32, _}, :os.type()) do
@@ -27,7 +31,16 @@ defmodule Torchx.ConformanceTest do
       :mps ->
         [
           {{{Nx, :acosh, 1}, "real values"}, [ulps: 1]},
-          {{{Nx, :acosh, 1}, "vectorized input"}, [ulps: 1]}
+          {{{Nx, :acosh, 1}, "vectorized input"}, [ulps: 1]},
+          {{{Nx, :variance, 2}, "promotes integers to floats"}, [ulps: 1]},
+          {{{Nx, :covariance, 2}, "population covariance"}, [ulps: 1]},
+          {{{Nx, :covariance, 2}, "promotes integers to floats"}, [ulps: 1]},
+          {{{Nx, :covariance, 2}, "batched input"}, [ulps: 2]},
+          {{{Nx, :covariance, 2}, "complex values"}, [ulps: 1]},
+          {{{Nx, :logsumexp, 2}, "promotes integers to floats"}, [ulps: 1]},
+          {{{Nx, :logsumexp, 2}, "exp scaling factor"}, [ulps: 1]},
+          {{{Nx, :logsumexp, 2}, "keeps the reduced axes"}, [ulps: 1]},
+          {{{Nx, :logsumexp, 2}, "vectorized input"}, [ulps: 1]}
         ]
 
       _ ->
