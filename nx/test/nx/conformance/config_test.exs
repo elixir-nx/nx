@@ -94,7 +94,8 @@ defmodule Nx.Conformance.ConfigTest do
       {_, expected} = List.last(entries)
 
       for overrides <- [entries, Enum.reverse(entries)] do
-        assert Config.resolve_overrides(config(overrides: overrides), @tags).tolerance == expected
+        resolved = Config.resolve_overrides(config(overrides: overrides), @tags)
+        assert Keyword.equal?(resolved.tolerance, expected)
       end
     end
 
