@@ -30,4 +30,9 @@ defmodule EXLA.Logger do
     Logger.error(msg, domain: [:xla], file: file, line: line)
     {:noreply, state}
   end
+
+  @impl true
+  def handle_info(_message, state) do
+    {:noreply, state}
+  end
 end
