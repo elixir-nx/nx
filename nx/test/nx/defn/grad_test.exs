@@ -4151,6 +4151,82 @@ defmodule Nx.Defn.GradTest do
   end
 
   describe "while" do
+    defn grad_nested_while(x, bias) do
+      grad(x, fn x ->
+        {_, {x, _}} =
+          while {i = 5, {x, bias}}, i > 0 do
+            {i - 2, {Nx.sin(x) + bias, bias}}
+          end
+
+        Nx.sum(x)
+      end)
+    end
+
+    defn grad_nested_unrolled(x, bias) do
+      grad(x, fn x ->
+        x = Nx.sin(x) + bias
+        x = Nx.sin(x) + bias
+        Nx.sum(Nx.sin(x) + bias)
+      end)
+    end
+
+    test "restores nonlinear nested carries and reuses invariant tensor inputs" do
+      x = Nx.tensor([[0.3, 0.8], [-0.7, 0.2]], names: [:batch, :feature])
+      bias = Nx.tensor([[0.1, -0.4], [0.5, 0.3]], names: [:batch, :feature])
+
+      for axes <- [[], [:batch]] do
+        x = Nx.vectorize(x, axes)
+        bias = Nx.vectorize(bias, axes)
+        result = grad_nested_while(x, bias)
+        expected = grad_nested_unrolled(x, bias)
+        assert result.vectorized_axes == x.vectorized_axes
+        assert result.names == expected.names
+        assert_all_close(result, expected)
+      end
+    end
+
+    test "static gradients write history once and consume one state per reverse step" do
+      input = Nx.tensor([0.3, 0.8])
+      gradient = Nx.Defn.debug_expr_apply(&grad_nested_while/2, [input, input])
+      assert %{op: :elem, args: [reverse, _]} = gradient.data
+      assert %{op: :while, args: [initial, params, _, body]} = reverse.data
+
+      # Three state leaves, their gradients, the countdown and two histories.
+      assert {_, _, _, _, _, _, _, _, history} = initial
+      assert %{op: :elem, args: [forward, _]} = history.data
+      assert %{op: :while, args: [_, _, _, writes]} = forward.data
+      assert {_, _, _, _, counter_write, state_write} = writes
+      assert %{shape: {3}, data: %{op: :put_slice}} = counter_write
+      assert %{shape: {3, 2}, data: %{op: :put_slice}} = state_write
+
+      remaining = elem(params, 6)
+      buffer = elem(params, 8)
+      assert %{op: :subtract, args: [^remaining, one]} = elem(body, 6).data
+      assert %{op: :constant, args: [1]} = one.data
+      assert %{op: :squeeze, args: [slice, [0]]} = elem(body, 1).data
+      assert %{op: :slice, args: [^buffer, _, _, _]} = slice.data
+    end
+
+    defn grad_range_recurrence(x, opts) do
+      opts = keyword!(opts, [:range, unroll: false])
+
+      grad(x, fn x ->
+        while x, i <- opts[:range], unroll: opts[:unroll] do
+          Nx.sin(x + 0.1 * i)
+        end
+      end)
+    end
+
+    test "matches fully unrolled range gradients including remainders and empty ranges" do
+      x = Nx.tensor(0.4)
+
+      for range <- [1..5, 9..1//-2, 1..0//1, 4..4] do
+        expected = grad_range_recurrence(x, range: range, unroll: true)
+        assert_all_close(grad_range_recurrence(x, range: range), expected)
+        assert_all_close(grad_range_recurrence(x, range: range, unroll: 2), expected)
+      end
+    end
+
     defn grad_while_constant(t) do
       grad(t, fn t ->
         {_, t} =
