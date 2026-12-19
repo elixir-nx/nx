@@ -2,7 +2,9 @@ defmodule Nx.Conformance.Config do
   @moduledoc false
 
   @types ~w(s2 s4 s8 s16 s32 s64 u2 u4 u8 u16 u32 u64 f8 f8_e4m3fn f16 bf16 f32 f64 c64 c128)a
+  @defaults %{tolerance: [ulps: 0], equal_nan: true}
   @tolerance_key {Nx.Testing, :default_tolerance}
+  @equal_nan_key {__MODULE__, :equal_nan}
 
   def validate!(opts) do
     groups = Keyword.keys(Nx.Conformance.groups())
@@ -15,7 +17,7 @@ defmodule Nx.Conformance.Config do
         groups: groups,
         async: false,
         skip: [],
-        tolerance: []
+        overrides: []
       )
       |> Map.new()
 
@@ -48,17 +50,17 @@ defmodule Nx.Conformance.Config do
       end
     end
 
-    tolerance = entries!(config.tolerance, :tolerance)
+    overrides =
+      for {selector, opts} <- entries!(config.overrides, :overrides) do
+        unless selector in [:default | @types] or
+                 (is_tuple(selector) and valid_selector?(selector)) do
+          raise ArgumentError, "invalid override selector: #{inspect(selector)}"
+        end
 
-    for {selector, spec} <- tolerance do
-      unless selector in [:default | @types] or (is_tuple(selector) and valid_selector?(selector)) do
-        raise ArgumentError, "invalid tolerance selector: #{inspect(selector)}"
+        {selector, validate_override!(opts)}
       end
 
-      validate_tolerance!(spec)
-    end
-
-    %{config | skip: skip, tolerance: Enum.sort_by(tolerance, &priority/1, :desc)}
+    %{config | skip: skip, overrides: Enum.sort_by(overrides, &priority/1, :desc)}
   end
 
   defp exports?(module, name, arity) do
@@ -89,16 +91,28 @@ defmodule Nx.Conformance.Config do
 
   defp valid_tag?(tag), do: is_atom(tag) and tag not in [nil, true, false]
 
-  defp validate_tolerance!(spec) do
-    unless Keyword.keyword?(spec) and spec != [] and
-             Enum.all?(spec, fn
-               {:ulps, n} -> is_integer(n) and n >= 0 and length(spec) == 1
-               {key, n} -> key in [:atol, :rtol] and is_number(n) and n >= 0
-             end) do
-      raise ArgumentError, "expected non-negative :ulps or :atol/:rtol, got: #{inspect(spec)}"
+  defp validate_override!(opts) do
+    unless Keyword.keyword?(opts) and opts != [] do
+      raise ArgumentError, "expected a non-empty list of assertion options, got: #{inspect(opts)}"
     end
 
-    spec
+    opts = Keyword.validate!(opts, [:ulps, :atol, :rtol, :equal_nan])
+    {flags, tolerance} = Keyword.split(opts, [:equal_nan])
+
+    unless is_boolean(Keyword.get(flags, :equal_nan, true)) do
+      raise ArgumentError, "expected :equal_nan to be a boolean"
+    end
+
+    unless Enum.all?(tolerance, fn
+             {:ulps, n} -> is_integer(n) and n >= 0 and length(tolerance) == 1
+             {_, n} -> is_number(n) and n >= 0
+           end) do
+      raise ArgumentError,
+            "expected non-negative :ulps or :atol/:rtol, got: #{inspect(tolerance)}"
+    end
+
+    override = Map.new(flags)
+    if tolerance == [], do: override, else: Map.put(override, :tolerance, tolerance)
   end
 
   def dtype(tags), do: Enum.find(@types, &tags[&1])
@@ -109,16 +123,17 @@ defmodule Nx.Conformance.Config do
         do: entry
   end
 
-  def resolve_tolerance(config, tags) do
-    case Map.fetch(tags, :conformance_opts) do
-      {:ok, opts} ->
-        validate_tolerance!(opts)
+  def resolve_overrides(config, tags) do
+    resolved =
+      List.foldr(config.overrides, @defaults, fn {selector, override}, acc ->
+        if selector == :default or matches?(selector, tags.nx_fun, tags.conformance_case, tags),
+          do: Map.merge(acc, override),
+          else: acc
+      end)
 
-      :error ->
-        Enum.find_value(config.tolerance, [ulps: 0], fn {selector, spec} ->
-          if selector == :default or matches?(selector, tags.nx_fun, tags.conformance_case, tags),
-            do: spec
-        end)
+    case Map.fetch(tags, :conformance_opts) do
+      {:ok, opts} -> Map.merge(resolved, validate_override!(opts))
+      :error -> resolved
     end
   end
 
@@ -136,6 +151,11 @@ defmodule Nx.Conformance.Config do
   defp matches?(tag, _, _, tags) when is_atom(tag), do: tags[tag]
   defp matches?(_, _, _, _), do: false
 
-  def put_tolerance(spec), do: Process.put(@tolerance_key, validate_tolerance!(spec))
+  def put_overrides(%{tolerance: tolerance, equal_nan: equal_nan}) do
+    Process.put(@tolerance_key, tolerance)
+    Process.put(@equal_nan_key, equal_nan)
+  end
+
   def get_tolerance, do: Process.get(@tolerance_key)
+  def equal_nan?, do: Process.get(@equal_nan_key, @defaults.equal_nan)
 end

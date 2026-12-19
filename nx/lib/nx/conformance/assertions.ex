@@ -39,7 +39,10 @@ defmodule Nx.Conformance.Assertions do
       if Nx.Type.integer?(expected.type) do
         assert_equal(actual, expected)
       else
-        assert_all_close(actual, expected, input: List.to_tuple(inputs), equal_nan: true)
+        assert_all_close(actual, expected,
+          input: List.to_tuple(inputs),
+          equal_nan: Nx.Conformance.Config.equal_nan?()
+        )
       end
 
       actual

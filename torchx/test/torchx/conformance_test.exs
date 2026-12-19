@@ -8,7 +8,7 @@ defmodule Torchx.ConformanceTest do
       []
     end
 
-  tolerance =
+  overrides =
     case default_device do
       :cpu ->
         [{{{Nx, :atan2, 2}, "broadcasts a scalar over named axes"}, [ulps: 1]}]
@@ -25,7 +25,7 @@ defmodule Torchx.ConformanceTest do
 
   use Nx.Conformance,
     backend: {Torchx.Backend, device: default_device},
-    tolerance: tolerance,
+    overrides: overrides,
     skip: [
       {{Nx, :population_count, 1}, "Torchx does not support population_count"},
       {{Nx, :reduce, 4}, "Torchx does not support custom reductions"}

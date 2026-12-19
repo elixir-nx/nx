@@ -11,7 +11,7 @@ defmodule Nx.Conformance do
           backend: MyBackend,
           compiler: MyCompiler,
           skip: [{{Nx, :reduce, 4}, "callbacks are not supported"}],
-          tolerance: [{{{Nx, :acosh, 1}, :f64}, [ulps: 1]}]
+          overrides: [{{{Nx, :acosh, 1}, :f64}, [ulps: 1, equal_nan: false]}]
       end
 
   `:backend` accepts a module or `{module, options}`. Omit `:compiler` to
@@ -23,11 +23,14 @@ defmodule Nx.Conformance do
   a function selector, pair it with a tag, a list of required tags, or an
   exact case name, such as `{{Nx, :atan2, 2}, "signed zeros"}`.
 
-  The suite defaults to zero tolerance (`[ulps: 0]`). `:tolerance` pairs
-  selectors with `:ulps` or `:atol` and `:rtol` options for
-  `Nx.Testing.assert_all_close/3`. Each layer replaces the previous one:
-  `:default`, type, group, function, function with tags,
-  function with case name, then the test's `:conformance_opts` tag.
+  `:overrides` pairs selectors with assertion options. Floating-point and
+  complex comparisons default to `ulps: 0, equal_nan: true`. For each test,
+  the suite applies matching overrides in order: `:default`, type, group,
+  function, function with tags, function with case name, then the test's
+  `:conformance_opts` tag.
+
+  Set `:ulps` or `:atol` and `:rtol` to replace the previous tolerance.
+  Set `:equal_nan` independently to control whether matching NaNs compare equal.
   """
 
   @doc false
