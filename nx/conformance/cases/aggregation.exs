@@ -1618,3 +1618,368 @@ conformance_describe {Nx, :all_close, 3} do
     assert_conforms(&Nx.all_close(&1, &2, []), [left, right], Nx.tensor(0, type: :u8), jit: true)
   end
 end
+
+conformance_describe {Nx, :variance, 2} do
+  @tag :f64
+  conformance_test "sample variance" do
+    input = Nx.tensor([1.25, -2.0, 4.5, 6.0], type: :f64)
+
+    assert_conforms(
+      &Nx.variance(&1, ddof: 1),
+      [input],
+      Nx.tensor(12.682291666666666, type: :f64)
+    )
+  end
+
+  @tag :f32
+  conformance_test "population variance" do
+    input = Nx.tensor([[1.0, 3.0], [4.0, 8.0]])
+    assert_conforms(&Nx.variance(&1, []), [input], Nx.tensor(6.5, type: :f32))
+  end
+
+  @tag :s32
+  conformance_test "promotes integers to floats" do
+    input = Nx.tensor([[1, 2, 4], [7, 8, 10]])
+
+    assert_conforms(
+      &Nx.variance(&1, axes: [1], ddof: 2),
+      [input],
+      Nx.tensor([4.666667, 4.6666665], type: :f32)
+    )
+  end
+
+  @tag :f32
+  @tag :named_axes
+  conformance_test "keeps the reduced axes" do
+    input = Nx.iota({2, 3, 2}, type: :f32, names: [:batch, :row, :column])
+    opts = [axes: [:batch, :column], keep_axes: true]
+
+    assert_conforms(
+      &Nx.variance(&1, opts),
+      [input],
+      Nx.tensor([[[9.25], [9.25], [9.25]]], type: :f32, names: [:batch, :row, :column])
+    )
+  end
+
+  @tag :f32
+  @tag :vectorized
+  conformance_test "vectorized input" do
+    input = Nx.tensor([[1.0, 3.0], [4.0, 8.0]]) |> Nx.vectorize(:batch)
+
+    assert_conforms(
+      &Nx.variance(&1, ddof: 1),
+      [input],
+      Nx.tensor([2.0, 8.0], type: :f32) |> Nx.vectorize(:batch)
+    )
+  end
+
+  @tag :f32
+  @tag :jit
+  conformance_test "small spread around a large mean" do
+    input = Nx.tensor([20_000.0, 20_000.0, 20_000.0, 20_004.0])
+
+    assert_conforms(&Nx.variance(&1, []), [input], Nx.tensor(3.0, type: :f32), jit: true)
+  end
+end
+
+conformance_describe {Nx, :weighted_mean, 3} do
+  @tag :f32
+  conformance_test "weights with the input shape" do
+    input = Nx.tensor([[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]])
+    weights = Nx.tensor([[0.5, 1.0, 0.0], [2.0, 1.0, 3.0]])
+
+    assert_conforms(
+      &Nx.weighted_mean(&1, &2, []),
+      [input, weights],
+      Nx.tensor(4.4666667, type: :f32)
+    )
+  end
+
+  @tag :s32
+  conformance_test "promotes integers to floats" do
+    input = Nx.tensor([[1, 2, 3], [4, 5, 6]])
+    weights = Nx.tensor([[1, 1, 0], [2, 1, 3]])
+
+    assert_conforms(
+      &Nx.weighted_mean(&1, &2, axes: [1]),
+      [input, weights],
+      Nx.tensor([1.5, 5.1666665], type: :f32)
+    )
+  end
+
+  @tag :f32
+  conformance_test "broadcasts weights over the other axes" do
+    input = Nx.iota({2, 3, 2}, type: :f32)
+    weights = Nx.tensor([1.0, 0.5, 3.0])
+
+    assert_conforms(
+      &Nx.weighted_mean(&1, &2, axes: [1]),
+      [input, weights],
+      Nx.tensor([[2.8888888, 3.8888888], [8.888889, 9.888889]], type: :f32)
+    )
+  end
+
+  @tag :f32
+  @tag :named_axes
+  conformance_test "keeps the reduced axis" do
+    input = Nx.iota({2, 2, 3}, type: :f32, names: [:x, :y, :z])
+    weights = Nx.tensor([[[0, 1, 2], [1, 1, 0]], [[-1, 1, -1], [1, 1, -1]]], type: :f32)
+    opts = [axes: [:z], keep_axes: true]
+
+    assert_conforms(
+      &Nx.weighted_mean(&1, &2, opts),
+      [input, weights],
+      Nx.tensor([[[1.6666666], [3.5]], [[7.0], [8.0]]], type: :f32, names: [:x, :y, :z])
+    )
+  end
+
+  @tag :f32
+  @tag :vectorized
+  conformance_test "vectorized input and weights" do
+    input = Nx.tensor([[1.0, 2.0, 3.0], [1.0, 1.0, 1.0]]) |> Nx.vectorize(:x)
+    weights = Nx.tensor([[1.0, 1.0, 1.0], [0.0, 0.0, 1.0]]) |> Nx.vectorize(:y)
+
+    assert_conforms(
+      &Nx.weighted_mean(&1, &2, []),
+      [input, weights],
+      Nx.tensor([[2.0, 3.0], [1.0, 1.0]], type: :f32)
+      |> Nx.vectorize(:x)
+      |> Nx.vectorize(:y)
+    )
+  end
+
+  @tag :f32
+  @tag :jit
+  conformance_test "compiled" do
+    input = Nx.tensor([[1.0, 2.0], [3.0, 4.0]])
+    weights = Nx.tensor([[1.0, 0.5], [0.25, 2.0]])
+
+    assert_conforms(
+      &Nx.weighted_mean(&1, &2, axes: [0]),
+      [input, weights],
+      Nx.tensor([1.4, 3.6], type: :f32),
+      jit: true
+    )
+  end
+end
+
+conformance_describe {Nx, :covariance, 2} do
+  @tag :f32
+  conformance_test "population covariance" do
+    input = Nx.tensor([[1.0, 2.5], [3.0, 4.0], [5.5, 6.0]])
+
+    assert_conforms(
+      &Nx.covariance(&1, []),
+      [input],
+      Nx.tensor([[3.388889, 2.6388888], [2.6388888, 2.0555556]], type: :f32)
+    )
+  end
+
+  @tag :f64
+  conformance_test "sample covariance" do
+    input = Nx.tensor([[1.0, 2.5], [3.0, 4.0], [5.5, 6.0]], type: :f64)
+
+    assert_conforms(
+      &Nx.covariance(&1, ddof: 1),
+      [input],
+      Nx.tensor(
+        [[5.083333333333334, 3.9583333333333335], [3.9583333333333335, 3.083333333333333]],
+        type: :f64
+      )
+    )
+  end
+
+  @tag :s32
+  conformance_test "promotes integers to floats" do
+    input = Nx.tensor([[1, 2], [3, 4], [5, 7]])
+
+    assert_conforms(
+      &Nx.covariance(&1, []),
+      [input],
+      Nx.tensor([[2.6666667, 3.3333333], [3.3333333, 4.2222223]], type: :f32)
+    )
+  end
+
+  @tag :f32
+  conformance_test "batched input" do
+    input = Nx.iota({2, 3, 2}, type: :f32) |> Nx.pow(2)
+
+    assert_conforms(
+      &Nx.covariance(&1, []),
+      [input],
+      Nx.tensor(
+        [
+          [[46.222225, 67.55556], [67.55556, 99.55555]],
+          [[686.2222, 771.5556], [771.5556, 867.5556]]
+        ],
+        type: :f32
+      )
+    )
+  end
+
+  @tag :c64
+  conformance_test "complex values" do
+    input = Nx.tensor([[Complex.new(1, 1), 2], [3, Complex.new(0, -2)], [4, 1]])
+
+    assert_conforms(
+      &Nx.covariance(&1, []),
+      [input],
+      Nx.tensor(
+        [
+          [Complex.new(1.7777778, 0.0), Complex.new(-0.44444445, -0.5555555)],
+          [Complex.new(-0.44444445, 0.5555555), Complex.new(1.5555555, 0.0)]
+        ],
+        type: :c64
+      )
+    )
+  end
+end
+
+conformance_describe {Nx, :covariance, 3} do
+  @tag :f32
+  conformance_test "supplied mean" do
+    input = Nx.tensor([[1.0, 2.5], [3.0, 4.0], [5.5, 6.0]])
+    mean = Nx.tensor([4.0, 3.0])
+
+    assert_conforms(
+      &Nx.covariance(&1, &2, []),
+      [input, mean],
+      Nx.tensor([[4.0833335, 1.6666666], [1.6666666, 3.4166667]], type: :f32)
+    )
+  end
+
+  @tag :f32
+  conformance_test "supplied mean with ddof" do
+    input = Nx.tensor([[1.0, 2.5], [3.0, 4.0], [5.5, 6.0]])
+    mean = Nx.tensor([4.0, 3.0])
+
+    assert_conforms(
+      &Nx.covariance(&1, &2, ddof: 1),
+      [input, mean],
+      Nx.tensor([[6.125, 2.5], [2.5, 5.125]], type: :f32)
+    )
+  end
+
+  @tag :f32
+  conformance_test "mean broadcast over the batch" do
+    input = Nx.iota({2, 3, 2}, type: :f32) |> Nx.pow(2)
+    mean = Nx.tensor([4.0, 3.0])
+
+    assert_conforms(
+      &Nx.covariance(&1, &2, []),
+      [input, mean],
+      Nx.tensor(
+        [
+          [[53.333332, 90.666664], [90.666664, 174.66667]],
+          [[4613.3335, 5826.6665], [5826.6665, 7374.6665]]
+        ],
+        type: :f32
+      )
+    )
+  end
+
+  @tag :f32
+  @tag :jit
+  conformance_test "compiled" do
+    input = Nx.tensor([[1.0, 2.5], [3.0, 4.0], [5.5, 6.0]])
+    mean = Nx.tensor([4.0, 3.0])
+
+    assert_conforms(
+      &Nx.covariance(&1, &2, ddof: 1),
+      [input, mean],
+      Nx.tensor([[6.125, 2.5], [2.5, 5.125]], type: :f32),
+      jit: true
+    )
+  end
+end
+
+conformance_describe {Nx, :logsumexp, 2} do
+  @tag :f32
+  conformance_test "all elements" do
+    input = Nx.tensor([[1.0, 2.0], [3.0, 4.0], [5.0, 6.0]])
+    assert_conforms(&Nx.logsumexp(&1, []), [input], Nx.tensor(6.4561934, type: :f32))
+  end
+
+  @tag :s32
+  conformance_test "promotes integers to floats" do
+    input = Nx.tensor([[1, 2], [3, 4], [5, 6]])
+
+    assert_conforms(
+      &Nx.logsumexp(&1, axes: [0]),
+      [input],
+      Nx.tensor([5.1429315, 6.1429315], type: :f32)
+    )
+  end
+
+  @tag :f32
+  conformance_test "large inputs" do
+    input = Nx.tensor([[1000.0, 1001.0], [-1000.0, -1001.0]])
+
+    assert_conforms(
+      &Nx.logsumexp(&1, axes: [1]),
+      [input],
+      Nx.tensor([1001.31323, -999.68677], type: :f32)
+    )
+  end
+
+  @tag :f32
+  conformance_test "exp scaling factor" do
+    input = Nx.tensor([[1.0, 2.0], [3.0, 4.0]])
+
+    assert_conforms(
+      &Nx.logsumexp(&1, axes: [1], exp_scaling_factor: 0.5),
+      [input],
+      Nx.tensor([1.6201144, 3.6201146], type: :f32)
+    )
+  end
+
+  @tag :f32
+  @tag :nan_inf
+  conformance_test "negative infinity" do
+    input = Nx.tensor([[:neg_infinity, :neg_infinity], [0.0, :neg_infinity]])
+
+    assert_conforms(
+      &Nx.logsumexp(&1, axes: [1]),
+      [input],
+      Nx.tensor([:neg_infinity, 0.0], type: :f32)
+    )
+  end
+
+  @tag :f32
+  @tag :named_axes
+  conformance_test "keeps the reduced axes" do
+    input = Nx.iota({2, 2, 2}, type: :f32, names: [:x, :y, :z])
+    opts = [axes: [:x, :z], keep_axes: true]
+
+    assert_conforms(
+      &Nx.logsumexp(&1, opts),
+      [input],
+      Nx.tensor([[[5.3314114], [7.3314114]]], type: :f32, names: [:x, :y, :z])
+    )
+  end
+
+  @tag :f32
+  @tag :vectorized
+  conformance_test "vectorized input" do
+    input = Nx.tensor([[1.0, 2.0], [3.0, 4.0], [5.0, 6.0]]) |> Nx.vectorize(:x)
+
+    assert_conforms(
+      &Nx.logsumexp(&1, axes: [0], keep_axes: true),
+      [input],
+      Nx.tensor([[2.3132617], [4.3132615], [6.3132615]], type: :f32) |> Nx.vectorize(:x)
+    )
+  end
+
+  @tag :f32
+  @tag :jit
+  conformance_test "compiled" do
+    input = Nx.tensor([[1.0, 2.0], [3.0, 4.0]])
+
+    assert_conforms(
+      &Nx.logsumexp(&1, axes: [0]),
+      [input],
+      Nx.tensor([3.126928, 4.126928], type: :f32),
+      jit: true
+    )
+  end
+end
