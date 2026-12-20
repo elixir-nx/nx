@@ -1,7 +1,8 @@
 defmodule Nx.Conformance do
   @moduledoc """
-  Runs the same ExUnit tests against an Nx backend and `Nx.BinaryBackend`.
+  Runs the same ExUnit tests against an Nx backend.
 
+  Each test passes its inputs and an expected tensor to `assert_conforms/4`.
   The suite checks each result's type, shape, names, and vectorized axes
   before comparing values. It generates one test module per group under
   the caller's module.

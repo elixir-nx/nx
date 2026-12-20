@@ -156,11 +156,11 @@ defmodule Nx.Conformance.ConfigTest do
     Nx.Conformance.Case.setup_defaults(config, @tags)
 
     assert_raise ExUnit.AssertionError, fn ->
-      Assertions.assert_conforms(&Function.identity/1, [input])
+      Assertions.assert_conforms(&Function.identity/1, [input], input)
     end
 
     Nx.Conformance.Case.setup_defaults(config, %{@tags | conformance_case: "other"})
-    Assertions.assert_conforms(&Function.identity/1, [input])
+    Assertions.assert_conforms(&Function.identity/1, [input], input)
   end
 
   test "setup sets defaults only in the test process" do
@@ -249,7 +249,7 @@ defmodule Nx.Conformance.ConfigTest do
     assert output =~ "exclude selectors matched no tests: [:missing, :also_missing]"
   end
 
-  test "JIT tests trace the target function with tensor arguments" do
+  test "JIT tests trace the target function once with tensor arguments" do
     Nx.Conformance.Case.setup_defaults(config(compiler: Nx.Defn.Evaluator), @tags)
 
     fun = fn input ->
@@ -257,9 +257,9 @@ defmodule Nx.Conformance.ConfigTest do
       Nx.acosh(input)
     end
 
-    Assertions.assert_conforms(fun, [Nx.tensor([2.0])], jit: true)
-    assert_received {:input, Nx.BinaryBackend}
+    Assertions.assert_conforms(fun, [Nx.tensor([2.0])], Nx.tensor([1.3169579]), jit: true)
     assert_received {:input, Nx.Defn.Expr}
+    refute_received {:input, _}
   end
 
   defmodule CopyOnlyBackend do
@@ -286,7 +286,7 @@ defmodule Nx.Conformance.ConfigTest do
 
     test "restores the previous backend and compiler options on error" do
       assert_raise RuntimeError, "reference failed", fn ->
-        Assertions.reference(fn ->
+        Assertions.on_host(fn ->
           assert Nx.default_backend() == {Nx.BinaryBackend, []}
           assert Nx.Defn.default_options() == [compiler: Nx.Defn.Evaluator]
           raise "reference failed"
@@ -297,17 +297,41 @@ defmodule Nx.Conformance.ConfigTest do
       assert Nx.Defn.default_options() == [compiler: Nx.Defn.Debug, debug: true]
     end
 
-    test "copies each device result once and returns the host tensor" do
+    test "copies each device result and expected tensor once and returns the host tensor" do
       for value <- [1.0, 42] do
         assert %Nx.Tensor{data: %Nx.BinaryBackend{}} =
-                 Assertions.assert_conforms(fn -> Nx.tensor([value]) end, [])
+                 Assertions.assert_conforms(fn -> Nx.tensor([value]) end, [], Nx.tensor([value]))
 
+        assert_received {:copy, {Nx.BinaryBackend, []}, [compiler: Nx.Defn.Evaluator]}
         assert_received {:copy, {Nx.BinaryBackend, []}, [compiler: Nx.Defn.Evaluator]}
         refute_received {:copy, _, _}
       end
 
       assert Nx.default_backend() == {CopyOnlyBackend, []}
       assert Nx.Defn.default_options() == [compiler: Nx.Defn.Debug, debug: true]
+    end
+
+    test "compares each tensor in a container" do
+      expected = {Nx.tensor([1, 2]), %{value: Nx.tensor([3.0])}}
+
+      assert {%Nx.Tensor{data: %Nx.BinaryBackend{}}, %{value: %Nx.Tensor{}}} =
+               Assertions.assert_conforms(fn -> expected end, [], expected)
+
+      assert_raise ExUnit.AssertionError, ~r/Tensor assertion failed/, fn ->
+        Assertions.assert_conforms(
+          fn -> {Nx.tensor([1, 2]), %{value: Nx.tensor([3.0])}} end,
+          [],
+          {Nx.tensor([1, 3]), %{value: Nx.tensor([3.0])}}
+        )
+      end
+
+      assert_raise ExUnit.AssertionError, ~r/expected/, fn ->
+        Assertions.assert_conforms(
+          fn -> {Nx.tensor([1])} end,
+          [],
+          {Nx.tensor([1]), Nx.tensor([2])}
+        )
+      end
     end
 
     test "uses the host input and result for failure diagnostics" do
@@ -319,10 +343,12 @@ defmodule Nx.Conformance.ConfigTest do
             %Nx.Tensor{data: %CopyOnlyBackend{}} -> Nx.tensor([2.0])
             host -> host
           end,
-          [input]
+          [input],
+          Nx.tensor([1.0])
         )
       end
 
+      assert_received {:copy, {Nx.BinaryBackend, []}, [compiler: Nx.Defn.Evaluator]}
       assert_received {:copy, {Nx.BinaryBackend, []}, [compiler: Nx.Defn.Evaluator]}
       assert_received {:copy, {Nx.BinaryBackend, []}, [compiler: Nx.Defn.Evaluator]}
       refute_received {:copy, _, _}
@@ -331,7 +357,7 @@ defmodule Nx.Conformance.ConfigTest do
     end
 
     test "rejects mismatched types, shapes, names and vectorized axes" do
-      Assertions.reference(fn ->
+      Assertions.on_host(fn ->
         expected = Nx.tensor([1.0])
 
         for actual <- [
