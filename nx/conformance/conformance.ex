@@ -16,8 +16,8 @@ defmodule Nx.Conformance do
       end
 
   `:backend` accepts a module or `{module, options}`. Omit `:compiler` to
-  leave out the JIT tests. `:groups` defaults to `[:element_wise, :aggregation]`
-  and `:async` defaults to `false`.
+  leave out the JIT tests. `:groups` defaults to every group and
+  `:async` defaults to `false`.
 
   Each `:exclude` entry pairs a selector with a reason. Select a tag, a group
   (`{:group, :aggregation}`), or a function (`{Nx, :atan2, 2}`). To narrow
@@ -38,7 +38,15 @@ defmodule Nx.Conformance do
 
   @doc false
   def groups do
-    [:element_wise, :aggregation]
+    [
+      :element_wise,
+      :aggregation,
+      :ordering,
+      :arithmetic,
+      :window,
+      :indexing,
+      :linear
+    ]
   end
 
   defmacro __using__(opts) do

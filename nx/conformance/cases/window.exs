@@ -1,0 +1,336 @@
+defp padded_float_input do
+  input = Nx.tensor([[[4.0, 2.0, 3.0], [2.0, 5.0, 6.5]], [[1.2, 2.2, 3.2], [4.0, 5.0, 6.2]]])
+  opts = [strides: [2, 1, 1], padding: [{1, 1}, {0, 0}, {1, 1}]]
+  {input, opts}
+end
+
+conformance_describe "window_product/2 compiled examples", {Nx, :window_product, 2} do
+  conformance_test "computes the product of a window" do
+    assert_conforms(
+      fn t -> Nx.window_product(t, {1, 2, 1}) end,
+      [Nx.tensor([[[1, 2, 3], [4, 5, 6]], [[1, 2, 3], [4, 5, 6]]])],
+      Nx.tensor([[[4, 10, 18]], [[4, 10, 18]]]),
+      jit: true
+    )
+
+    assert_conforms(
+      fn t ->
+        Nx.window_product(t, {2, 2, 1}, strides: [1, 2, 3], padding: [{0, 1}, {2, 0}, {1, 1}])
+      end,
+      [Nx.tensor([[[1, 2, 3], [4, 5, 6]], [[1, 2, 3], [4, 5, 6]]])],
+      Nx.tensor([[[1, 1], [1, 324]], [[1, 1], [1, 18]]]),
+      jit: true
+    )
+
+    assert_conforms(
+      fn t ->
+        Nx.window_product(t, {2, 1, 1}, strides: [2, 1, 1], padding: [{1, 1}, {0, 0}, {1, 1}])
+      end,
+      [Nx.tensor([[[4.0, 2.0, 3.0], [2.0, 5.0, 6.5]], [[1.2, 2.2, 3.2], [4.0, 5.0, 6.2]]])],
+      Nx.tensor([
+        [[1.0, 4.0, 2.0, 3.0, 1.0], [1.0, 2.0, 5.0, 6.5, 1.0]],
+        [[1.0, 1.2, 2.2, 3.2, 1.0], [1.0, 4.0, 5.0, 6.2, 1.0]]
+      ]),
+      jit: true
+    )
+  end
+end
+
+conformance_describe "window_min/2 compiled examples", {Nx, :window_min, 2} do
+  conformance_test "computes the min of a window" do
+    assert_conforms(
+      fn t -> Nx.window_min(t, {1, 2, 1}) end,
+      [Nx.tensor([[[1, 2, 3], [4, 5, 6]], [[1, 2, 3], [4, 5, 6]]])],
+      Nx.tensor([[[1, 2, 3]], [[1, 2, 3]]]),
+      jit: true
+    )
+
+    assert_conforms(
+      fn t ->
+        Nx.window_min(t, {2, 2, 1}, strides: [1, 2, 3], padding: [{0, 1}, {2, 0}, {1, 1}])
+      end,
+      [Nx.tensor([[[1, 2, 3], [4, 5, 6]], [[1, 2, 3], [4, 5, 6]]])],
+      Nx.tensor([
+        [[2_147_483_647, 2_147_483_647], [2_147_483_647, 3]],
+        [[2_147_483_647, 2_147_483_647], [2_147_483_647, 3]]
+      ]),
+      jit: true
+    )
+
+    assert_conforms(
+      fn t ->
+        Nx.window_min(t, {2, 1, 1}, strides: [2, 1, 1], padding: [{1, 1}, {0, 0}, {1, 1}])
+      end,
+      [Nx.tensor([[[4.0, 2.0, 3.0], [2.0, 5.0, 6.5]], [[1.2, 2.2, 3.2], [4.0, 5.0, 6.2]]])],
+      Nx.tensor([
+        [[:infinity, 4.0, 2.0, 3.0, :infinity], [:infinity, 2.0, 5.0, 6.5, :infinity]],
+        [[:infinity, 1.2, 2.2, 3.2, :infinity], [:infinity, 4.0, 5.0, 6.2, :infinity]]
+      ]),
+      jit: true
+    )
+  end
+
+  conformance_test "computes the minimum across nan" do
+    assert_conforms(
+      fn t -> Nx.window_min(t, {2}) end,
+      [Nx.tensor([:nan, :nan, :nan])],
+      Nx.tensor([:nan, :nan]),
+      jit: true
+    )
+  end
+end
+
+conformance_describe "window_max/2 compiled examples", {Nx, :window_max, 2} do
+  conformance_test "computes the max of a window" do
+    assert_conforms(
+      fn t -> Nx.window_max(t, {1, 2, 1}) end,
+      [Nx.tensor([[[1, 2, 3], [4, 5, 6]], [[1, 2, 3], [4, 5, 6]]])],
+      Nx.tensor([[[4, 5, 6]], [[4, 5, 6]]]),
+      jit: true
+    )
+
+    assert_conforms(
+      fn t ->
+        Nx.window_max(t, {2, 2, 1}, strides: [1, 2, 3], padding: [{0, 1}, {2, 0}, {1, 1}])
+      end,
+      [Nx.tensor([[[1, 2, 3], [4, 5, 6]], [[1, 2, 3], [4, 5, 6]]])],
+      Nx.tensor([
+        [[-2_147_483_648, -2_147_483_648], [-2_147_483_648, 6]],
+        [[-2_147_483_648, -2_147_483_648], [-2_147_483_648, 6]]
+      ]),
+      jit: true
+    )
+
+    assert_conforms(
+      fn t ->
+        Nx.window_max(t, {2, 1, 1}, strides: [2, 1, 1], padding: [{1, 1}, {0, 0}, {1, 1}])
+      end,
+      [Nx.tensor([[[4.0, 2.0, 3.0], [2.0, 5.0, 6.5]], [[1.2, 2.2, 3.2], [4.0, 5.0, 6.2]]])],
+      Nx.tensor([
+        [
+          [:neg_infinity, 4.0, 2.0, 3.0, :neg_infinity],
+          [:neg_infinity, 2.0, 5.0, 6.5, :neg_infinity]
+        ],
+        [
+          [:neg_infinity, 1.2, 2.2, 3.2, :neg_infinity],
+          [:neg_infinity, 4.0, 5.0, 6.2, :neg_infinity]
+        ]
+      ]),
+      jit: true
+    )
+  end
+end
+
+conformance_describe "window_mean/2 compiled examples", {Nx, :window_mean, 2} do
+  conformance_test "computes the mean of a window" do
+    assert_conforms(
+      fn t -> Nx.window_mean(t, {1, 2, 1}) end,
+      [Nx.tensor([[[1, 2, 3], [4, 5, 6]], [[1, 2, 3], [4, 5, 6]]])],
+      Nx.tensor([[[2.5, 3.5, 4.5]], [[2.5, 3.5, 4.5]]]),
+      jit: true
+    )
+
+    assert_conforms(
+      fn t ->
+        Nx.window_mean(t, {2, 2, 1}, strides: [1, 2, 3], padding: [{0, 1}, {2, 0}, {1, 1}])
+      end,
+      [Nx.tensor([[[1, 2, 3], [4, 5, 6]], [[1, 2, 3], [4, 5, 6]]])],
+      Nx.tensor([[[0, 0], [0, 4.5]], [[0, 0], [0, 2.25]]]),
+      jit: true
+    )
+
+    assert_conforms(
+      fn t ->
+        Nx.window_mean(t, {2, 1, 1}, strides: [2, 1, 1], padding: [{1, 1}, {0, 0}, {1, 1}])
+      end,
+      [Nx.tensor([[[4.0, 2.0, 3.0], [2.0, 5.0, 6.5]], [[1.2, 2.2, 3.2], [4.0, 5.0, 6.2]]])],
+      Nx.tensor([
+        [[0.0, 2.0, 1.0, 1.5, 0.0], [0.0, 1.0, 2.5, 3.25, 0.0]],
+        [[0.0, 0.6, 1.1, 1.6, 0.0], [0.0, 2.0, 2.5, 3.1, 0.0]]
+      ]),
+      jit: true
+    )
+  end
+end
+
+conformance_describe "window_sum/2 compiled examples", {Nx, :window_sum, 2} do
+  conformance_test "computes the sum of a window" do
+    assert_conforms(
+      fn t -> Nx.window_sum(t, {1, 2, 1}) end,
+      [Nx.tensor([[[1, 2, 3], [4, 5, 6]], [[1, 2, 3], [4, 5, 6]]])],
+      Nx.tensor([[[5, 7, 9]], [[5, 7, 9]]]),
+      jit: true
+    )
+
+    assert_conforms(
+      fn t ->
+        Nx.window_sum(t, {2, 2, 1}, strides: [1, 2, 3], padding: [{0, 1}, {2, 0}, {1, 1}])
+      end,
+      [Nx.tensor([[[1, 2, 3], [4, 5, 6]], [[1, 2, 3], [4, 5, 6]]])],
+      Nx.tensor([[[0, 0], [0, 18]], [[0, 0], [0, 9]]]),
+      jit: true
+    )
+
+    assert_conforms(
+      fn t ->
+        Nx.window_sum(t, {2, 1, 1}, strides: [2, 1, 1], padding: [{1, 1}, {0, 0}, {1, 1}])
+      end,
+      [Nx.tensor([[[4.0, 2.0, 3.0], [2.0, 5.0, 6.5]], [[1.2, 2.2, 3.2], [4.0, 5.0, 6.2]]])],
+      Nx.tensor([
+        [[0.0, 4.0, 2.0, 3.0, 0.0], [0.0, 2.0, 5.0, 6.5, 0.0]],
+        [[0.0, 1.2, 2.2, 3.2, 0.0], [0.0, 4.0, 5.0, 6.2, 0.0]]
+      ]),
+      jit: true
+    )
+  end
+end
+
+conformance_describe {Nx, :window_sum, 3} do
+  @tag :f32
+  conformance_test "strided windows with zero padding" do
+    {input, opts} = padded_float_input()
+
+    assert_conforms(
+      &Nx.window_sum(&1, {2, 1, 1}, opts),
+      [input],
+      Nx.tensor(
+        [
+          [[0.0, 4.0, 2.0, 3.0, 0.0], [0.0, 2.0, 5.0, 6.5, 0.0]],
+          [[0.0, 1.2, 2.2, 3.2, 0.0], [0.0, 4.0, 5.0, 6.2, 0.0]]
+        ],
+        type: :f32
+      )
+    )
+  end
+
+  @tag :s32
+  conformance_test "dilation with valid padding" do
+    input = Nx.tensor([[[4, 2, 1, 3], [4, 2, 1, 7]], [[1, 2, 5, 7], [1, 8, 9, 2]]])
+    opts = [strides: [2, 1, 1], padding: :valid, window_dilations: [1, 2, 1]]
+
+    assert_conforms(
+      &Nx.window_sum(&1, {1, 1, 2}, opts),
+      [input],
+      Nx.tensor([[[6, 3, 4], [6, 3, 8]]], type: :s32)
+    )
+  end
+
+  @tag :s32
+  conformance_test "dilation with asymmetric padding" do
+    input = Nx.tensor([[[4, 2, 1, 3], [4, 2, 1, 7]], [[1, 2, 5, 7], [1, 8, 9, 2]]])
+
+    opts = [
+      strides: [2, 1, 1],
+      padding: [{2, 1}, {3, 1}, {1, 0}],
+      window_dilations: [1, 2, 2]
+    ]
+
+    assert_conforms(
+      &Nx.window_sum(&1, {2, 1, 2}, opts),
+      [input],
+      Nx.tensor(
+        [
+          [[0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0]],
+          [[0, 0, 0], [0, 0, 0], [0, 0, 0], [4, 11, 14], [10, 15, 19], [0, 0, 0]]
+        ],
+        type: :s32
+      )
+    )
+  end
+end
+
+conformance_describe {Nx, :window_mean, 3} do
+  @tag :f32
+  conformance_test "strided windows with zero padding" do
+    {input, opts} = padded_float_input()
+
+    assert_conforms(
+      &Nx.window_mean(&1, {2, 1, 1}, opts),
+      [input],
+      Nx.tensor(
+        [
+          [[0.0, 2.0, 1.0, 1.5, 0.0], [0.0, 1.0, 2.5, 3.25, 0.0]],
+          [[0.0, 0.6, 1.1, 1.6, 0.0], [0.0, 2.0, 2.5, 3.1, 0.0]]
+        ],
+        type: :f32
+      )
+    )
+  end
+
+  @tag :s32
+  conformance_test "dilation with valid padding" do
+    input = Nx.tensor([[[4, 2, 1, 3], [4, 2, 1, 7]], [[1, 2, 5, 7], [1, 8, 9, 2]]])
+    opts = [strides: [2, 1, 1], padding: :valid, window_dilations: [1, 2, 1]]
+
+    assert_conforms(
+      &Nx.window_mean(&1, {1, 1, 2}, opts),
+      [input],
+      Nx.tensor([[[3.0, 1.5, 2.0], [3.0, 1.5, 4.0]]], type: :f32)
+    )
+  end
+end
+
+conformance_describe {Nx, :window_max, 3} do
+  @tag :f32
+  @tag :nan_inf
+  conformance_test "negative infinity padding" do
+    {input, opts} = padded_float_input()
+
+    assert_conforms(
+      &Nx.window_max(&1, {2, 1, 1}, opts),
+      [input],
+      Nx.tensor(
+        [
+          [
+            [:neg_infinity, 4.0, 2.0, 3.0, :neg_infinity],
+            [:neg_infinity, 2.0, 5.0, 6.5, :neg_infinity]
+          ],
+          [
+            [:neg_infinity, 1.2, 2.2, 3.2, :neg_infinity],
+            [:neg_infinity, 4.0, 5.0, 6.2, :neg_infinity]
+          ]
+        ],
+        type: :f32
+      )
+    )
+  end
+end
+
+conformance_describe {Nx, :window_min, 3} do
+  @tag :f32
+  @tag :nan_inf
+  conformance_test "positive infinity padding" do
+    {input, opts} = padded_float_input()
+
+    assert_conforms(
+      &Nx.window_min(&1, {2, 1, 1}, opts),
+      [input],
+      Nx.tensor(
+        [
+          [[:infinity, 4.0, 2.0, 3.0, :infinity], [:infinity, 2.0, 5.0, 6.5, :infinity]],
+          [[:infinity, 1.2, 2.2, 3.2, :infinity], [:infinity, 4.0, 5.0, 6.2, :infinity]]
+        ],
+        type: :f32
+      )
+    )
+  end
+end
+
+conformance_describe {Nx, :window_product, 3} do
+  @tag :f32
+  conformance_test "strided windows padded with ones" do
+    {input, opts} = padded_float_input()
+
+    assert_conforms(
+      &Nx.window_product(&1, {2, 1, 1}, opts),
+      [input],
+      Nx.tensor(
+        [
+          [[1.0, 4.0, 2.0, 3.0, 1.0], [1.0, 2.0, 5.0, 6.5, 1.0]],
+          [[1.0, 1.2, 2.2, 3.2, 1.0], [1.0, 4.0, 5.0, 6.2, 1.0]]
+        ],
+        type: :f32
+      )
+    )
+  end
+end

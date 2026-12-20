@@ -9,6 +9,8 @@ defmodule Torchx.ConformanceTest do
         {{{Nx, :conjugate, 1}, "Nx.conjugate(1)"}, "MPS does not support conjugate for complex"},
         {{{Nx, :all_close, 3}, "Nx.all_close(x, y)"}, "MPS does not support f64"},
         {{{Nx, :all_close, 3}, "Nx.all_close(x, x) (2)"}, "MPS does not support f64"},
+        {{{Nx, :indexed_add, 4}, "s64 updates widen an s32 target"},
+         "MPS index_put does not support s64"},
         {:f64, "MPS does not support f64"},
         {:c128, "MPS does not support c128"}
       ]
@@ -21,6 +23,8 @@ defmodule Torchx.ConformanceTest do
       :cpu ->
         overrides = [
           {{{Nx, :acosh, 1}, "named tensor"}, [ulps: 1]},
+          {{{Nx, :pow, 2}, "complex scalars"}, [ulps: 1]},
+          {{{Nx, :divide, 2}, "complex scalars"}, [ulps: 1]},
           {{{Nx, :sigmoid, 1}, "complex scalar"}, [ulps: 1]},
           {{{Nx, :cos, 1}, "complex scalar"}, [ulps: 1]},
           {{{Nx, :tan, 1}, "complex scalar"}, [ulps: 1]},
@@ -38,6 +42,7 @@ defmodule Torchx.ConformanceTest do
           {{{Nx, :atan2, 2}, "broadcasts a scalar over named axes"}, [ulps: 1]},
           {{{Nx, :acosh, 1}, "complex values"}, [ulps: 1]},
           {{{Nx, :variance, 2}, "promotes integers to floats"}, [ulps: 1]},
+          {{{Nx, :standard_deviation, 2}, "axes and ddof"}, [ulps: 1]},
           {{{Nx, :covariance, 2}, "population covariance"}, [ulps: 1]},
           {{{Nx, :covariance, 2}, "sample covariance"}, [ulps: 1]},
           {{{Nx, :covariance, 2}, "promotes integers to floats"}, [ulps: 1]},
@@ -67,6 +72,7 @@ defmodule Torchx.ConformanceTest do
 
       :mps ->
         [
+          {{{Nx, :pow, 2}, "complex scalars"}, [ulps: 1]},
           {{{Nx, :sigmoid, 1}, "complex scalar"}, [ulps: 1]},
           {{{Nx, :cos, 1}, "complex scalar"}, [ulps: 1]},
           {{{Nx, :tan, 1}, "complex scalar"}, [ulps: 1]},
@@ -125,6 +131,11 @@ defmodule Torchx.ConformanceTest do
       {{Nx, :population_count, 1}, "Torchx does not support population_count"},
       {{Nx, :reduce, 4}, "Torchx does not support custom reductions"},
       {{{Nx, :sum, 2}, "widens unsigned integers"}, "Torchx copies u32 sums incorrectly"},
+      {{{Nx, :product, 2}, "unsigned input"}, "Torchx copies u32 products incorrectly"},
+      {{{Nx, :argmin, 2}, "high tie break with u32 indices"},
+       "Torchx copies u32 indices incorrectly"},
+      {{{Nx, :argmax, 2}, "high tie break with u32 indices"},
+       "Torchx copies u32 indices incorrectly"},
       {{{Nx, :expm1, 1}, :complex}, "Torchx does not support complex values for expm1"},
       {{{Nx, :log1p, 1}, :complex}, "Torchx does not support complex values for log1p"}
       | device_excludes

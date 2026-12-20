@@ -1727,6 +1727,19 @@ conformance_describe "reduce/4", {Nx, :reduce, 4} do
 end
 
 conformance_describe {Nx, :standard_deviation, 2} do
+  @tag :s32
+  conformance_test "axes and ddof" do
+    input = Nx.tensor([[1, 2], [10, 20]])
+
+    for {opts, expected} <- [
+          {[axes: [1]], Nx.tensor([0.5, 5.0], type: :f32)},
+          {[axes: [0], ddof: 1], Nx.tensor([6.363961, 12.727922], type: :f32)},
+          {[axes: [1], ddof: 1], Nx.tensor([0.70710677, 7.071068], type: :f32)}
+        ] do
+      assert_conforms(&Nx.standard_deviation(&1, opts), [input], expected)
+    end
+  end
+
   @tag :f64
   conformance_test "sample deviation" do
     input = Nx.tensor([1.25, -2.0, 4.5, 6.0], type: :f64)
@@ -1840,6 +1853,51 @@ conformance_describe {Nx, :reduce, 4} do
 end
 
 conformance_describe {Nx, :sum, 2} do
+  @tag :s32
+  conformance_test "scalar" do
+    assert_conforms(&Nx.sum(&1, []), [Nx.tensor(42)], Nx.tensor(42, type: :s32))
+  end
+
+  @tag :f32
+  conformance_test "float matrix" do
+    assert_conforms(
+      &Nx.sum(&1, []),
+      [Nx.tensor([[1.0, 2.0], [3.0, 4.0]])],
+      Nx.tensor(10.0, type: :f32)
+    )
+  end
+
+  @tag :s16
+  conformance_test "s16 input" do
+    input = Nx.tensor([[101, 102], [103, 104]], type: :s16)
+    assert_conforms(&Nx.sum(&1, []), [input], Nx.tensor(410, type: :s32))
+  end
+
+  @tag :s32
+  conformance_test "single axis" do
+    assert_conforms(
+      &Nx.sum(&1, axes: [0]),
+      [Nx.tensor([1, 2, 3])],
+      Nx.tensor(6, type: :s32)
+    )
+  end
+
+  @tag :s32
+  @tag :named_axes
+  conformance_test "each axis of a named tensor" do
+    input = Nx.iota({2, 2, 3}, names: [:x, :y, :z])
+
+    for {axes, expected} <- [
+          {[:x], Nx.tensor([[6, 8, 10], [12, 14, 16]], type: :s32, names: [:y, :z])},
+          {[:y], Nx.tensor([[3, 5, 7], [15, 17, 19]], type: :s32, names: [:x, :z])},
+          {[:z], Nx.tensor([[3, 12], [21, 30]], type: :s32, names: [:x, :y])},
+          {[:x, :z], Nx.tensor([24, 42], type: :s32, names: [:y])},
+          {[-3], Nx.tensor([[6, 8, 10], [12, 14, 16]], type: :s32, names: [:y, :z])}
+        ] do
+      assert_conforms(&Nx.sum(&1, axes: axes), [input], expected)
+    end
+  end
+
   @tag :f32
   conformance_test "all elements" do
     input = Nx.tensor([[1.5, -2.0, 4.25], [0.5, 8.0, -3.0]])
@@ -1904,6 +1962,51 @@ conformance_describe {Nx, :sum, 2} do
 end
 
 conformance_describe {Nx, :product, 2} do
+  @tag :s32
+  conformance_test "scalar" do
+    assert_conforms(&Nx.product(&1, []), [Nx.tensor(42)], Nx.tensor(42, type: :s32))
+  end
+
+  @tag :f32
+  conformance_test "float matrix" do
+    assert_conforms(
+      &Nx.product(&1, []),
+      [Nx.tensor([[1.0, 2.0], [3.0, 4.0]])],
+      Nx.tensor(24.0, type: :f32)
+    )
+  end
+
+  @tag :u8
+  conformance_test "unsigned input" do
+    input = Nx.tensor([[10, 20], [30, 40]], type: :u8, names: [:x, :y])
+    assert_conforms(&Nx.product(&1, []), [input], Nx.tensor(240_000, type: :u32))
+  end
+
+  @tag :s32
+  conformance_test "single axis" do
+    assert_conforms(
+      &Nx.product(&1, axes: [0]),
+      [Nx.tensor([1, 2, 3])],
+      Nx.tensor(6, type: :s32)
+    )
+  end
+
+  @tag :s32
+  @tag :named_axes
+  conformance_test "each axis of a named tensor" do
+    input = Nx.iota({2, 2, 3}, names: [:x, :y, :z])
+
+    for {axes, expected} <- [
+          {[:x], Nx.tensor([[0, 7, 16], [27, 40, 55]], type: :s32, names: [:y, :z])},
+          {[:y], Nx.tensor([[0, 4, 10], [54, 70, 88]], type: :s32, names: [:x, :z])},
+          {[:z], Nx.tensor([[0, 60], [336, 990]], type: :s32, names: [:x, :y])},
+          {[:x, :z], Nx.tensor([0, 59400], type: :s32, names: [:y])},
+          {[-3], Nx.tensor([[0, 7, 16], [27, 40, 55]], type: :s32, names: [:y, :z])}
+        ] do
+      assert_conforms(&Nx.product(&1, axes: axes), [input], expected)
+    end
+  end
+
   @tag :f32
   conformance_test "all elements" do
     input = Nx.tensor([[1.5, -2.0, 0.5], [4.0, 0.25, -3.0]])
@@ -1964,6 +2067,65 @@ conformance_describe {Nx, :product, 2} do
 end
 
 conformance_describe {Nx, :mean, 2} do
+  @tag :s32
+  conformance_test "scalar" do
+    assert_conforms(&Nx.mean(&1, []), [Nx.tensor(42)], Nx.tensor(42.0, type: :f32))
+  end
+
+  @tag :s32
+  conformance_test "single axis" do
+    assert_conforms(
+      &Nx.mean(&1, axes: [0]),
+      [Nx.tensor([1, 2, 3])],
+      Nx.tensor(2.0, type: :f32)
+    )
+  end
+
+  @tag :u8
+  @tag :named_axes
+  conformance_test "unsigned named input" do
+    input = Nx.tensor([1, 2, 3], type: :u8, names: [:x])
+    assert_conforms(&Nx.mean(&1, axes: [:x]), [input], Nx.tensor(2.0, type: :f32))
+  end
+
+  @tag :s32
+  @tag :named_axes
+  conformance_test "each axis of a named tensor" do
+    input = Nx.iota({2, 2, 3}, names: [:x, :y, :z])
+
+    for {axes, expected} <- [
+          {[:x], Nx.tensor([[3.0, 4.0, 5.0], [6.0, 7.0, 8.0]], type: :f32, names: [:y, :z])},
+          {[:x, :z], Nx.tensor([4.0, 7.0], type: :f32, names: [:y])},
+          {[-1], Nx.tensor([[1.0, 4.0], [7.0, 10.0]], type: :f32, names: [:x, :y])}
+        ] do
+      assert_conforms(&Nx.mean(&1, axes: axes), [input], expected)
+    end
+  end
+
+  @tag :s32
+  @tag :vectorized
+  conformance_test "vectorized axes" do
+    input = Nx.iota({2, 5}, vectorized_axes: [x: 2])
+
+    for {axes, expected} <- [
+          {[],
+           Nx.tensor(
+             [
+               [[0.0, 1.0, 2.0, 3.0, 4.0], [5.0, 6.0, 7.0, 8.0, 9.0]],
+               [[0.0, 1.0, 2.0, 3.0, 4.0], [5.0, 6.0, 7.0, 8.0, 9.0]]
+             ],
+             type: :f32
+           )
+           |> Nx.vectorize(:x)},
+          {[0],
+           Nx.tensor([[2.5, 3.5, 4.5, 5.5, 6.5], [2.5, 3.5, 4.5, 5.5, 6.5]], type: :f32)
+           |> Nx.vectorize(:x)},
+          {[1], Nx.tensor([[2.0, 7.0], [2.0, 7.0]], type: :f32) |> Nx.vectorize(:x)}
+        ] do
+      assert_conforms(&Nx.mean(&1, axes: axes), [input], expected)
+    end
+  end
+
   @tag :f32
   conformance_test "all elements" do
     input = Nx.tensor([[1.5, -2.0, 4.25], [0.5, 8.0, -3.0]])
@@ -2024,6 +2186,29 @@ conformance_describe {Nx, :mean, 2} do
 end
 
 conformance_describe {Nx, :reduce_min, 2} do
+  @tag :s32
+  conformance_test "scalar" do
+    assert_conforms(&Nx.reduce_min(&1, []), [Nx.tensor(42)], Nx.tensor(42, type: :s32))
+  end
+
+  @tag :f32
+  conformance_test "float scalar" do
+    assert_conforms(&Nx.reduce_min(&1, []), [Nx.tensor(42.0)], Nx.tensor(42.0, type: :f32))
+  end
+
+  @tag :s32
+  @tag :named_axes
+  conformance_test "each axis of a named tensor" do
+    input = Nx.tensor([[3, 1, 4], [2, 1, 1]], names: [:x, :y])
+
+    for {axes, expected} <- [
+          {[:x], Nx.tensor([2, 1, 1], type: :s32, names: [:y])},
+          {[:y], Nx.tensor([1, 1], type: :s32, names: [:x])}
+        ] do
+      assert_conforms(&Nx.reduce_min(&1, axes: axes), [input], expected)
+    end
+  end
+
   @tag :f32
   conformance_test "all elements" do
     input = Nx.tensor([[1.5, -2.0, 4.25], [0.5, 8.0, -3.0]])
@@ -2098,6 +2283,29 @@ conformance_describe {Nx, :reduce_min, 2} do
 end
 
 conformance_describe {Nx, :reduce_max, 2} do
+  @tag :s32
+  conformance_test "scalar" do
+    assert_conforms(&Nx.reduce_max(&1, []), [Nx.tensor(42)], Nx.tensor(42, type: :s32))
+  end
+
+  @tag :f32
+  conformance_test "float scalar" do
+    assert_conforms(&Nx.reduce_max(&1, []), [Nx.tensor(42.0)], Nx.tensor(42.0, type: :f32))
+  end
+
+  @tag :s32
+  @tag :named_axes
+  conformance_test "each axis of a named tensor" do
+    input = Nx.tensor([[3, 1, 4], [2, 1, 1]], names: [:x, :y])
+
+    for {axes, expected} <- [
+          {[:x], Nx.tensor([3, 1, 4], type: :s32, names: [:y])},
+          {[:y], Nx.tensor([4, 2], type: :s32, names: [:x])}
+        ] do
+      assert_conforms(&Nx.reduce_max(&1, axes: axes), [input], expected)
+    end
+  end
+
   @tag :f32
   conformance_test "all elements" do
     input = Nx.tensor([[1.5, -2.0, 4.25], [0.5, 8.0, -3.0]])
@@ -2177,6 +2385,31 @@ conformance_describe {Nx, :reduce_max, 2} do
 end
 
 conformance_describe {Nx, :all, 2} do
+  @tag :s32
+  @tag :named_axes
+  conformance_test "each axis of a named tensor" do
+    input = Nx.tensor([[-1, 0, 1], [2, 3, 4]], names: [:x, :y])
+
+    for {axes, expected} <- [
+          {[:x], Nx.tensor([1, 0, 1], type: :u8, names: [:y])},
+          {[:y], Nx.tensor([0, 1], type: :u8, names: [:x])}
+        ] do
+      assert_conforms(&Nx.all(&1, axes: axes), [input], expected)
+    end
+  end
+
+  @tag :s32
+  @tag :vectorized
+  conformance_test "vectorized scalar elements" do
+    input = Nx.vectorize(Nx.tensor([1, 0]), :x)
+
+    assert_conforms(
+      &Nx.all(&1, []),
+      [input],
+      Nx.tensor([1, 0], type: :u8) |> Nx.vectorize(:x)
+    )
+  end
+
   @tag :u8
   conformance_test "all elements" do
     input = Nx.tensor([[1, 2, 3], [4, 5, 6]], type: :u8)
@@ -2230,6 +2463,19 @@ conformance_describe {Nx, :all, 2} do
 end
 
 conformance_describe {Nx, :any, 2} do
+  @tag :s32
+  @tag :named_axes
+  conformance_test "each axis of a named tensor" do
+    input = Nx.tensor([[0, 1, 0], [0, 1, 2]], names: [:x, :y])
+
+    for {axes, expected} <- [
+          {[:x], Nx.tensor([0, 1, 1], type: :u8, names: [:y])},
+          {[:y], Nx.tensor([1, 1], type: :u8, names: [:x])}
+        ] do
+      assert_conforms(&Nx.any(&1, axes: axes), [input], expected)
+    end
+  end
+
   @tag :u8
   conformance_test "all elements" do
     input = Nx.tensor([[0, 0, 0], [0, 5, 0]], type: :u8)
@@ -2283,6 +2529,44 @@ conformance_describe {Nx, :any, 2} do
 end
 
 conformance_describe {Nx, :all_close, 3} do
+  @tag :f32
+  @tag :nan_inf
+  conformance_test "NaN against NaN" do
+    assert_conforms(
+      &Nx.all_close(&1, &2, []),
+      [Nx.tensor(:nan), Nx.tensor(:nan)],
+      Nx.tensor(0, type: :u8)
+    )
+  end
+
+  @tag :f32
+  @tag :nan_inf
+  conformance_test "NaN against zero" do
+    assert_conforms(
+      &Nx.all_close(&1, &2, []),
+      [Nx.tensor(:nan), Nx.tensor(0)],
+      Nx.tensor(0, type: :u8)
+    )
+  end
+
+  @tag :f32
+  @tag :nan_inf
+  conformance_test "opposite infinities" do
+    left = Nx.tensor(:infinity)
+    right = Nx.tensor(:neg_infinity)
+    assert_conforms(&Nx.all_close(&1, &2, []), [left, right], Nx.tensor(0, type: :u8))
+  end
+
+  @tag :f32
+  @tag :nan_inf
+  conformance_test "a large number against infinity" do
+    assert_conforms(
+      &Nx.all_close(&1, &2, []),
+      [Nx.tensor(1.0e30), Nx.tensor(:infinity)],
+      Nx.tensor(0, type: :u8)
+    )
+  end
+
   @tag :f32
   conformance_test "values within the default tolerance" do
     left = Nx.tensor([1.0, 100.0, -1.0e-9])
@@ -2382,6 +2666,22 @@ conformance_describe {Nx, :all_close, 3} do
 end
 
 conformance_describe {Nx, :variance, 2} do
+  @tag :s32
+  conformance_test "axes and ddof" do
+    input = Nx.tensor([[1, 2], [3, 4]])
+
+    for {opts, expected} <- [
+          {[], Nx.tensor(1.25, type: :f32)},
+          {[ddof: 1], Nx.tensor(1.6666666, type: :f32)},
+          {[axes: [0]], Nx.tensor([1.0, 1.0], type: :f32)},
+          {[axes: [1]], Nx.tensor([0.25, 0.25], type: :f32)},
+          {[axes: [0], ddof: 1], Nx.tensor([2.0, 2.0], type: :f32)},
+          {[axes: [1], ddof: 1], Nx.tensor([0.5, 0.5], type: :f32)}
+        ] do
+      assert_conforms(&Nx.variance(&1, opts), [input], expected)
+    end
+  end
+
   @tag :f64
   conformance_test "sample variance" do
     input = Nx.tensor([1.25, -2.0, 4.5, 6.0], type: :f64)
@@ -2445,6 +2745,39 @@ conformance_describe {Nx, :variance, 2} do
 end
 
 conformance_describe {Nx, :weighted_mean, 3} do
+  @tag :s32
+  conformance_test "scalar" do
+    assert_conforms(
+      &Nx.weighted_mean(&1, &2, []),
+      [Nx.tensor(42), Nx.tensor(2)],
+      Nx.tensor(42.0, type: :f32)
+    )
+  end
+
+  @tag :s32
+  @tag :named_axes
+  conformance_test "single axis" do
+    input = Nx.tensor([1, 2, 3], names: [:x])
+
+    assert_conforms(
+      &Nx.weighted_mean(&1, &2, axes: [0]),
+      [input, Nx.tensor([4, 5, 6])],
+      Nx.tensor(2.1333334, type: :f32)
+    )
+  end
+
+  @tag :u8
+  @tag :named_axes
+  conformance_test "unsigned named input" do
+    input = Nx.tensor([1, 2, 3], type: :u8, names: [:x])
+
+    assert_conforms(
+      &Nx.weighted_mean(&1, &2, axes: [:x]),
+      [input, Nx.tensor([1, 3, 5])],
+      Nx.tensor(2.4444444, type: :f32)
+    )
+  end
+
   @tag :f32
   conformance_test "weights with the input shape" do
     input = Nx.tensor([[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]])
@@ -2656,6 +2989,28 @@ conformance_describe {Nx, :covariance, 3} do
 end
 
 conformance_describe {Nx, :logsumexp, 2} do
+  @tag :s32
+  conformance_test "matrix without axes" do
+    assert_conforms(
+      &Nx.logsumexp(&1, []),
+      [Nx.tensor([[1, 2], [3, 4], [5, 6]])],
+      Nx.tensor(6.4561934, type: :f32)
+    )
+  end
+
+  @tag :s32
+  @tag :named_axes
+  conformance_test "each axis of a named tensor" do
+    input = Nx.tensor([[1, 2], [3, 4], [5, 6]], names: [:x, :y])
+
+    for {axes, expected} <- [
+          {[:x], Nx.tensor([5.1429315, 6.1429315], type: :f32, names: [:y])},
+          {[:y], Nx.tensor([2.3132617, 4.3132615, 6.3132615], type: :f32, names: [:x])}
+        ] do
+      assert_conforms(&Nx.logsumexp(&1, axes: axes), [input], expected)
+    end
+  end
+
   @tag :f32
   conformance_test "all elements" do
     input = Nx.tensor([[1.0, 2.0], [3.0, 4.0], [5.0, 6.0]])
@@ -2747,6 +3102,51 @@ conformance_describe {Nx, :logsumexp, 2} do
 end
 
 conformance_describe {Nx, :argmin, 2} do
+  @tag :s32
+  conformance_test "scalar" do
+    assert_conforms(&Nx.argmin(&1, []), [Nx.tensor(4)], Nx.tensor(0, type: :s32))
+  end
+
+  @tag :s32
+  @tag :named_axes
+  conformance_test "axes and the low tie break" do
+    input =
+      Nx.tensor([[[4, 2, 3], [1, -5, 3]], [[6, 2, 3], [4, 8, 3]]], names: [:x, :y, :z])
+
+    for {opts, expected} <- [
+          {[axis: :z], Nx.tensor([[1, 1], [1, 2]], type: :s32, names: [:x, :y])},
+          {[axis: :y, tie_break: :low],
+           Nx.tensor([[1, 1, 0], [1, 0, 0]], type: :s32, names: [:x, :z])}
+        ] do
+      assert_conforms(&Nx.argmin(&1, opts), [input], expected)
+    end
+  end
+
+  @tag :s32
+  @tag :named_axes
+  conformance_test "high tie break with u32 indices" do
+    input =
+      Nx.tensor([[[4, 2, 3], [1, -5, 3]], [[6, 2, 3], [4, 8, 3]]], names: [:x, :y, :z])
+
+    assert_conforms(
+      &Nx.argmin(&1, axis: :y, tie_break: :high, type: :u32),
+      [input],
+      Nx.tensor([[1, 1, 1], [1, 0, 1]], type: :u32, names: [:x, :z])
+    )
+  end
+
+  @tag :s32
+  @tag :vectorized
+  conformance_test "vectorized axis" do
+    input = Nx.tensor([[1, 2, 3], [6, 5, 4]]) |> Nx.vectorize(:x)
+
+    assert_conforms(
+      &Nx.argmin(&1, axis: 0),
+      [input],
+      Nx.tensor([0, 2], type: :s32) |> Nx.vectorize(:x)
+    )
+  end
+
   @tag :f32
   conformance_test "index in the flattened tensor" do
     input = Nx.tensor([[1.5, -2.0, 4.25], [0.5, 8.0, -3.0]])
@@ -2828,6 +3228,51 @@ conformance_describe {Nx, :argmin, 2} do
 end
 
 conformance_describe {Nx, :argmax, 2} do
+  @tag :s32
+  conformance_test "scalar" do
+    assert_conforms(&Nx.argmax(&1, []), [Nx.tensor(4)], Nx.tensor(0, type: :s32))
+  end
+
+  @tag :s32
+  @tag :named_axes
+  conformance_test "axes and the low tie break" do
+    input =
+      Nx.tensor([[[4, 2, 3], [1, -5, 3]], [[6, 2, 3], [4, 8, 3]]], names: [:x, :y, :z])
+
+    for {opts, expected} <- [
+          {[axis: :z], Nx.tensor([[0, 2], [0, 1]], type: :s32, names: [:x, :y])},
+          {[axis: :y, tie_break: :low],
+           Nx.tensor([[0, 0, 0], [0, 1, 0]], type: :s32, names: [:x, :z])}
+        ] do
+      assert_conforms(&Nx.argmax(&1, opts), [input], expected)
+    end
+  end
+
+  @tag :s32
+  @tag :named_axes
+  conformance_test "high tie break with u32 indices" do
+    input =
+      Nx.tensor([[[4, 2, 3], [1, -5, 3]], [[6, 2, 3], [4, 8, 3]]], names: [:x, :y, :z])
+
+    assert_conforms(
+      &Nx.argmax(&1, axis: :y, tie_break: :high, type: :u32),
+      [input],
+      Nx.tensor([[0, 0, 1], [0, 1, 1]], type: :u32, names: [:x, :z])
+    )
+  end
+
+  @tag :s32
+  @tag :vectorized
+  conformance_test "vectorized axis" do
+    input = Nx.tensor([[1, 2, 3], [6, 5, 4]]) |> Nx.vectorize(:x)
+
+    assert_conforms(
+      &Nx.argmax(&1, axis: 0),
+      [input],
+      Nx.tensor([2, 0], type: :s32) |> Nx.vectorize(:x)
+    )
+  end
+
   @tag :f32
   conformance_test "index in the flattened tensor" do
     input = Nx.tensor([[1.5, -2.0, 4.25], [0.5, 8.0, -3.0]])
@@ -2909,6 +3354,37 @@ conformance_describe {Nx, :argmax, 2} do
 end
 
 conformance_describe {Nx, :median, 2} do
+  @tag :s32
+  conformance_test "scalar" do
+    assert_conforms(&Nx.median(&1, []), [Nx.tensor(42)], Nx.tensor(42, type: :s32))
+  end
+
+  @tag :s32
+  conformance_test "flattened tensor" do
+    assert_conforms(&Nx.median(&1, []), [Nx.iota({2, 3, 3})], Nx.tensor(8.5, type: :f32))
+  end
+
+  @tag :s32
+  @tag :named_axes
+  conformance_test "each axis of a named tensor" do
+    input = Nx.tensor([[1, 2, 3], [4, 5, 6]], names: [:x, :y])
+
+    for {axis, expected} <- [
+          {0, Nx.tensor([2.5, 3.5, 4.5], type: :f32, names: [:y])},
+          {:y, Nx.tensor([2, 5], type: :s32, names: [:x])}
+        ] do
+      assert_conforms(&Nx.median(&1, axis: axis), [input], expected)
+    end
+
+    input = Nx.iota({2, 2, 3}, names: [:x, :y, :z])
+
+    assert_conforms(
+      &Nx.median(&1, axis: :x),
+      [input],
+      Nx.tensor([[3.0, 4.0, 5.0], [6.0, 7.0, 8.0]], type: :f32, names: [:y, :z])
+    )
+  end
+
   @tag :f32
   conformance_test "all elements" do
     input = Nx.tensor([[1.5, -2.0, 4.25], [0.5, 8.0, -3.0], [2.0, 2.0, 7.0]])
@@ -2969,6 +3445,34 @@ conformance_describe {Nx, :median, 2} do
 end
 
 conformance_describe {Nx, :mode, 2} do
+  @tag :s32
+  conformance_test "scalar" do
+    assert_conforms(&Nx.mode(&1, []), [Nx.tensor(42)], Nx.tensor(42, type: :s32))
+  end
+
+  @tag :s32
+  conformance_test "single element matrix" do
+    assert_conforms(&Nx.mode(&1, []), [Nx.tensor([[1]])], Nx.tensor(1, type: :s32))
+  end
+
+  @tag :s32
+  conformance_test "matrix without an axis" do
+    input = Nx.tensor([[1, 2, 2, 3, 5], [1, 1, 76, 8, 1]])
+    assert_conforms(&Nx.mode(&1, []), [input], Nx.tensor(1, type: :s32))
+  end
+
+  @tag :s32
+  conformance_test "each axis of a matrix" do
+    input = Nx.tensor([[1, 2, 2, 3, 5], [1, 1, 76, 8, 1]])
+
+    for {axis, expected} <- [
+          {0, Nx.tensor([1, 1, 2, 3, 1], type: :s32)},
+          {1, Nx.tensor([2, 1], type: :s32)}
+        ] do
+      assert_conforms(&Nx.mode(&1, axis: axis), [input], expected)
+    end
+  end
+
   @tag :f32
   conformance_test "all elements" do
     input = Nx.tensor([[1.5, -2.0, 4.25], [0.5, 8.0, -3.0], [2.0, 2.0, 7.0]])
