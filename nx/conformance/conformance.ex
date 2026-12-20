@@ -10,7 +10,7 @@ defmodule Nx.Conformance do
         use Nx.Conformance,
           backend: MyBackend,
           compiler: MyCompiler,
-          skip: [{{Nx, :reduce, 4}, "callbacks are not supported"}],
+          exclude: [{{Nx, :reduce, 4}, "callbacks are not supported"}],
           overrides: [{{{Nx, :acosh, 1}, :f64}, [ulps: 1, equal_nan: false]}]
       end
 
@@ -18,11 +18,11 @@ defmodule Nx.Conformance do
   leave out the JIT tests. `:groups` defaults to `[:element_wise, :aggregation]`
   and `:async` defaults to `false`.
 
-  Each `:skip` entry pairs a selector with a reason. Select a tag, a group
+  Each `:exclude` entry pairs a selector with a reason. Select a tag, a group
   (`{:group, :aggregation}`), or a function (`{Nx, :atan2, 2}`). To narrow
   a function selector, pair it with a tag, a list of required tags, or an
   exact case name, such as `{{Nx, :atan2, 2}, "signed zeros"}`.
-  The suite does not define skipped tests, so they do not appear in the ExUnit
+  The suite does not define excluded tests, so they do not appear in the ExUnit
   report.
 
   `:overrides` pairs selectors with assertion options. Floating-point and
@@ -66,16 +66,16 @@ defmodule Nx.Conformance do
         module
       end
 
-    warn_unmatched(config.skip, modules, env)
+    warn_unmatched(config.exclude, modules, env)
   end
 
   @doc false
-  def warn_unmatched(skip, modules, env) do
-    matched = Enum.flat_map(modules, & &1.__conformance_matched_skips__())
-    stale = for {selector, _} <- skip, selector not in matched, do: selector
+  def warn_unmatched(exclude, modules, env) do
+    matched = Enum.flat_map(modules, & &1.__conformance_matched_excludes__())
+    stale = for {selector, _} <- exclude, selector not in matched, do: selector
 
     if stale != [] do
-      IO.warn("Nx.Conformance skip selectors matched no tests: #{inspect(stale)}", env)
+      IO.warn("Nx.Conformance exclude selectors matched no tests: #{inspect(stale)}", env)
     end
   end
 end
