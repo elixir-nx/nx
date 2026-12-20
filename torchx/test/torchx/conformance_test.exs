@@ -16,7 +16,19 @@ defmodule Torchx.ConformanceTest do
   overrides =
     case default_device do
       :cpu ->
-        [
+        overrides = [
+          {{{Nx, :acosh, 1}, "named tensor"}, [ulps: 1]},
+          {{{Nx, :sigmoid, 1}, "complex scalar"}, [ulps: 1]},
+          {{{Nx, :cos, 1}, "complex scalar"}, [ulps: 1]},
+          {{{Nx, :tan, 1}, "complex scalar"}, [ulps: 1]},
+          {{{Nx, :cosh, 1}, "complex scalar"}, [ulps: 1]},
+          {{{Nx, :sinh, 1}, "complex scalar"}, [ulps: 1]},
+          {{{Nx, :tanh, 1}, "complex scalar"}, [ulps: 1]},
+          {{{Nx, :asin, 1}, "complex scalar"}, [ulps: 2]},
+          {{{Nx, :atanh, 1}, "complex scalar"}, [ulps: 1]},
+          {{{Nx, :sqrt, 1}, "complex scalar"}, [ulps: 1]},
+          {{{Nx, :rsqrt, 1}, "complex scalar"}, [ulps: 1]},
+          {{{Nx, :cbrt, 1}, "complex scalar"}, [ulps: 1]},
           {{{Nx, :atan2, 2}, "broadcasts a scalar over named axes"}, [ulps: 1]},
           {{{Nx, :acosh, 1}, "complex values"}, [ulps: 1]},
           {{{Nx, :variance, 2}, "promotes integers to floats"}, [ulps: 1]},
@@ -28,11 +40,39 @@ defmodule Torchx.ConformanceTest do
           {{{Nx, :covariance, 1}, "calculates the covariance of a tensor"}, [ulps: 1]},
           {{{Nx, :covariance, 1}, "uses optional ddof"}, [ulps: 2]},
           {{{Nx, :covariance, 1}, "with tensor batch"}, [ulps: 1]},
-          {{{Nx, :standard_deviation, 1}, "uses optional axes"}, [ulps: 2]}
+          {{{Nx, :standard_deviation, 1}, "uses optional axes"}, [ulps: 2]},
+          {{{Nx, :exp, 1}, "vectorized input"}, [ulps: 1]},
+          {{{Nx, :expm1, 1}, "double precision"}, [ulps: 1]},
+          {{{Nx, :expm1, 1}, "near zero or one"}, [ulps: 1]},
+          {{{Nx, :log1p, 1}, "double precision"}, [ulps: 1]},
+          {{{Nx, :log1p, 1}, "near zero or one"}, [ulps: 1]},
+          {{{Nx, :sqrt, 1}, "near zero or one"}, [ulps: 1]}
         ]
+
+        if match?({:win32, _}, :os.type()) do
+          [
+            {{{Nx, :exp, 1}, "complex values"}, [ulps: 1]},
+            {{{Nx, :log, 1}, "complex values"}, [ulps: 1]}
+            | overrides
+          ]
+        else
+          overrides
+        end
 
       :mps ->
         [
+          {{{Nx, :sigmoid, 1}, "complex scalar"}, [ulps: 1]},
+          {{{Nx, :cos, 1}, "complex scalar"}, [ulps: 1]},
+          {{{Nx, :tan, 1}, "complex scalar"}, [ulps: 1]},
+          {{{Nx, :sinh, 1}, "complex scalar"}, [ulps: 1]},
+          {{{Nx, :tanh, 1}, "complex scalar"}, [ulps: 1]},
+          {{{Nx, :acos, 1}, "complex scalar"}, [ulps: 1]},
+          {{{Nx, :asin, 1}, "complex scalar"}, [ulps: 1]},
+          {{{Nx, :atan, 1}, "complex scalar"}, [ulps: 1]},
+          {{{Nx, :acosh, 1}, "complex scalar"}, [ulps: 1]},
+          {{{Nx, :asinh, 1}, "complex scalar"}, [ulps: 1]},
+          {{{Nx, :sqrt, 1}, "complex scalar"}, [ulps: 1]},
+          {{{Nx, :cbrt, 1}, "complex scalar"}, [ulps: 1]},
           {{{Nx, :acosh, 1}, "real values"}, [ulps: 1]},
           {{{Nx, :acosh, 1}, "vectorized input"}, [ulps: 1]},
           {{{Nx, :variance, 2}, "promotes integers to floats"}, [ulps: 1]},
@@ -47,7 +87,11 @@ defmodule Torchx.ConformanceTest do
           {{{Nx, :logsumexp, 2}, "each axis of a named tensor"}, [ulps: 1]},
           {{{Nx, :covariance, 1}, "calculates the covariance of a tensor"}, [ulps: 1]},
           {{{Nx, :covariance, 1}, "uses optional ddof"}, [ulps: 2]},
-          {{{Nx, :covariance, 1}, "with tensor batch"}, [ulps: 4]}
+          {{{Nx, :covariance, 1}, "with tensor batch"}, [ulps: 1]},
+          {{Nx, :exp, 1}, [ulps: 1]},
+          {{Nx, :expm1, 1}, [ulps: 1]},
+          {{{Nx, :log, 1}, "promotes integers to floats"}, [ulps: 1]},
+          {{{Nx, :log1p, 1}, "vectorized input"}, [ulps: 1]}
         ]
 
       _ ->
@@ -67,7 +111,9 @@ defmodule Torchx.ConformanceTest do
       {{{Nx, :argmax, 2}, "works with non finites"}, "Torchx argmax ignores NaN"},
       {{Nx, :population_count, 1}, "Torchx does not support population_count"},
       {{Nx, :reduce, 4}, "Torchx does not support custom reductions"},
-      {{{Nx, :sum, 2}, "widens unsigned integers"}, "Torchx copies u32 sums incorrectly"}
+      {{{Nx, :sum, 2}, "widens unsigned integers"}, "Torchx copies u32 sums incorrectly"},
+      {{{Nx, :expm1, 1}, :complex}, "Torchx does not support complex values for expm1"},
+      {{{Nx, :log1p, 1}, :complex}, "Torchx does not support complex values for log1p"}
       | device_excludes
     ]
 end

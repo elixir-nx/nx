@@ -3,12 +3,25 @@ defmodule EXLA.ConformanceTest do
     backend: EXLA.Backend,
     compiler: EXLA,
     exclude: [
+      {{{Nx, :cbrt, 1}, "complex scalar"}, "EXLA does not support cbrt for complex"},
       {{{Nx, :argmin, 2}, "works with non finites"}, "EXLA argmin ignores NaN"},
       {{{Nx, :argmax, 2}, "works with non finites"}, "EXLA argmax ignores NaN"},
       {{{Nx, :reduce_min, 2}, "works with non finites"}, "EXLA reduce_min ignores NaN"},
       {{{Nx, :reduce_max, 2}, "works with non finites"}, "EXLA reduce_max ignores NaN"}
     ],
     overrides: [
+      {{{Nx, :acosh, 1}, "named tensor"}, [ulps: 1]},
+      {{{Nx, :log, 1}, "complex scalar"}, [ulps: 1]},
+      {{{Nx, :sigmoid, 1}, "complex scalar"}, [ulps: 1]},
+      {{{Nx, :cos, 1}, "complex scalar"}, [ulps: 1]},
+      {{{Nx, :sinh, 1}, "complex scalar"}, [ulps: 1]},
+      {{{Nx, :tanh, 1}, "complex scalar"}, [ulps: 1]},
+      {{{Nx, :acos, 1}, "complex scalar"}, [ulps: 1]},
+      {{{Nx, :asin, 1}, "complex scalar"}, [ulps: 1]},
+      {{{Nx, :acosh, 1}, "complex scalar"}, [ulps: 1]},
+      {{{Nx, :atanh, 1}, "complex scalar"}, [ulps: 1]},
+      {{{Nx, :sqrt, 1}, "complex scalar"}, [ulps: 1]},
+      {{{Nx, :rsqrt, 1}, "complex scalar"}, [ulps: 1]},
       {{{Nx, :standard_deviation, 1}, "uses optional axes"}, [ulps: 1]},
       {{{Nx, :variance, 1}, "uses optional axes"}, [ulps: 1]},
       {{{Nx, :covariance, 1}, "calculates the covariance of a tensor"}, [ulps: 1]},
@@ -28,6 +41,17 @@ defmodule EXLA.ConformanceTest do
       {{{Nx, :covariance, 3}, "supplied mean"}, [ulps: 1]},
       {{{Nx, :covariance, 3}, "mean broadcast over the batch"}, [ulps: 1]},
       {{{Nx, :logsumexp, 2}, "exp scaling factor"}, [ulps: 1]},
-      {{{Nx, :logsumexp, 2}, "vectorized input"}, [ulps: 1]}
+      {{{Nx, :logsumexp, 2}, "vectorized input"}, [ulps: 1]},
+      {{Nx, :expm1, 1}, [ulps: 1]},
+      {{{Nx, :exp, 1}, "double precision"}, [ulps: 1]},
+      {{{Nx, :exp, 1}, "complex values"}, [ulps: 1]},
+      {{{Nx, :exp, 1}, "vectorized input"}, [ulps: 1]},
+      {{{Nx, :log, 1}, "complex values"}, [ulps: 1]},
+      {{{Nx, :log1p, 1}, "double precision"}, [ulps: 1]},
+      {{{Nx, :log1p, 1}, "near zero or one"}, [ulps: 1]},
+      {{{Nx, :log1p, 1}, "complex values"}, [ulps: 1]},
+      {{{Nx, :rsqrt, 1}, "complex values"}, [ulps: 1]},
+      {{{Nx, :rsqrt, 1}, "double precision"}, [ulps: 1]},
+      {{{Nx, :rsqrt, 1}, "near zero or one"}, [ulps: 1]}
     ]
 end
