@@ -1,3 +1,9 @@
+{:ok, _modules, _diagnostics} =
+  Nx.Testing.conformance_path()
+  |> Path.join("*.ex")
+  |> Path.wildcard()
+  |> Kernel.ParallelCompiler.compile(return_diagnostics: true)
+
 target = System.get_env("EXLA_TARGET", "host")
 client = EXLAHelpers.client()
 

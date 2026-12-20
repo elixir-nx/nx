@@ -1,3 +1,9 @@
+{:ok, _modules, _diagnostics} =
+  Nx.Testing.conformance_path()
+  |> Path.join("*.ex")
+  |> Path.wildcard()
+  |> Kernel.ParallelCompiler.compile(return_diagnostics: true)
+
 default_device = System.get_env("TORCHX_DEFAULT_DEVICE", "cpu") |> String.to_existing_atom()
 
 Application.put_env(:nx, :default_backend, {Torchx.Backend, device: default_device})
