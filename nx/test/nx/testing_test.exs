@@ -5,6 +5,15 @@ defmodule Nx.TestingTest do
 
   doctest Nx.Testing
 
+  describe "conformance_path/0" do
+    test "points to the directory with the conformance sources" do
+      path = conformance_path()
+      assert Path.type(path) == :absolute
+      assert File.regular?(Path.join(path, "conformance.ex"))
+      refute String.contains?(path, "/lib/")
+    end
+  end
+
   describe "assert_all_close/3" do
     test "passes on bit-identical tensors" do
       a = Nx.tensor([1.0, 2.0, 3.0])

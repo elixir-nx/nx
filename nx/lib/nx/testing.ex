@@ -14,6 +14,25 @@ defmodule Nx.Testing do
 
   alias Nx.Defn.Composite
 
+  @conformance_path Path.expand("../../conformance", __DIR__)
+
+  @doc """
+  Returns the directory with the `Nx.Conformance` source files.
+
+  The conformance suite is not part of the compiled `:nx` application.
+  A library that tests an Nx backend or compiler compiles the files in
+  its test setup, for example in `test/test_helper.exs`:
+
+      {:ok, _modules, _diagnostics} =
+        Nx.Testing.conformance_path()
+        |> Path.join("*.ex")
+        |> Path.wildcard()
+        |> Kernel.ParallelCompiler.compile(return_diagnostics: true)
+
+  A test module can then `use Nx.Conformance`.
+  """
+  def conformance_path, do: @conformance_path
+
   @doc """
   Asserts that two tensors are exactly equal.
 
