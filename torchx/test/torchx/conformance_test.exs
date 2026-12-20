@@ -12,8 +12,9 @@ defmodule Torchx.ConformanceTest do
     case default_device do
       :cpu ->
         [
+          {{{Nx, :atan2, 2}, "broadcasts a scalar over named axes"}, [ulps: 1]},
           {{{Nx, :acosh, 1}, "complex values"}, [ulps: 1]},
-          {{{Nx, :atan2, 2}, "broadcasts a scalar over named axes"}, [ulps: 1]}
+          {{{Nx, :mean, 2}, "averages repeated tenths"}, [ulps: 2]}
         ]
 
       :mps ->
@@ -30,8 +31,14 @@ defmodule Torchx.ConformanceTest do
     backend: {Torchx.Backend, device: default_device},
     overrides: overrides,
     exclude: [
+      {{{Nx, :product, 1}, "does not overflow"}, "Torchx copies u32 results incorrectly"},
+      {{{Nx, :product, 1}, "computes the product across types"},
+       "Torchx copies u32 results incorrectly"},
+      {{{Nx, :sum, 1}, "does not overflow"}, "Torchx copies u32 results incorrectly"},
+      {{{Nx, :sum, 1}, "computes the sum across types"}, "Torchx copies u32 results incorrectly"},
       {{Nx, :population_count, 1}, "Torchx does not support population_count"},
-      {{Nx, :reduce, 4}, "Torchx does not support custom reductions"}
+      {{Nx, :reduce, 4}, "Torchx does not support custom reductions"},
+      {{{Nx, :sum, 2}, "widens unsigned integers"}, "Torchx copies u32 sums incorrectly"}
       | device_excludes
     ]
 end
