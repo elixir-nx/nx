@@ -65,7 +65,9 @@ defmodule EXLA.MixProject do
     ]
   end
 
-  defp elixirc_paths(:test), do: ~w(lib test/support)
+  defp elixirc_paths(:test),
+    do: ["lib", "test/support", Path.expand("../nx/conformance", __DIR__)]
+
   defp elixirc_paths(_), do: ~w(lib)
 
   defp deps do

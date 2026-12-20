@@ -35,7 +35,7 @@ defmodule Nx.MixProject do
     ]
   end
 
-  defp elixirc_paths(:test), do: ~w(lib test/support)
+  defp elixirc_paths(:test), do: ~w(lib test/support conformance)
   defp elixirc_paths(_), do: ~w(lib)
 
   defp deps do
@@ -52,6 +52,7 @@ defmodule Nx.MixProject do
     [
       maintainers: ["Sean Moriarity", "José Valim", "Paulo Valente"],
       licenses: ["Apache-2.0"],
+      files: ~w(lib conformance .formatter.exs mix.exs README.md CHANGELOG.md LICENSE),
       links: %{"GitHub" => @source_url}
     ]
   end

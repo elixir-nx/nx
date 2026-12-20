@@ -15,13 +15,15 @@ defmodule Nx.Conformance do
       end
 
   `:backend` accepts a module or `{module, options}`. Omit `:compiler` to
-  skip JIT tests. `:groups` defaults to `[:element_wise, :aggregation]`
+  leave out the JIT tests. `:groups` defaults to `[:element_wise, :aggregation]`
   and `:async` defaults to `false`.
 
   Each `:skip` entry pairs a selector with a reason. Select a tag, a group
   (`{:group, :aggregation}`), or a function (`{Nx, :atan2, 2}`). To narrow
   a function selector, pair it with a tag, a list of required tags, or an
   exact case name, such as `{{Nx, :atan2, 2}, "signed zeros"}`.
+  The suite does not define skipped tests, so they do not appear in the ExUnit
+  report.
 
   `:overrides` pairs selectors with assertion options. Floating-point and
   complex comparisons default to `ulps: 0, equal_nan: true`. For each test,
@@ -35,7 +37,7 @@ defmodule Nx.Conformance do
 
   @doc false
   def groups do
-    [element_wise: Nx.Conformance.ElementWise, aggregation: Nx.Conformance.Aggregation]
+    [:element_wise, :aggregation]
   end
 
   defmacro __using__(opts) do
@@ -48,9 +50,8 @@ defmodule Nx.Conformance do
   @doc false
   def define_tests(env, config) do
     modules =
-      for key <- config.groups do
-        group = Keyword.fetch!(groups(), key)
-        module = Module.concat(env.module, List.last(Module.split(group)))
+      for group <- config.groups do
+        module = Module.concat(env.module, group |> Atom.to_string() |> Macro.camelize())
 
         body =
           quote do
@@ -58,7 +59,7 @@ defmodule Nx.Conformance do
               async: unquote(config.async),
               config: unquote(Macro.escape(config))
 
-            use unquote(group)
+            include_group(unquote(group))
           end
 
         Module.create(module, body, Macro.Env.location(env))
