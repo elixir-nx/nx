@@ -786,6 +786,12 @@ defmodule Torchx.NxTest do
   end
 
   describe "pad" do
+    test "uses the pad value between elements and at the edges" do
+      Nx.tensor([1, 2, 3])
+      |> Nx.pad(0.5, [{1, 0, 2}])
+      |> assert_equal(Nx.tensor([0.5, 1.0, 0.5, 0.5, 2.0, 0.5, 0.5, 3.0]))
+    end
+
     test "pads in the merged type of tensor and pad value" do
       Nx.tensor([1])
       |> Nx.pad(0.5, [{1, 0, 0}])

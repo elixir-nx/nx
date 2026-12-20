@@ -1432,14 +1432,14 @@ defmodule Torchx.Backend do
         |> List.flatten()
 
       tensor_tx
-      |> pad_internal(input_config)
+      |> pad_internal(input_config, constant_tx)
       |> slice_negative_padding(input_config)
       |> Torchx.pad(constant_tx, config)
       |> to_nx(out)
     end
   end
 
-  defp pad_internal(t_tx, input_config) do
+  defp pad_internal(t_tx, input_config, constant_tx \\ nil) do
     pad_sizes = Enum.map(input_config, &elem(&1, 2))
 
     if Enum.all?(pad_sizes, &(&1 == 0)) do
@@ -1462,7 +1462,7 @@ defmodule Torchx.Backend do
 
       t_tx
       |> Torchx.reshape(expanded_shape)
-      |> pad_zero(pads)
+      |> pad_with_value(pads, constant_tx)
       |> Torchx.reshape(shape_after_pad)
       |> torchx_slice(
         shape_after_pad,
@@ -1472,6 +1472,9 @@ defmodule Torchx.Backend do
       )
     end
   end
+
+  defp pad_with_value(t_tx, pads, nil), do: pad_zero(t_tx, pads)
+  defp pad_with_value(t_tx, pads, constant_tx), do: Torchx.pad(t_tx, constant_tx, pads)
 
   defp pad_zero({device, _} = t_tx, pads) do
     pad_value = Torchx.scalar_tensor(0, Torchx.scalar_type(t_tx), device)
