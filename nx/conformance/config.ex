@@ -16,7 +16,7 @@ defmodule Nx.Conformance.Config do
         compiler: nil,
         groups: groups,
         async: false,
-        skip: [],
+        exclude: [],
         overrides: []
       )
       |> Map.new()
@@ -42,11 +42,11 @@ defmodule Nx.Conformance.Config do
 
     unless is_boolean(config.async), do: raise(ArgumentError, "expected :async to be a boolean")
 
-    skip = entries!(config.skip, :skip)
+    exclude = entries!(config.exclude, :exclude)
 
-    for {selector, reason} <- skip do
+    for {selector, reason} <- exclude do
       unless valid_selector?(selector) and is_binary(reason) and reason != "" do
-        raise ArgumentError, "invalid skip selector or reason: #{inspect({selector, reason})}"
+        raise ArgumentError, "invalid exclude selector or reason: #{inspect({selector, reason})}"
       end
     end
 
@@ -60,7 +60,7 @@ defmodule Nx.Conformance.Config do
         {selector, validate_override!(opts)}
       end
 
-    %{config | skip: skip, overrides: Enum.sort_by(overrides, &priority/1, :desc)}
+    %{config | exclude: exclude, overrides: Enum.sort_by(overrides, &priority/1, :desc)}
   end
 
   defp exports?(module, name, arity) do
@@ -117,8 +117,8 @@ defmodule Nx.Conformance.Config do
 
   def dtype(tags), do: Enum.find(@types, &tags[&1])
 
-  def match_skip(config, mfa, case_name, tags) do
-    for {selector, _} = entry <- config.skip,
+  def match_exclude(config, mfa, case_name, tags) do
+    for {selector, _} = entry <- config.exclude,
         matches?(selector, mfa, case_name, tags),
         do: entry
   end

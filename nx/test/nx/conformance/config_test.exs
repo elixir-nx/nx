@@ -42,12 +42,12 @@ defmodule Nx.Conformance.ConfigTest do
           {@atan2, [:f64, 1]},
           {Nx, :atan2, -1}
         ] do
-      assert_raise ArgumentError, fn -> config(skip: [{selector, "reason"}]) end
+      assert_raise ArgumentError, fn -> config(exclude: [{selector, "reason"}]) end
       assert_raise ArgumentError, fn -> config(overrides: [{selector, [ulps: 2]}]) end
     end
 
-    assert_raise ArgumentError, fn -> config(skip: [jit: true]) end
-    assert_raise ArgumentError, fn -> config(skip: [:jit]) end
+    assert_raise ArgumentError, fn -> config(exclude: [jit: true]) end
+    assert_raise ArgumentError, fn -> config(exclude: [:jit]) end
     assert_raise ArgumentError, fn -> config(overrides: [unknown: [ulps: 1]]) end
   end
 
@@ -70,8 +70,8 @@ defmodule Nx.Conformance.ConfigTest do
       {@atan2, "zeros"}
     ]
 
-    skip = for selector <- matching ++ other, do: {selector, "reason"}
-    matches = Config.match_skip(config(skip: skip), @atan2, "signed zeros", @tags)
+    exclude = for selector <- matching ++ other, do: {selector, "reason"}
+    matches = Config.match_exclude(config(exclude: exclude), @atan2, "signed zeros", @tags)
     assert Enum.map(matches, &elem(&1, 0)) == matching
   end
 
@@ -175,7 +175,7 @@ defmodule Nx.Conformance.ConfigTest do
     end
   end
 
-  @skip [
+  @exclude [
     {{@atan2, "signed zeros"}, "signed zero is unsupported"},
     {:signed_zero, "overlaps the case selector"},
     {:callback_fun, "callbacks are unsupported"},
@@ -183,7 +183,7 @@ defmodule Nx.Conformance.ConfigTest do
     {:also_missing, "also unused"}
   ]
 
-  config = Config.validate!(backend: Nx.BinaryBackend, skip: @skip)
+  config = Config.validate!(backend: Nx.BinaryBackend, exclude: @exclude)
 
   defmodule ElementWise do
     use Nx.Conformance.Case, config: config, register: false
@@ -201,7 +201,7 @@ defmodule Nx.Conformance.ConfigTest do
     include_group(:aggregation)
   end
 
-  defmodule Unskipped do
+  defmodule Unexcluded do
     use Nx.Conformance.Case,
       config: Config.validate!(backend: Nx.BinaryBackend, compiler: Nx.Defn.Evaluator),
       register: false
@@ -217,7 +217,7 @@ defmodule Nx.Conformance.ConfigTest do
   end
 
   test "generates tags before ExUnit runs setup" do
-    tags = Enum.map(Unskipped.__ex_unit__().tests, & &1.tags)
+    tags = Enum.map(Unexcluded.__ex_unit__().tests, & &1.tags)
     signed = Enum.find(tags, & &1[:signed_zero])
     assert signed.group == :element_wise
     assert signed.mfa == @atan2
@@ -229,7 +229,7 @@ defmodule Nx.Conformance.ConfigTest do
     refute Enum.any?(tags, & &1[:skip])
   end
 
-  test "does not define skipped tests or leak their tags" do
+  test "does not define excluded tests or leak their tags" do
     tests = ElementWise.__ex_unit__().tests ++ Aggregation.__ex_unit__().tests
     tags = Enum.map(tests, & &1.tags)
 
@@ -237,16 +237,16 @@ defmodule Nx.Conformance.ConfigTest do
     refute Enum.any?(tests, &(&1.name == :"test Nx.atan2/2 signed zeros"))
     assert Enum.any?(tests, &(&1.name == :"test Nx.atan2/2 all four quadrants"))
 
-    assert length(Unskipped.__ex_unit__().tests) > length(ElementWise.__ex_unit__().tests)
+    assert length(Unexcluded.__ex_unit__().tests) > length(ElementWise.__ex_unit__().tests)
   end
 
   test "warns once for stale selectors across both groups" do
     output =
       ExUnit.CaptureIO.capture_io(:stderr, fn ->
-        Nx.Conformance.warn_unmatched(@skip, [ElementWise, Aggregation], __ENV__)
+        Nx.Conformance.warn_unmatched(@exclude, [ElementWise, Aggregation], __ENV__)
       end)
 
-    assert output =~ "skip selectors matched no tests: [:missing, :also_missing]"
+    assert output =~ "exclude selectors matched no tests: [:missing, :also_missing]"
   end
 
   test "JIT tests trace the target function with tensor arguments" do

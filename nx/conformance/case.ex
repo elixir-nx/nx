@@ -11,7 +11,7 @@ defmodule Nx.Conformance.Case do
       import Nx.Testing
 
       @conformance_config unquote(opts)[:config]
-      Module.register_attribute(__MODULE__, :conformance_matched_skips, accumulate: true)
+      Module.register_attribute(__MODULE__, :conformance_matched_excludes, accumulate: true)
       @before_compile Nx.Conformance.Case
 
       setup tags do
@@ -83,28 +83,28 @@ defmodule Nx.Conformance.Case do
       Module.put_attribute(module, :tag, dtype: dtype, nx_fun_type: {tags.nx_fun, dtype})
     end
 
-    matches = Config.match_skip(config, tags.nx_fun, tags.conformance_case, tags)
+    matches = Config.match_exclude(config, tags.nx_fun, tags.conformance_case, tags)
 
     for {selector, _reason} <- matches do
-      Module.put_attribute(module, :conformance_matched_skips, selector)
+      Module.put_attribute(module, :conformance_matched_excludes, selector)
     end
 
-    skip? = matches != [] or (tags[:jit] && is_nil(config.compiler))
+    exclude? = matches != [] or (tags[:jit] && is_nil(config.compiler))
 
-    if skip? do
+    if exclude? do
       # Drop the pending tags so they do not apply to the next test.
       Module.delete_attribute(module, :tag)
-      :skip
+      :exclude
     else
       :run
     end
   end
 
   defmacro __before_compile__(env) do
-    matched = Module.get_attribute(env.module, :conformance_matched_skips) |> Enum.uniq()
+    matched = Module.get_attribute(env.module, :conformance_matched_excludes) |> Enum.uniq()
 
     quote do
-      def __conformance_matched_skips__, do: unquote(Macro.escape(matched))
+      def __conformance_matched_excludes__, do: unquote(Macro.escape(matched))
     end
   end
 end
