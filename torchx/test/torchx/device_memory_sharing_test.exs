@@ -25,8 +25,9 @@ defmodule Torchx.DeviceMemorySharingTest do
                )
 
       assert t1.data.ref != t2.data.ref
-      # Read t2 first so t1, which owns the memory, stays reachable.
-      assert Nx.to_binary(t2) == Nx.to_binary(t1)
+      # Save t1 to the process dictionary to ensure it lives until the process ends
+      Process.put(:t1, t1)
+      assert Nx.to_binary(t1) == Nx.to_binary(t2)
     end
   end
 
