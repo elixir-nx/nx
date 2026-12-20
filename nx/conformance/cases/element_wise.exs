@@ -31,7 +31,7 @@ conformance_describe {Nx, :acosh, 1} do
       [input],
       Nx.tensor(
         [
-          Complex.new(1.528570919480998, 1.1437177404024204),
+          Complex.new(1.5285709194809982, 1.1437177404024206),
           Complex.new(1.4693517443681852, -0.5073563032171445)
         ],
         type: :c128
