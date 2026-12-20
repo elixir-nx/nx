@@ -25,7 +25,8 @@ defmodule Torchx.DeviceMemorySharingTest do
                )
 
       assert t1.data.ref != t2.data.ref
-      assert Nx.to_binary(t1) == Nx.to_binary(t2)
+      # Read t2 first so t1, which owns the memory, stays reachable.
+      assert Nx.to_binary(t2) == Nx.to_binary(t1)
     end
   end
 
@@ -171,10 +172,10 @@ defmodule Torchx.DeviceMemorySharingTest do
 
     t2 = Nx.from_pointer({TB, device: :cpu}, pointer, t.type, t.shape)
 
-    # Evaluate into bound vars so both tensors stay reachable across the
-    # comparison (from_blob views do not keep the exporter storage alive).
-    exported = Nx.to_flat_list(t)
+    # from_blob views do not keep the exporter storage alive, and the VM
+    # may collect t after its last use. Read t2 first so t stays reachable.
     imported = Nx.to_flat_list(t2)
+    exported = Nx.to_flat_list(t)
 
     assert exported == [0, 3, 1, 4, 2, 5]
     assert imported == exported
