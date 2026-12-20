@@ -4,7 +4,7 @@ defmodule Nx.Conformance.Assertions do
   import ExUnit.Assertions
   import Nx.Testing
 
-  def reference(fun) do
+  def on_host(fun) do
     Nx.with_default_backend(Nx.BinaryBackend, fn ->
       previous = Nx.Defn.default_options(compiler: Nx.Defn.Evaluator)
 
@@ -16,13 +16,7 @@ defmodule Nx.Conformance.Assertions do
     end)
   end
 
-  def assert_conforms(fun, args, opts \\ []) do
-    {expected, inputs} =
-      reference(fn ->
-        inputs = Enum.map(args, &to_host/1)
-        {apply(fun, inputs), inputs}
-      end)
-
+  def assert_conforms(fun, args, expected, opts \\ []) do
     target =
       if opts[:jit] do
         Nx.Defn.jit(fun, compiler: Keyword.fetch!(Nx.Defn.default_options(), :compiler))
@@ -32,15 +26,16 @@ defmodule Nx.Conformance.Assertions do
 
     actual = apply(target, args)
 
-    reference(fn ->
+    on_host(fn ->
       actual = to_host(actual)
+      expected = to_host(expected)
       assert_metadata(actual, expected)
 
       if Nx.Type.integer?(expected.type) do
         assert_equal(actual, expected)
       else
         assert_all_close(actual, expected,
-          input: List.to_tuple(inputs),
+          input: args |> Enum.map(&to_host/1) |> List.to_tuple(),
           equal_nan: Nx.Conformance.Config.equal_nan?()
         )
       end
