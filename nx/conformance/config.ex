@@ -7,7 +7,7 @@ defmodule Nx.Conformance.Config do
   @equal_nan_key {__MODULE__, :equal_nan}
 
   def validate!(opts) do
-    groups = Keyword.keys(Nx.Conformance.groups())
+    groups = Nx.Conformance.groups()
 
     config =
       opts

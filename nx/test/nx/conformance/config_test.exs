@@ -187,7 +187,7 @@ defmodule Nx.Conformance.ConfigTest do
 
   defmodule ElementWise do
     use Nx.Conformance.Case, config: config, register: false
-    use Nx.Conformance.ElementWise
+    include_group(:element_wise)
 
     conformance_describe "custom description", {Nx, :atan2, 2} do
       conformance_test "custom case" do
@@ -198,19 +198,26 @@ defmodule Nx.Conformance.ConfigTest do
 
   defmodule Aggregation do
     use Nx.Conformance.Case, config: config, register: false
-    use Nx.Conformance.Aggregation
+    include_group(:aggregation)
+  end
+
+  defmodule Unskipped do
+    use Nx.Conformance.Case,
+      config: Config.validate!(backend: Nx.BinaryBackend, compiler: Nx.Defn.Evaluator),
+      register: false
+
+    include_group(:element_wise)
   end
 
   test "uses the formatted MFA unless the caller supplies a description" do
     tests = ElementWise.__ex_unit__().tests
-    assert Enum.any?(tests, &(&1.name == :"test Nx.atan2/2 signed zeros"))
+    assert Enum.any?(tests, &(&1.name == :"test Nx.atan2/2 all four quadrants"))
     custom = Enum.find(tests, &(&1.name == :"test custom description custom case"))
     assert custom.tags.nx_fun == @atan2
   end
 
-  test "generates tags and skip reasons before ExUnit runs setup" do
-    tests = ElementWise.__ex_unit__().tests ++ Aggregation.__ex_unit__().tests
-    tags = Enum.map(tests, & &1.tags)
+  test "generates tags before ExUnit runs setup" do
+    tags = Enum.map(Unskipped.__ex_unit__().tests, & &1.tags)
     signed = Enum.find(tags, & &1[:signed_zero])
     assert signed.group == :element_wise
     assert signed.mfa == @atan2
@@ -219,15 +226,18 @@ defmodule Nx.Conformance.ConfigTest do
     assert signed.dtype == :f64
     assert signed.case_name == "signed zeros"
     assert signed.conformance_case == "signed zeros"
+    refute Enum.any?(tags, & &1[:skip])
+  end
 
-    for tag <- tags do
-      cond do
-        tag[:signed_zero] -> assert tag.skip == "signed zero is unsupported"
-        tag[:callback_fun] -> assert tag.skip == "callbacks are unsupported"
-        tag[:jit] -> assert tag.skip == "no compiler configured"
-        true -> refute tag[:skip]
-      end
-    end
+  test "does not define skipped tests or leak their tags" do
+    tests = ElementWise.__ex_unit__().tests ++ Aggregation.__ex_unit__().tests
+    tags = Enum.map(tests, & &1.tags)
+
+    refute Enum.any?(tags, &(&1[:signed_zero] || &1[:callback_fun] || &1[:jit] || &1[:skip]))
+    refute Enum.any?(tests, &(&1.name == :"test Nx.atan2/2 signed zeros"))
+    assert Enum.any?(tests, &(&1.name == :"test Nx.atan2/2 all four quadrants"))
+
+    assert length(Unskipped.__ex_unit__().tests) > length(ElementWise.__ex_unit__().tests)
   end
 
   test "warns once for stale selectors across both groups" do

@@ -20,6 +20,25 @@ defmodule Nx.Conformance.Case do
     end
   end
 
+  @cases_path Path.expand("cases", __DIR__)
+
+  @doc """
+  Defines the tests of a conformance group in the calling module.
+
+  The group's cases live in `cases/<group>.exs`. The file is compiled in
+  the caller, so the cases can use the macros imported by this module.
+  """
+  defmacro include_group(group) when is_atom(group) do
+    path = Path.join(@cases_path, "#{group}.exs")
+    quoted = path |> File.read!() |> Code.string_to_quoted!(file: path)
+
+    quote do
+      @external_resource unquote(path)
+      @moduletag group: unquote(group)
+      unquote(quoted)
+    end
+  end
+
   def setup_defaults(config, tags) do
     Nx.default_backend(config.backend)
     Nx.Defn.default_options(compiler: config.compiler || Nx.Defn.Evaluator)
@@ -42,10 +61,11 @@ defmodule Nx.Conformance.Case do
   defmacro conformance_test(case_name, do: block) do
     quote do
       @tag conformance_case: unquote(case_name), case_name: unquote(case_name)
-      Nx.Conformance.Case.tag_test(__MODULE__, @conformance_config)
 
-      test unquote(case_name) do
-        unquote(block)
+      if Nx.Conformance.Case.tag_test(__MODULE__, @conformance_config) == :run do
+        test unquote(case_name) do
+          unquote(block)
+        end
       end
     end
   end
@@ -69,14 +89,14 @@ defmodule Nx.Conformance.Case do
       Module.put_attribute(module, :conformance_matched_skips, selector)
     end
 
-    case matches do
-      [{_, reason} | _] ->
-        Module.put_attribute(module, :tag, skip: reason)
+    skip? = matches != [] or (tags[:jit] && is_nil(config.compiler))
 
-      [] ->
-        if tags[:jit] && is_nil(config.compiler) do
-          Module.put_attribute(module, :tag, skip: "no compiler configured")
-        end
+    if skip? do
+      # Drop the pending tags so they do not apply to the next test.
+      Module.delete_attribute(module, :tag)
+      :skip
+    else
+      :run
     end
   end
 
