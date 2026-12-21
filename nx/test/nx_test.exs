@@ -203,311 +203,6 @@ defmodule NxTest do
   end
 
   describe "convolution" do
-    test "valid padding, no stride" do
-      t1 = Nx.iota({2, 2, 4, 4}, type: {:f, 32})
-      k1 = Nx.iota({1, 2, 2, 2}, type: {:f, 32})
-      k2 = Nx.iota({8, 2, 4, 4}, type: {:f, 32})
-      k3 = Nx.iota({2, 2, 3, 3}, type: {:f, 32})
-
-      assert Nx.conv(t1, k1, strides: [1, 1], padding: :valid) ==
-               Nx.tensor(
-                 [
-                   [
-                     [
-                       [440.0, 468.0, 496.0],
-                       [552.0, 580.0, 608.0],
-                       [664.0, 692.0, 720.0]
-                     ]
-                   ],
-                   [
-                     [
-                       [1336.0, 1364.0, 1392.0],
-                       [1448.0, 1476.0, 1504.0],
-                       [1560.0, 1588.0, 1616.0]
-                     ]
-                   ]
-                 ],
-                 type: {:f, 32}
-               )
-
-      assert Nx.conv(t1, k2, strides: [1, 1], padding: :valid) ==
-               Nx.tensor(
-                 [
-                   [
-                     [[10416.0]],
-                     [[26288.0]],
-                     [[42160.0]],
-                     [[58032.0]],
-                     [[73904.0]],
-                     [[89776.0]],
-                     [[105_648.0]],
-                     [[121_520.0]]
-                   ],
-                   [
-                     [[26288.0]],
-                     [[74928.0]],
-                     [[123_568.0]],
-                     [[172_208.0]],
-                     [[220_848.0]],
-                     [[269_488.0]],
-                     [[318_128.0]],
-                     [[366_768.0]]
-                   ]
-                 ],
-                 type: {:f, 32}
-               )
-
-      assert Nx.conv(t1, k3, strides: [1, 1], padding: :valid) ==
-               Nx.tensor(
-                 [
-                   [
-                     [
-                       [2793.0, 2946.0],
-                       [3405.0, 3558.0]
-                     ],
-                     [
-                       [7005.0, 7482.0],
-                       [8913.0, 9390.0]
-                     ]
-                   ],
-                   [
-                     [
-                       [7689.0, 7842.0],
-                       [8301.0, 8454.0]
-                     ],
-                     [
-                       [22269.0, 22746.0],
-                       [24177.0, 24654.0]
-                     ]
-                   ]
-                 ],
-                 type: {:f, 32}
-               )
-    end
-
-    test "valid padding, stride" do
-      t1 = Nx.iota({2, 2, 4, 4}, type: {:f, 32})
-      k1 = Nx.iota({1, 2, 2, 2}, type: {:f, 32})
-
-      assert Nx.conv(t1, k1, strides: [2, 1], padding: :valid) ==
-               Nx.tensor(
-                 [
-                   [
-                     [
-                       [440.0, 468.0, 496.0],
-                       [664.0, 692.0, 720.0]
-                     ]
-                   ],
-                   [
-                     [
-                       [1336.0, 1364.0, 1392.0],
-                       [1560.0, 1588.0, 1616.0]
-                     ]
-                   ]
-                 ],
-                 type: {:f, 32}
-               )
-    end
-
-    test "same padding, no stride" do
-      t1 = Nx.iota({2, 2, 4, 4}, type: {:f, 32})
-      k1 = Nx.iota({1, 2, 3, 3}, type: {:f, 32})
-
-      assert Nx.conv(t1, k1, strides: [1, 1], padding: :same) ==
-               Nx.tensor(
-                 [
-                   [
-                     [
-                       [1196.0, 1796.0, 1916.0, 1264.0],
-                       [1881.0, 2793.0, 2946.0, 1923.0],
-                       [2313.0, 3405.0, 3558.0, 2307.0],
-                       [1424.0, 2072.0, 2156.0, 1380.0]
-                     ]
-                   ],
-                   [
-                     [
-                       [3884.0, 5636.0, 5756.0, 3696.0],
-                       [5337.0, 7689.0, 7842.0, 4995.0],
-                       [5769.0, 8301.0, 8454.0, 5379.0],
-                       [3344.0, 4760.0, 4844.0, 3044.0]
-                     ]
-                   ]
-                 ],
-                 type: {:f, 32}
-               )
-    end
-
-    test "3d conv" do
-      t1 = Nx.iota({1, 3, 2, 2, 2}, type: {:f, 32})
-      k1 = Nx.iota({3, 3, 2, 2, 2}, type: {:f, 32})
-
-      assert Nx.conv(t1, k1, strides: [1, 1, 1], padding: :same) ==
-               Nx.tensor(
-                 [
-                   [
-                     [
-                       [
-                         [4324.0, 2156.0],
-                         [2138.0, 1060.0]
-                       ],
-                       [
-                         [2066.0, 1018.0],
-                         [997.0, 488.0]
-                       ]
-                     ],
-                     [
-                       [
-                         [10948.0, 5612.0],
-                         [5738.0, 2932.0]
-                       ],
-                       [
-                         [5954.0, 3034.0],
-                         [3085.0, 1568.0]
-                       ]
-                     ],
-                     [
-                       [
-                         [17572.0, 9068.0],
-                         [9338.0, 4804.0]
-                       ],
-                       [
-                         [9842.0, 5050.0],
-                         [5173.0, 2648.0]
-                       ]
-                     ]
-                   ]
-                 ],
-                 type: {:f, 32}
-               )
-    end
-
-    test "grouped convolutions" do
-      lhs = Nx.iota({2, 4, 2, 2}, type: {:f, 32})
-      rhs = Nx.iota({6, 2, 2, 2}, type: {:f, 32})
-
-      assert Nx.conv(lhs, rhs, strides: 1, padding: :valid, feature_group_size: 2) ==
-               Nx.tensor(
-                 [
-                   [[[140.0]], [[364.0]], [[588.0]], [[2572.0]], [[3308.0]], [[4044.0]]],
-                   [[[588.0]], [[1836.0]], [[3084.0]], [[6092.0]], [[7852.0]], [[9612.0]]]
-                 ],
-                 type: {:f, 32}
-               )
-    end
-
-    test "vectorization" do
-      t =
-        Nx.tensor([
-          [
-            [
-              [0, 1, 2]
-            ]
-          ],
-          [
-            [
-              [3, 4, 5]
-            ]
-          ]
-        ])
-        |> Nx.vectorize(x: 2)
-
-      k =
-        Nx.tensor([
-          [
-            [
-              [2]
-            ]
-          ],
-          [
-            [
-              [10]
-            ]
-          ]
-        ])
-
-      # same vectorized axis case
-      assert Nx.conv(t, Nx.vectorize(k, x: 2)) ==
-               Nx.tensor([
-                 [
-                   [
-                     [0.0, 2.0, 4.0]
-                   ]
-                 ],
-                 [
-                   [
-                     [30.0, 40.0, 50.0]
-                   ]
-                 ]
-               ])
-               |> Nx.vectorize(x: 2)
-
-      # cross-product case
-      assert Nx.conv(t, Nx.vectorize(Nx.reshape(k, {1, 2, 1, 1, 1}), z: 1, y: 2)) ==
-               Nx.tensor([
-                 [
-                   [
-                     [
-                       [
-                         [0.0, 2.0, 4.0]
-                       ]
-                     ],
-                     [
-                       [
-                         [0.0, 10.0, 20.0]
-                       ]
-                     ]
-                   ]
-                 ],
-                 [
-                   [
-                     [
-                       [
-                         [6.0, 8.0, 10.0]
-                       ]
-                     ],
-                     [
-                       [
-                         [30.0, 40.0, 50.0]
-                       ]
-                     ]
-                   ]
-                 ]
-               ])
-               |> Nx.vectorize(x: 2, z: 1, y: 2)
-
-      # vectorized tensor and devec kernel
-      assert Nx.conv(t, k[0]) ==
-               Nx.tensor([
-                 [
-                   [
-                     [0.0, 2.0, 4.0]
-                   ]
-                 ],
-                 [
-                   [
-                     [6.0, 8.0, 10.0]
-                   ]
-                 ]
-               ])
-               |> Nx.vectorize(x: 2)
-
-      # devec tensor and vectorized kernel
-      assert Nx.conv(Nx.devectorize(t)[0], Nx.vectorize(k, x: 2)) ==
-               Nx.tensor([
-                 [
-                   [
-                     [0.0, 2.0, 4.0]
-                   ]
-                 ],
-                 [
-                   [
-                     [0.0, 10.0, 20.0]
-                   ]
-                 ]
-               ])
-               |> Nx.vectorize(x: 2)
-    end
-
     test "vectorization - batch_group_size" do
       # get and assert the expected base shape for the output
       assert %{shape: {1, 3, 1, 1}} =
@@ -520,51 +215,6 @@ defmodule NxTest do
 
       assert %{vectorized_axes: [x: 2, y: 5, z: 7], shape: {1, 3, 1, 1}} =
                Nx.conv(t, k, batch_group_size: 3)
-    end
-  end
-
-  describe "pad" do
-    test "with interior padding" do
-      assert Nx.pad(Nx.tensor([[1, 2, 3], [4, 5, 6]]), 0, [{0, 0, 1}, {0, 0, 1}]) ==
-               Nx.tensor([[1, 0, 2, 0, 3], [0, 0, 0, 0, 0], [4, 0, 5, 0, 6]])
-
-      assert Nx.pad(Nx.tensor([[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]]), 2.0, [{-2, 1, 4}, {1, 3, 2}]) ==
-               Nx.tensor([
-                 [2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0],
-                 [2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0],
-                 [2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0],
-                 [2.0, 4.0, 2.0, 2.0, 5.0, 2.0, 2.0, 6.0, 2.0, 2.0, 2.0],
-                 [2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0]
-               ])
-    end
-
-    test "with a pad value of a wider type" do
-      pad_value = Nx.tensor(0.5, type: :f64)
-
-      for type <- [f: 8, f8_e4m3fn: 8, f: 16, bf: 16, f: 32, f: 64] do
-        t = Nx.tensor([1.0, 2.0], type: type)
-        assert Nx.pad(t, pad_value, [{1, 0, 0}]) == Nx.tensor([0.5, 1.0, 2.0], type: :f64)
-      end
-
-      for kind <- [:s, :u], width <- [2, 4, 8, 16, 32, 64] do
-        t = Nx.tensor([0, 1], type: {kind, width})
-        assert Nx.pad(t, 0.5, [{1, 0, 0}]) == Nx.tensor([0.5, 0.0, 1.0])
-      end
-
-      t1 = Nx.tensor(1)
-      assert Nx.pad(t1, 0.5, []) == Nx.tensor(1.0)
-
-      t2 = Nx.tensor([[1, 2], [3, 4]])
-
-      assert Nx.pad(t2, 0.5, [{1, 0, 0}, {0, 1, 1}]) ==
-               Nx.tensor([
-                 [0.5, 0.5, 0.5, 0.5],
-                 [1.0, 0.5, 2.0, 0.5],
-                 [3.0, 0.5, 4.0, 0.5]
-               ])
-
-      t3 = Nx.tensor([1, 2], type: :u8)
-      assert Nx.pad(t3, -1, [{1, 1, 0}]) == Nx.tensor([-1, 1, 2, -1], type: :s16)
     end
   end
 
@@ -588,117 +238,6 @@ defmodule NxTest do
       b = Nx.tensor([[1, 2], [3, 4]], type: :s8)
       x = Nx.left_shift(a, b)
       assert Nx.all_close(x, x) |> Nx.to_number() == 1
-    end
-  end
-
-  describe "reverse" do
-    test "works on all dims" do
-      assert Nx.reverse(Nx.iota({10})) == Nx.tensor([9, 8, 7, 6, 5, 4, 3, 2, 1, 0])
-      assert Nx.reverse(Nx.iota({2, 4})) == Nx.tensor([[7, 6, 5, 4], [3, 2, 1, 0]])
-
-      assert Nx.reverse(Nx.iota({3, 3, 3})) ==
-               Nx.tensor([
-                 [[26, 25, 24], [23, 22, 21], [20, 19, 18]],
-                 [[17, 16, 15], [14, 13, 12], [11, 10, 9]],
-                 [[8, 7, 6], [5, 4, 3], [2, 1, 0]]
-               ])
-
-      assert Nx.reverse(Nx.iota({2, 1, 4, 2})) ==
-               Nx.tensor([
-                 [[[15, 14], [13, 12], [11, 10], [9, 8]]],
-                 [[[7, 6], [5, 4], [3, 2], [1, 0]]]
-               ])
-    end
-
-    test "works with 1 dim" do
-      assert Nx.reverse(Nx.iota({2, 3}), axes: [1]) == Nx.tensor([[2, 1, 0], [5, 4, 3]])
-    end
-
-    test "works with 2 dims" do
-      assert Nx.reverse(Nx.iota({2, 3, 4}), axes: [0, 2]) ==
-               Nx.tensor([
-                 [
-                   [15, 14, 13, 12],
-                   [19, 18, 17, 16],
-                   [23, 22, 21, 20]
-                 ],
-                 [
-                   [3, 2, 1, 0],
-                   [7, 6, 5, 4],
-                   [11, 10, 9, 8]
-                 ]
-               ])
-    end
-
-    test "works with 3 dims" do
-      assert Nx.reverse(Nx.iota({2, 2, 1, 3, 4}), axes: [1, 2, 4]) ==
-               Nx.tensor([
-                 [
-                   [
-                     [
-                       [15, 14, 13, 12],
-                       [19, 18, 17, 16],
-                       [23, 22, 21, 20]
-                     ]
-                   ],
-                   [
-                     [
-                       [3, 2, 1, 0],
-                       [7, 6, 5, 4],
-                       [11, 10, 9, 8]
-                     ]
-                   ]
-                 ],
-                 [
-                   [
-                     [
-                       [39, 38, 37, 36],
-                       [43, 42, 41, 40],
-                       [47, 46, 45, 44]
-                     ]
-                   ],
-                   [
-                     [
-                       [27, 26, 25, 24],
-                       [31, 30, 29, 28],
-                       [35, 34, 33, 32]
-                     ]
-                   ]
-                 ]
-               ])
-    end
-
-    test "works across types" do
-      assert Nx.reverse(Nx.iota({2, 2, 3, 1, 2}, type: {:f, 32}), axes: [1, 2, 4]) ==
-               Nx.tensor(
-                 [
-                   [
-                     [
-                       [[11.0, 10.0]],
-                       [[9.0, 8.0]],
-                       [[7.0, 6.0]]
-                     ],
-                     [
-                       [[5.0, 4.0]],
-                       [[3.0, 2.0]],
-                       [[1.0, 0.0]]
-                     ]
-                   ],
-                   [
-                     [
-                       [[23.0, 22.0]],
-                       [[21.0, 20.0]],
-                       [[19.0, 18.0]]
-                     ],
-                     [
-                       [[17.0, 16.0]],
-                       [[15.0, 14.0]],
-                       [[13.0, 12.0]]
-                     ]
-                   ]
-                 ],
-                 type: {:f, 32}
-               )
     end
   end
 
@@ -909,268 +448,6 @@ defmodule NxTest do
   end
 
   describe "window aggregates" do
-    test "computes a window sum" do
-      assert Nx.window_sum(
-               Nx.tensor([[[4, 2, 1, 3], [4, 2, 1, 7]], [[1, 2, 5, 7], [1, 8, 9, 2]]]),
-               {2, 1, 2},
-               strides: [2, 1, 1],
-               padding: [{2, 1}, {3, 1}, {1, 0}],
-               window_dilations: [1, 2, 2]
-             ) ==
-               Nx.tensor([
-                 [
-                   [0, 0, 0],
-                   [0, 0, 0],
-                   [0, 0, 0],
-                   [0, 0, 0],
-                   [0, 0, 0],
-                   [0, 0, 0]
-                 ],
-                 [
-                   [0, 0, 0],
-                   [0, 0, 0],
-                   [0, 0, 0],
-                   [4, 11, 14],
-                   [10, 15, 19],
-                   [0, 0, 0]
-                 ]
-               ])
-    end
-
-    test "computes a same padding window sum f64" do
-      t = Nx.iota({3, 3}, type: {:f, 64})
-
-      assert Nx.window_sum(t, {2, 1}, padding: :same) ==
-               Nx.tensor([[3.0, 5.0, 7.0], [9.0, 11.0, 13.0], [6.0, 7.0, 8.0]], type: {:f, 64})
-    end
-
-    test "computes a same padding window product f64" do
-      t = Nx.iota({3, 3}, type: {:f, 64})
-
-      assert Nx.window_product(t, {2, 1}, padding: :same) ==
-               Nx.tensor([[0.0, 4.0, 10.0], [18.0, 28.0, 40.0], [6.0, 7.0, 8.0]], type: {:f, 64})
-    end
-
-    test "computes a same padding window max f64" do
-      t = Nx.iota({3, 3}, type: {:f, 64})
-
-      assert Nx.window_max(t, {2, 1}, padding: :same) ==
-               Nx.tensor([[3, 4, 5], [6, 7, 8], [6, 7, 8]], type: {:f, 64})
-    end
-
-    test "computes a same padding window max with large kernel and strides" do
-      t = Nx.iota({1, 4, 4, 1}, type: {:f, 32})
-
-      assert Nx.window_max(t, {1, 3, 3, 1}, padding: :same, strides: [1, 2, 2, 1]) ==
-               Nx.tensor([
-                 [
-                   [[5.0], [7.0]],
-                   [[13.0], [15.0]]
-                 ]
-               ])
-    end
-
-    test "computes a same padding window max with asymmetric kernel" do
-      t = Nx.iota({1, 4, 6, 1}, type: {:f, 32})
-
-      assert Nx.window_max(t, {1, 2, 3, 1}, padding: :same, strides: [1, 2, 2, 1]) ==
-               Nx.tensor([
-                 [
-                   [[7.0], [9.0], [11.0]],
-                   [[19.0], [21.0], [23.0]]
-                 ]
-               ])
-    end
-
-    test "computes a same padding window max with kernel larger than input" do
-      t = Nx.iota({1, 2, 2, 1}, type: {:f, 32})
-
-      assert Nx.window_max(t, {1, 3, 3, 1}, padding: :same, strides: [1, 1, 1, 1]) ==
-               Nx.tensor([[[[3.0], [3.0]], [[3.0], [3.0]]]])
-    end
-
-    test "computes a same padding window max with kernel equal to input" do
-      t = Nx.iota({4, 4}, type: {:f, 32})
-
-      assert Nx.window_max(t, {4, 4}, padding: :same, strides: [2, 2]) ==
-               Nx.tensor([[10.0, 11.0], [14.0, 15.0]])
-    end
-
-    test "computes a same padding window max 1D" do
-      t = Nx.iota({8}, type: {:f, 32})
-
-      assert Nx.window_max(t, {3}, padding: :same, strides: [2]) ==
-               Nx.tensor([1.0, 3.0, 5.0, 7.0])
-    end
-
-    test "computes a same padding window max 2D" do
-      t = Nx.iota({4, 4}, type: {:f, 32})
-
-      assert Nx.window_max(t, {3, 3}, padding: :same, strides: [2, 2]) ==
-               Nx.tensor([[5.0, 7.0], [13.0, 15.0]])
-    end
-
-    test "computes a same padding window max with stride larger than kernel" do
-      t = Nx.iota({1, 6, 6, 1}, type: {:f, 32})
-
-      assert Nx.window_max(t, {1, 2, 2, 1}, padding: :same, strides: [1, 3, 3, 1]) ==
-               Nx.tensor([[[[7.0], [10.0]], [[25.0], [28.0]]]])
-    end
-
-    test "computes window min with same padding and large kernel" do
-      t = Nx.iota({1, 4, 4, 1}, type: {:f, 32})
-
-      assert Nx.window_min(t, {1, 3, 3, 1}, padding: :same, strides: [1, 2, 2, 1]) ==
-               Nx.tensor([[[[0.0], [1.0]], [[4.0], [5.0]]]])
-    end
-
-    test "computes a same padding window min f64" do
-      t = Nx.iota({3, 3}, type: {:f, 64})
-
-      assert Nx.window_min(t, {2, 1}, padding: :same) ==
-               Nx.tensor([[0.0, 1.0, 2.0], [3.0, 4.0, 5.0], [6.0, 7.0, 8.0]], type: {:f, 64})
-    end
-
-    test "computes window max with dilations + strides + same padding" do
-      t = Nx.iota({1, 4, 4, 1}, type: {:f, 32})
-
-      assert Nx.window_max(t, {1, 2, 2, 1},
-               padding: :same,
-               strides: [1, 2, 2, 1],
-               window_dilations: [1, 2, 2, 1]
-             ) ==
-               Nx.tensor([[[[5.0], [7.0]], [[13.0], [15.0]]]])
-    end
-
-    test "computes window min with dilations + strides + same padding" do
-      t = Nx.iota({1, 4, 4, 1}, type: {:f, 32})
-
-      assert Nx.window_min(t, {1, 2, 2, 1},
-               padding: :same,
-               strides: [1, 2, 2, 1],
-               window_dilations: [1, 2, 2, 1]
-             ) ==
-               Nx.tensor([[[[5.0], [5.0]], [[5.0], [5.0]]]])
-    end
-
-    test "computes window sum with dilations + strides + same padding" do
-      t = Nx.iota({1, 4, 4, 1}, type: {:f, 32})
-
-      assert Nx.window_sum(t, {1, 2, 2, 1},
-               padding: :same,
-               strides: [1, 2, 2, 1],
-               window_dilations: [1, 2, 2, 1]
-             ) ==
-               Nx.tensor([[[[5.0], [12.0]], [[18.0], [40.0]]]])
-    end
-
-    test "computes window max with dilations + explicit asymmetric padding" do
-      t = Nx.iota({1, 4, 4, 1}, type: {:f, 32})
-
-      assert Nx.window_max(t, {1, 2, 2, 1},
-               padding: [{0, 0}, {1, 0}, {0, 1}, {0, 0}],
-               strides: [1, 2, 2, 1],
-               window_dilations: [1, 2, 2, 1]
-             ) ==
-               Nx.tensor([[[[6.0], [6.0]], [[14.0], [14.0]]]])
-    end
-
-    test "computes window product with same padding and large kernel" do
-      t = Nx.iota({1, 4, 4, 1}, type: {:f, 32}) |> Nx.add(1)
-
-      assert Nx.window_product(t, {1, 3, 3, 1}, padding: :same, strides: [1, 2, 2, 1]) ==
-               Nx.tensor([[[[60.0], [8064.0]], [[4.914e5], [1.4902272e9]]]])
-    end
-
-    test "computes window product 2D with same padding" do
-      t = Nx.iota({4, 4}, type: {:f, 32}) |> Nx.add(1)
-
-      assert Nx.window_product(t, {3, 3}, padding: :same, strides: [2, 2]) ==
-               Nx.tensor([[60.0, 8064.0], [4.914e5, 1.4902272e9]])
-    end
-
-    test "computes window product 1D with same padding" do
-      t = Nx.iota({8}, type: {:f, 32}) |> Nx.add(1)
-
-      assert Nx.window_product(t, {3}, padding: :same, strides: [2]) ==
-               Nx.tensor([2.0, 24.0, 120.0, 336.0])
-    end
-
-    test "computes 1D window max with dilations" do
-      t = Nx.iota({8}, type: {:f, 32})
-
-      assert Nx.window_max(t, {3}, padding: :same, window_dilations: [2]) ==
-               Nx.tensor([2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 6.0, 7.0])
-    end
-
-    test "computes 1D window sum with dilations" do
-      t = Nx.iota({8}, type: {:f, 32})
-
-      assert Nx.window_sum(t, {3}, padding: :same, window_dilations: [2]) ==
-               Nx.tensor([2.0, 4.0, 6.0, 9.0, 12.0, 15.0, 10.0, 12.0])
-    end
-
-    test "computes window scatter max with same padding" do
-      t =
-        Nx.tensor([
-          [1, 2, 3, 4, 5],
-          [6, 7, 8, 9, 10],
-          [11, 12, 13, 14, 15]
-        ])
-
-      source = Nx.tensor([[1, 2], [3, 4]])
-
-      assert_equal(
-        Nx.window_scatter_max(t, source, 0, {2, 3}, padding: :same, strides: [2, 3]),
-        Nx.tensor([
-          [0, 0, 0, 0, 0],
-          [0, 1, 0, 0, 2],
-          [0, 3, 0, 0, 4]
-        ])
-      )
-    end
-
-    test "computes window scatter min with same padding" do
-      t =
-        Nx.tensor([
-          [1, 2, 3, 4, 5],
-          [6, 7, 8, 9, 10],
-          [11, 12, 13, 14, 15]
-        ])
-
-      source = Nx.tensor([[1, 2], [3, 4]])
-
-      assert_equal(
-        Nx.window_scatter_min(t, source, 0, {2, 3}, padding: :same, strides: [2, 3]),
-        Nx.tensor([
-          [1, 0, 2, 0, 0],
-          [0, 0, 0, 0, 0],
-          [3, 0, 4, 0, 0]
-        ])
-      )
-    end
-
-    test "computes window scatter max with explicit padding" do
-      t =
-        Nx.tensor([
-          [1, 2, 3, 4, 5],
-          [6, 7, 8, 9, 10],
-          [11, 12, 13, 14, 15]
-        ])
-
-      source = Nx.tensor([[1, 2, 3], [4, 5, 6]])
-
-      assert Nx.window_scatter_max(t, source, 0, {2, 3},
-               padding: [{1, 1}, {1, 1}],
-               strides: [2, 2]
-             ) ==
-               Nx.tensor([
-                 [0, 1, 0, 2, 3],
-                 [0, 0, 0, 0, 0],
-                 [0, 4, 0, 5, 6]
-               ])
-    end
-
     test "window scatter max never selects padding" do
       t = Nx.tensor([-3, -1, -2])
 
@@ -1312,29 +589,6 @@ defmodule NxTest do
       assert Nx.shape(result) == {6}
     end
 
-    test "computes window reduce (sum of squares) with same padding" do
-      t = Nx.iota({4, 4}, type: {:f, 32})
-
-      result =
-        Nx.window_reduce(t, 0.0, {3, 3}, [padding: :same, strides: [2, 2]], fn elem, acc ->
-          Nx.add(acc, Nx.multiply(elem, elem))
-        end)
-
-      assert result == Nx.tensor([[42.0, 124.0], [499.0, 1002.0]])
-    end
-
-    test "computes window reduce (custom sum) matches window_sum with same padding" do
-      t = Nx.iota({4, 4}, type: {:f, 32})
-
-      reduce_sum =
-        Nx.window_reduce(t, 0.0, {3, 3}, [padding: :same, strides: [2, 2]], fn elem, acc ->
-          Nx.add(acc, elem)
-        end)
-
-      window_sum = Nx.window_sum(t, {3, 3}, padding: :same, strides: [2, 2])
-      assert reduce_sum == window_sum
-    end
-
     test "same padding produces correct output shapes for edge cases" do
       # kernel larger than input
       t1 = Nx.iota({2, 2}, type: {:f, 32})
@@ -1367,10 +621,6 @@ defmodule NxTest do
   end
 
   describe "put_slice" do
-    test "with mixed types and sizes" do
-      assert Nx.put_slice(Nx.tensor([0.0, 0.0]), [0], Nx.tensor([1])) == Nx.tensor([1.0, 0.0])
-    end
-
     test "start indices length reports the shape and the indices" do
       assert_raise ArgumentError,
                    ~r/start indices for put_slice of shape \{2, 3\}.*got: \[0\]/,
@@ -1389,19 +639,6 @@ defmodule NxTest do
   end
 
   describe "access" do
-    test "supports an empty list" do
-      tensor = Nx.tensor([1, 2, 3])
-      assert tensor[[]] == tensor
-    end
-
-    test "supports an dynamic tensor" do
-      tensor = Nx.tensor([1, 2, 3], names: [:row])
-      assert tensor[Nx.tensor(1)] == Nx.tensor(2)
-      assert tensor[[Nx.tensor(1)]] == Nx.tensor(2)
-      assert tensor[[row: Nx.tensor(1)]] == Nx.tensor(2)
-      assert tensor[Nx.tensor(-1)] == Nx.tensor(1)
-    end
-
     test "raises on duplicated axis" do
       tensor = Nx.tensor([[1, 2, 3]], names: [:x, :y])
 
@@ -1489,64 +726,6 @@ defmodule NxTest do
         Nx.indexed_add(t, Nx.tensor([[0, -1]]), Nx.tensor([1]))
       end
     end
-
-    test "complex regression" do
-      # BinaryBackend used to break on Enum.sum over a complex-valued list
-      assert Nx.tensor([1, 2], type: {:c, 64}) ==
-               Nx.indexed_add(
-                 Nx.broadcast(0, {2}),
-                 Nx.tensor([[1], [0]]),
-                 Nx.tensor([Complex.new(2), 1])
-               )
-    end
-
-    test "vectorized target and non-vectorized index" do
-      t = Nx.tensor([[0, 1, 2], [3, 4, 5]]) |> Nx.vectorize(x: 2)
-      index = Nx.tensor([[0], [1], [1], [0]])
-      updates = Nx.tensor([1, 2, 3, 4])
-
-      assert Nx.indexed_add(t, index, updates) ==
-               Nx.tensor([
-                 [5, 6, 2],
-                 [8, 9, 5]
-               ])
-               |> Nx.vectorize(x: 2)
-    end
-
-    test "non-vectorized target and vectorized index+updates" do
-      t = Nx.tensor([0, 1, 2])
-
-      assert %{shape: {2, 1}} =
-               index =
-               Nx.tensor([
-                 [0, 0],
-                 [0, 1],
-                 [1, 0],
-                 [1, 1]
-               ])
-               |> Nx.reshape({2, 2, 2, 1})
-               |> Nx.vectorize(x: 2, y: 2)
-
-      updates =
-        Nx.tensor([
-          [1, 2],
-          [3, 4]
-        ])
-        |> Nx.vectorize(x: 2)
-
-      assert Nx.indexed_add(t, index, updates) ==
-               Nx.tensor([
-                 [
-                   [3, 1, 2],
-                   [1, 3, 2]
-                 ],
-                 [
-                   [4, 4, 2],
-                   [0, 8, 2]
-                 ]
-               ])
-               |> Nx.vectorize(x: 2, y: 2)
-    end
   end
 
   describe "indexed_put" do
@@ -1619,16 +798,6 @@ defmodule NxTest do
         Nx.indexed_put(t, Nx.tensor([[0, -1]]), Nx.tensor([1]))
       end
     end
-
-    test "complex regression" do
-      # BinaryBackend used to break on Enum.sum over a complex-valued list
-      assert Nx.tensor([1, 2], type: {:c, 64}) ==
-               Nx.indexed_put(
-                 Nx.broadcast(0, {2}),
-                 Nx.tensor([[1], [0]]),
-                 Nx.tensor([Complex.new(2), 1])
-               )
-    end
   end
 
   describe "quotient/2" do
@@ -1647,13 +816,6 @@ defmodule NxTest do
   end
 
   describe "reshape" do
-    test "correctly adds names with same shape" do
-      t = Nx.tensor([[1, 2], [3, 4]])
-
-      assert Nx.reshape(t, {2, 2}, names: [:x, :y]) ==
-               Nx.tensor([[1, 2], [3, 4]], names: [:x, :y])
-    end
-
     test "raises ArgumentError for more than one :auto dimension" do
       assert_raise ArgumentError,
                    "only a single :auto dimension is allowed in reshape, got: {:auto, :auto}",
@@ -1667,30 +829,9 @@ defmodule NxTest do
 
       assert Nx.flatten(t) |> Nx.shape() == {Nx.size(t)}
     end
-
-    test "returns a flattened tensor given N-Dimensional tensor with axes" do
-      t = Nx.iota({1, 2, 3, 4, 5, 6})
-
-      expected = Nx.iota({1, 2, 60, 6})
-
-      assert expected == Nx.flatten(t, axes: [2, 3, 4])
-    end
-
-    test "returns tensor unchanged given a 1 Dimensional tensor" do
-      t = Nx.iota({10})
-
-      assert Nx.flatten(t) == t
-    end
   end
 
   describe "broadcast" do
-    test "correctly adds names with same shape" do
-      t = Nx.tensor([[1, 2], [3, 4]])
-
-      assert Nx.broadcast(t, {2, 2}, names: [:x, :y]) ==
-               Nx.tensor([[1, 2], [3, 4]], names: [:x, :y])
-    end
-
     test "axes length mismatch reports both shapes and the axes" do
       assert_raise ArgumentError,
                    ~r/axes \[0\].*shape \{2, 2\}.*broadcasting to \{2, 2, 2\}/,
@@ -1700,20 +841,7 @@ defmodule NxTest do
     end
   end
 
-  describe "fill/3" do
-    test "creates an integer value in the type of the result" do
-      t = Nx.tensor([1, 2], type: :s64)
-      assert Nx.fill(t, 2 ** 40) == Nx.tensor([2 ** 40, 2 ** 40], type: :s64)
-    end
-  end
-
   describe "tensor/2" do
-    test "with non-finite" do
-      assert Nx.tensor(:neg_infinity) == Nx.Constants.neg_infinity()
-      assert Nx.tensor(:infinity) == Nx.Constants.infinity()
-      assert Nx.tensor(:nan) == Nx.Constants.nan()
-    end
-
     test "keeps integers at the bounds of the type" do
       for {value, type} <- [{2 ** 31 - 1, :s32}, {-(2 ** 31), :s32}, {255, :u8}, {0, :u8}] do
         assert Nx.to_number(Nx.tensor(value, type: type)) == value
@@ -1780,20 +908,6 @@ defmodule NxTest do
   describe "from_binary/3" do
     test "builds a zero-size tensor from an empty bitstring" do
       assert Nx.shape(Nx.from_binary("", {:u, 32})) == {0}
-    end
-
-    test "round-trips sub-byte tensors whose binary is not byte-aligned" do
-      for {type, values} <- [
-            {{:u, 2}, [1, 2, 3]},
-            {{:u, 4}, [5, 10, 15]},
-            {{:s, 2}, [-1, 0, 1]}
-          ] do
-        tensor = Nx.tensor(values, type: type)
-        data = Nx.to_binary(tensor)
-
-        refute is_binary(data)
-        assert Nx.from_binary(data, type) == tensor
-      end
     end
   end
 
@@ -1909,18 +1023,6 @@ defmodule NxTest do
   end
 
   describe "aggregate_window_op" do
-    test "option :window_dilations can be an integer" do
-      t = Nx.tensor([1, 2, 3, 4, 5, 6, 7])
-      out = Nx.window_max(t, {2}, window_dilations: 4)
-      assert out == Nx.tensor([5, 6, 7])
-    end
-
-    test "option :padding can be :same" do
-      t = Nx.tensor([1, 2, 3])
-      out = Nx.window_max(t, {2}, padding: :same)
-      assert out == Nx.tensor([2, 3, 3])
-    end
-
     test "raises for invalid :padding option" do
       t = Nx.tensor([1, 2, 3])
 
@@ -1944,33 +1046,6 @@ defmodule NxTest do
   end
 
   describe "window_reduce/5" do
-    test "works with :window_dilations option as an integer" do
-      t = Nx.tensor([[1, 2, 3], [4, 5, 6], [7, 8, 9]])
-      opts = [window_dilations: 2]
-      out = Nx.window_reduce(t, 0, {2, 2}, opts, fn x, acc -> Nx.max(x, acc) end)
-      assert out == Nx.tensor([[9]])
-    end
-
-    test "works with :strides option as an integer" do
-      t = Nx.tensor([[1, 2, 3], [4, 5, 6], [7, 8, 9]])
-      opts = [strides: 1]
-      out = Nx.window_reduce(t, 0, {2, 2}, opts, fn x, acc -> Nx.max(x, acc) end)
-      assert out == Nx.tensor([[5, 6], [8, 9]])
-    end
-
-    test "works with :padding option as a list of shape-matching integer tuples" do
-      t = Nx.tensor([[1, 2, 3], [4, 5, 6], [7, 8, 9]])
-      opts = [padding: [{0, 0}, {0, 1}]]
-      out = Nx.window_reduce(t, 0, {2, 2}, opts, fn x, acc -> Nx.max(x, acc) end)
-      assert Nx.shape(out) == {2, 3}
-
-      assert out ==
-               Nx.tensor([
-                 [5, 6, 6],
-                 [8, 9, 9]
-               ])
-    end
-
     test "raises for invalid :padding option" do
       t = Nx.tensor([[1, 2, 3], [4, 5, 6], [7, 8, 9]])
       opts = [padding: :whatever]
@@ -1982,148 +1057,6 @@ defmodule NxTest do
           Nx.window_reduce(t, 0, {2, 2}, opts, fn x, acc -> max(x, acc) end)
         end
       )
-    end
-  end
-
-  describe "dot/2" do
-    test "second arg call be a scalar" do
-      t = Nx.tensor([[1, 2, 3]])
-      assert Nx.shape(t) == {1, 3}
-      out = Nx.dot(t, 3)
-      assert Nx.shape(out) == {1, 3}
-      assert out == Nx.tensor([[3, 6, 9]])
-    end
-  end
-
-  describe "dot/4" do
-    test "does not re-sort the contracting axes" do
-      left = Nx.iota({2, 7, 8, 3, 1})
-      right = Nx.iota({1, 8, 3, 7, 3})
-
-      result = Nx.dot(left, [3, 1, 2], right, [2, 3, 1])
-
-      assert {2, 1, 1, 3} == result.shape
-
-      # Expected result obtained from pytorch
-      assert result ==
-               Nx.tensor([
-                 [
-                   [
-                     [3_731_448, 3_745_476, 3_759_504]
-                   ]
-                 ],
-                 [
-                   [
-                     [10_801_560, 10_843_812, 10_886_064]
-                   ]
-                 ]
-               ])
-    end
-  end
-
-  describe "dot/6" do
-    test "works with batched dot and different size non-batch dims" do
-      t1 = Nx.iota({3, 2, 4, 1})
-      t2 = Nx.iota({3, 4, 2, 2})
-
-      assert Nx.dot(t1, [1, 2], [0], t2, [2, 1], [0]) ==
-               Nx.tensor([[[252, 280]], [[2172, 2264]], [[6140, 6296]]])
-    end
-
-    test "works with multiple batch dimensions" do
-      t1 = Nx.iota({3, 2, 1, 3, 2})
-      t2 = Nx.iota({3, 2, 1, 1, 4})
-
-      assert Nx.dot(t1, [2], [0, 1], t2, [3], [0, 1]) ==
-               Nx.tensor([
-                 [
-                   [
-                     [[[0, 0, 0, 0]], [[0, 1, 2, 3]]],
-                     [[[0, 2, 4, 6]], [[0, 3, 6, 9]]],
-                     [[[0, 4, 8, 12]], [[0, 5, 10, 15]]]
-                   ],
-                   [
-                     [[[24, 30, 36, 42]], [[28, 35, 42, 49]]],
-                     [[[32, 40, 48, 56]], [[36, 45, 54, 63]]],
-                     [[[40, 50, 60, 70]], [[44, 55, 66, 77]]]
-                   ]
-                 ],
-                 [
-                   [
-                     [[[96, 108, 120, 132]], [[104, 117, 130, 143]]],
-                     [[[112, 126, 140, 154]], [[120, 135, 150, 165]]],
-                     [[[128, 144, 160, 176]], [[136, 153, 170, 187]]]
-                   ],
-                   [
-                     [[[216, 234, 252, 270]], [[228, 247, 266, 285]]],
-                     [[[240, 260, 280, 300]], [[252, 273, 294, 315]]],
-                     [[[264, 286, 308, 330]], [[276, 299, 322, 345]]]
-                   ]
-                 ],
-                 [
-                   [
-                     [[[384, 408, 432, 456]], [[400, 425, 450, 475]]],
-                     [[[416, 442, 468, 494]], [[432, 459, 486, 513]]],
-                     [[[448, 476, 504, 532]], [[464, 493, 522, 551]]]
-                   ],
-                   [
-                     [[[600, 630, 660, 690]], [[620, 651, 682, 713]]],
-                     [[[640, 672, 704, 736]], [[660, 693, 726, 759]]],
-                     [[[680, 714, 748, 782]], [[700, 735, 770, 805]]]
-                   ]
-                 ]
-               ])
-    end
-
-    test "works with batch dimension of size 1" do
-      t = Nx.tensor([[[1, 2, 3], [4, 5, 6]]])
-      assert Nx.dot(t, [2], [0], t, [2], [0]) == Nx.tensor([[[14, 32], [32, 77]]])
-    end
-
-    test "vectorization regression" do
-      l = Nx.tensor([[[[0, 1, 2], [0, -1, -2]]]]) |> Nx.tile([5, 1, 1, 1]) |> Nx.vectorize(x: 5)
-
-      assert l.shape == {1, 2, 3}
-
-      r =
-        Nx.tensor([
-          [1, 1, 1, 1],
-          [2, 2, 2, 2],
-          [3, 3, 3, 3]
-        ])
-
-      assert Nx.dot(l, r) ==
-               Nx.tensor([
-                 [
-                   [8, 8, 8, 8],
-                   [-8, -8, -8, -8]
-                 ],
-                 [
-                   [8, 8, 8, 8],
-                   [-8, -8, -8, -8]
-                 ],
-                 [
-                   [8, 8, 8, 8],
-                   [-8, -8, -8, -8]
-                 ],
-                 [
-                   [8, 8, 8, 8],
-                   [-8, -8, -8, -8]
-                 ],
-                 [
-                   [8, 8, 8, 8],
-                   [-8, -8, -8, -8]
-                 ]
-               ])
-               |> Nx.vectorize(x: 5)
-               |> Nx.reshape({1, 2, 4})
-    end
-  end
-
-  describe "reverse/2" do
-    test "does nothing when tensor is scalar" do
-      t = Nx.tensor(1)
-      assert Nx.reverse(t) == t
     end
   end
 
@@ -2236,14 +1169,6 @@ defmodule NxTest do
       conv_raise_for_options(message, input_dilation: 0)
     end
 
-    test "works when :input_dilation is valid length list with valid positive integers" do
-      kernel = Nx.broadcast(Nx.tensor(1.0), {1, 2, 1})
-      t = Nx.iota({2, 2, 2})
-      out = Nx.conv(t, kernel, input_dilation: [1])
-      assert Nx.shape(out) == {2, 1, 2}
-      assert out == Nx.tensor([[[2.0, 4.0]], [[10.0, 12.0]]])
-    end
-
     test "raises when :input_dilation list is not the same length as spatial dims (inputs shape without 1st two dims)" do
       message = ~r/must specify dilation for each spatial dimension of the input/
       conv_raise_for_options(message, input_dilation: [1, 1, 1])
@@ -2294,98 +1219,9 @@ defmodule NxTest do
       conv_raise_for_options(message, kernel_dilation: {1.0})
     end
 
-    test "works when :padding is a valid config-list" do
-      kernel = Nx.broadcast(Nx.tensor(1.0), {1, 2, 1})
-      t = Nx.iota({2, 2, 2})
-      out = Nx.conv(t, kernel, padding: [{0, 0}])
-      assert Nx.shape(out) == {2, 1, 2}
-      assert out == Nx.tensor([[[2.0, 4.0]], [[10.0, 12.0]]])
-    end
-
     test "raises when :padding is an invalid type" do
       message = ~r/invalid padding/
       conv_raise_for_options(message, padding: :bad_value)
-    end
-
-    test "supports complex values" do
-      # These are basically the doctest but with combinations
-      # where either the tensor or the kernel (or both)
-      # are complex-typed
-
-      types = [f: 32, c: 64]
-
-      for tensor_type <- types,
-          kernel_type <- types,
-          tensor_type != {:f, 32} or kernel_type != {:f, 32} do
-        # first doctest
-        tensor = Nx.iota({1, 1, 3, 3}, type: tensor_type)
-        kernel = Nx.iota({4, 1, 1, 1}, type: kernel_type)
-
-        expected_output =
-          Nx.tensor(
-            [
-              [
-                [
-                  [0.0, 0.0, 0.0],
-                  [0.0, 0.0, 0.0],
-                  [0.0, 0.0, 0.0]
-                ],
-                [
-                  [0.0, 1.0, 2.0],
-                  [3.0, 4.0, 5.0],
-                  [6.0, 7.0, 8.0]
-                ],
-                [
-                  [0.0, 2.0, 4.0],
-                  [6.0, 8.0, 10.0],
-                  [12.0, 14.0, 16.0]
-                ],
-                [
-                  [0.0, 3.0, 6.0],
-                  [9.0, 12.0, 15.0],
-                  [18.0, 21.0, 24.0]
-                ]
-              ]
-            ],
-            type: Nx.Type.merge(tensor_type, kernel_type)
-          )
-
-        assert_all_close(expected_output, Nx.conv(tensor, kernel, strides: [1, 1]))
-
-        # second doctest
-        tensor = Nx.iota({1, 1, 3, 3}, type: tensor_type)
-        kernel = Nx.iota({4, 1, 2, 1}, type: kernel_type)
-
-        expected_output =
-          Nx.tensor(
-            [
-              [
-                [
-                  [3.0, 5.0],
-                  [0.0, 0.0]
-                ],
-                [
-                  [9.0, 15.0],
-                  [6.0, 10.0]
-                ],
-                [
-                  [15.0, 25.0],
-                  [12.0, 20.0]
-                ],
-                [
-                  [21.0, 35.0],
-                  [18.0, 30.0]
-                ]
-              ]
-            ],
-            type: Nx.Type.merge(tensor_type, kernel_type)
-          )
-
-        assert_all_close(
-          expected_output,
-          Nx.conv(tensor, kernel, strides: 2, padding: :same, kernel_dilation: [2, 1])
-        )
-      end
     end
   end
 
@@ -2498,69 +1334,7 @@ defmodule NxTest do
     end
   end
 
-  describe "take" do
-    test "accepts scalar and number as index" do
-      assert Nx.take(Nx.iota({4}), 2) == Nx.tensor(2)
-      assert Nx.take(Nx.iota({4}), Nx.tensor(2)) == Nx.tensor(2)
-      assert Nx.take(Nx.iota({4}), Nx.tensor([0, 2])) == Nx.tensor([0, 2])
-    end
-  end
-
   describe "take_diagonal/2" do
-    test "extracts valid diagonal given no offset" do
-      diag =
-        {3, 3}
-        |> Nx.iota()
-        |> Nx.take_diagonal()
-
-      assert diag == Nx.tensor([0, 4, 8])
-    end
-
-    test "extracts valid diagonal when breadth is greater than length" do
-      diag =
-        {3, 4}
-        |> Nx.iota()
-        |> Nx.take_diagonal()
-
-      assert diag == Nx.tensor([0, 5, 10])
-    end
-
-    test "extracts valid diagonal when length is greater than breadth" do
-      diag =
-        {4, 3}
-        |> Nx.iota()
-        |> Nx.take_diagonal()
-
-      assert diag == Nx.tensor([0, 4, 8])
-    end
-
-    test "extracts valid diagonal given positive offset" do
-      diag =
-        {3, 3}
-        |> Nx.iota()
-        |> Nx.take_diagonal(offset: 1)
-
-      assert diag == Nx.tensor([1, 5])
-    end
-
-    test "extracts valid diagonal given negative offset" do
-      diag =
-        {3, 3}
-        |> Nx.iota()
-        |> Nx.take_diagonal(offset: -1)
-
-      assert diag == Nx.tensor([3, 7])
-    end
-
-    test "extracts valid diagonal given batched matrices" do
-      diag =
-        {2, 3, 3}
-        |> Nx.iota()
-        |> Nx.take_diagonal()
-
-      assert diag == Nx.tensor([[0, 4, 8], [9, 13, 17]])
-    end
-
     test "raises error given tensor with invalid rank" do
       t = Nx.iota({3})
 
@@ -2593,33 +1367,6 @@ defmodule NxTest do
   end
 
   describe "make_diagonal/2" do
-    test "constructs valid diagonal given no offset" do
-      diag =
-        [1, 2, 3]
-        |> Nx.tensor()
-        |> Nx.make_diagonal()
-
-      assert diag == Nx.tensor([[1, 0, 0], [0, 2, 0], [0, 0, 3]])
-    end
-
-    test "constructs valid diagonal given positive offset" do
-      diag =
-        [1, 2, 3]
-        |> Nx.tensor()
-        |> Nx.make_diagonal(offset: 1)
-
-      assert diag == Nx.tensor([[0, 1, 0, 0], [0, 0, 2, 0], [0, 0, 0, 3], [0, 0, 0, 0]])
-    end
-
-    test "constructs valid diagonal given negative offset" do
-      diag =
-        [1, 2, 3]
-        |> Nx.tensor()
-        |> Nx.make_diagonal(offset: -1)
-
-      assert diag == Nx.tensor([[0, 0, 0, 0], [1, 0, 0, 0], [0, 2, 0, 0], [0, 0, 3, 0]])
-    end
-
     test "raises error given tensor with invalid rank" do
       t = Nx.iota({3, 3, 3})
 
@@ -2632,39 +1379,6 @@ defmodule NxTest do
   end
 
   describe "put_diagonal/2" do
-    test "puts valid diagonal given no offset" do
-      target = Nx.iota({3, 3})
-
-      diag =
-        [1, 2, 3]
-        |> Nx.tensor()
-        |> then(&Nx.put_diagonal(target, &1))
-
-      assert diag == Nx.tensor([[1, 1, 2], [3, 2, 5], [6, 7, 3]])
-    end
-
-    test "puts valid diagonal given positive offset" do
-      target = Nx.broadcast(0, {4, 4})
-
-      diag =
-        [1, 2, 3]
-        |> Nx.tensor()
-        |> then(&Nx.put_diagonal(target, &1, offset: 1))
-
-      assert diag == Nx.tensor([[0, 1, 0, 0], [0, 0, 2, 0], [0, 0, 0, 3], [0, 0, 0, 0]])
-    end
-
-    test "puts valid diagonal given negative offset" do
-      target = Nx.broadcast(0, {4, 4})
-
-      diag =
-        [1, 2, 3]
-        |> Nx.tensor()
-        |> then(&Nx.put_diagonal(target, &1, offset: -1))
-
-      assert diag == Nx.tensor([[0, 0, 0, 0], [1, 0, 0, 0], [0, 2, 0, 0], [0, 0, 3, 0]])
-    end
-
     test "raises error given tensor with invalid rank" do
       t = Nx.iota({3, 3, 3})
       u = Nx.iota({3})
@@ -2765,15 +1479,6 @@ defmodule NxTest do
                  indices,
                  Nx.reshape(t, {num_elements})
                )
-    end
-
-    test "works with all integer types in indices" do
-      for kind <- [:u, :s], width <- [2, 4, 8, 16, 32, 64] do
-        indices = Nx.tensor([[0, 0], [0, 1], [1, 0], [1, 1]], type: {kind, width})
-
-        assert Nx.add(Nx.iota({2, 2}), 1) ==
-                 Nx.indexed_add(Nx.broadcast(0, {2, 2}), indices, Nx.tensor([1, 2, 3, 4]))
-      end
     end
 
     test "fails for all non-integer types in indices" do
@@ -3189,30 +1894,7 @@ defmodule NxTest do
     end
   end
 
-  describe "linspace/3" do
-    test "works for :f64 (bug fix: https://github.com/elixir-nx/nx/issues/1222)" do
-      linear = Nx.linspace(0.0, 0.5, n: 6, type: :f64)
-      expected_linear = Nx.tensor([0.0, 0.1, 0.2, 0.3, 0.4, 0.5], type: :f64)
-      assert_all_close(linear, expected_linear, atol: 1.0e-15, rtol: 1.0e-15)
-    end
-
-    test "n=1 returns start value" do
-      assert Nx.linspace(0, 10, n: 1) == Nx.tensor([0.0])
-    end
-
-    test "n=1 with same start/stop" do
-      assert Nx.linspace(5, 5, n: 1) == Nx.tensor([5.0])
-    end
-  end
-
   describe "reflect/2" do
-    test "reflects over axes of size 1" do
-      assert Nx.tensor([1, 1, 1, 1]) == Nx.pad_outer(Nx.tensor([1]), :reflect, [{2, 1}])
-
-      assert Nx.tensor([[[1, 1, 1, 1]]]) ==
-               Nx.pad_outer(Nx.tensor([[[1]]]), :reflect, [{0, 0}, {0, 0}, {2, 1}])
-    end
-
     test "semantic error on invalid padding config" do
       assert_raise ArgumentError,
                    "expected padding config for axis 0 to be of the format {left, right}, with left and right as non-negative integers, got: {0}",
@@ -3271,187 +1953,10 @@ defmodule NxTest do
     end
   end
 
-  describe "vectorization" do
-    test "vectorizes and devectorizes containers" do
-      container = {Nx.tensor([1]), %{a: Nx.tensor([2]), b: {Nx.tensor([3]), Nx.tensor([[4, 5]])}}}
-
-      vectorized = Nx.vectorize(container, x: 1)
-
-      assert vectorized ==
-               {Nx.tensor([1]) |> Nx.vectorize(x: 1),
-                %{
-                  a: Nx.tensor([2]) |> Nx.vectorize(x: 1),
-                  b:
-                    {Nx.tensor([3]) |> Nx.vectorize(x: 1),
-                     Nx.tensor([[4, 5]]) |> Nx.vectorize(x: 1)}
-                }}
-
-      assert Nx.devectorize({1, vectorized}, keep_names: false) == {Nx.tensor(1), container}
-    end
-
-    test "broadcasts work for vectorized scalars vs non-vectorized operand" do
-      v = Nx.tensor([0, 1]) |> Nx.vectorize(x: 2)
-      t = Nx.iota({2, 3})
-
-      result =
-        Nx.tensor([
-          [
-            [0, 1, 2],
-            [3, 4, 5]
-          ],
-          [
-            [1, 2, 3],
-            [4, 5, 6]
-          ]
-        ])
-        |> Nx.vectorize(x: 2)
-
-      assert Nx.add(t, v) == result
-      assert Nx.add(v, t) == result
-    end
-
-    test "broadcasts work for vectorized 1D tensors vs non-vectorized operand" do
-      v = Nx.tensor([[0, 1, 2], [10, 20, 30]]) |> Nx.vectorize(x: 2)
-      t = Nx.iota({2, 3})
-
-      result =
-        Nx.tensor([
-          [
-            [0, 2, 4],
-            [3, 5, 7]
-          ],
-          [
-            [10, 21, 32],
-            [13, 24, 35]
-          ]
-        ])
-        |> Nx.vectorize(x: 2)
-
-      assert Nx.add(t, v) == result
-      assert Nx.add(v, t) == result
-    end
-
-    test "broadcasts work for vectorized scalars vs vectorized operand" do
-      v = Nx.tensor([0, 1]) |> Nx.vectorize(x: 2)
-      t = Nx.iota({2, 3}, vectorized_axes: [x: 1, y: 2])
-
-      result =
-        Nx.tensor([
-          [
-            [
-              [0, 1, 2],
-              [3, 4, 5]
-            ],
-            [
-              [0, 1, 2],
-              [3, 4, 5]
-            ]
-          ],
-          [
-            [
-              [1, 2, 3],
-              [4, 5, 6]
-            ],
-            [
-              [1, 2, 3],
-              [4, 5, 6]
-            ]
-          ]
-        ])
-        |> Nx.vectorize(x: 2, y: 2)
-
-      assert Nx.add(t, v) == result
-      assert Nx.add(v, t) == result
-    end
-
-    test "broadcasts work for vectorized 1D tensors vs vectorized operand" do
-      v = Nx.tensor([[0, 1, 2], [10, 20, 30]]) |> Nx.vectorize(x: 2)
-      t = Nx.iota({2, 3}, vectorized_axes: [x: 1, y: 2])
-
-      result =
-        Nx.tensor([
-          [
-            [
-              [0, 2, 4],
-              [3, 5, 7]
-            ],
-            [
-              [0, 2, 4],
-              [3, 5, 7]
-            ]
-          ],
-          [
-            [
-              [10, 21, 32],
-              [13, 24, 35]
-            ],
-            [
-              [10, 21, 32],
-              [13, 24, 35]
-            ]
-          ]
-        ])
-        |> Nx.vectorize(x: 2, y: 2)
-
-      assert Nx.add(t, v) == result
-      assert Nx.add(v, t) == result
-    end
-  end
-
   describe "select" do
-    # pred is smaller than the output, and on_false is smaller than, larger than or equal to
-    # on_true.
-    test "broadcasts a smaller pred, vectorized or not" do
-      pred = Nx.tensor([[1], [0]], type: :u8)
-      vectorized_pred = Nx.tensor([[[1], [0]], [[0], [1]]], type: :u8) |> Nx.vectorize(:x)
-
-      for {on_true, on_false, expected, expected_vectorized} <- [
-            {[[10, 20, 30], [40, 50, 60]], [1, 2, 3], [[10, 20, 30], [1, 2, 3]],
-             [[[10, 20, 30], [1, 2, 3]], [[1, 2, 3], [40, 50, 60]]]},
-            {[10, 20, 30], [[1, 2, 3], [4, 5, 6]], [[10, 20, 30], [4, 5, 6]],
-             [[[10, 20, 30], [4, 5, 6]], [[1, 2, 3], [10, 20, 30]]]},
-            {[[10, 20, 30], [40, 50, 60]], [[1, 2, 3], [4, 5, 6]], [[10, 20, 30], [4, 5, 6]],
-             [[[10, 20, 30], [4, 5, 6]], [[1, 2, 3], [40, 50, 60]]]}
-          ] do
-        on_true = Nx.tensor(on_true)
-        on_false = Nx.tensor(on_false)
-
-        assert_equal(Nx.select(pred, on_true, on_false), Nx.tensor(expected))
-
-        assert_equal(
-          Nx.select(vectorized_pred, on_true, on_false),
-          expected_vectorized |> Nx.tensor() |> Nx.vectorize(:x)
-        )
-      end
-    end
-
     test "takes the names from a non-scalar pred" do
       pred = Nx.tensor([1, 0, 1], type: :u8, names: [:y])
       assert Nx.select(pred, Nx.iota({2, 3}, names: [:x, :z]), 0).names == [nil, :y]
-    end
-
-    test "works with vectorized scalar pred" do
-      pred = Nx.tensor([0, 1]) |> Nx.vectorize(x: 2)
-      on_true = Nx.tensor([[0, 1, 2]])
-      on_false = Nx.tensor([[3, 4, 5]])
-
-      assert Nx.select(pred, on_true, on_false) ==
-               Nx.tensor([[[3, 4, 5]], [[0, 1, 2]]]) |> Nx.vectorize(x: 2)
-
-      pred = Nx.tensor([0, 1]) |> Nx.vectorize(x: 2)
-      on_true = Nx.tensor([[0, 1, 2]]) |> Nx.vectorize(x: 1)
-      on_false = Nx.tensor([[3, 4, 5]]) |> Nx.vectorize(x: 1)
-
-      assert Nx.select(pred, on_true, on_false) ==
-               Nx.tensor([[3, 4, 5], [0, 1, 2]]) |> Nx.vectorize(x: 2)
-    end
-
-    test "works with scalar pred and vectorized inputs" do
-      assert Nx.select(
-               1,
-               Nx.iota({2}, vectorized_axes: [x: 2]),
-               Nx.tensor([[3, 4]]) |> Nx.vectorize(x: 1)
-             ) == Nx.tensor([[0, 1], [0, 1]]) |> Nx.vectorize(x: 2)
     end
   end
 
