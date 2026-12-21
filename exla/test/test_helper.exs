@@ -47,6 +47,14 @@ Nx.Testing.conformance(
   backend: EXLA.Backend
 )
 
+conformance_exclude =
+  Nx.Testing.conformance_exclude([
+    # EXLA may return a different NaN index for argmax, which Nx allows.
+    {"Nx.argmax/2", "works with non finites"},
+    # EXLA may return a different NaN index for argmin, which Nx allows.
+    {"Nx.argmin/2", "works with non finites"}
+  ])
+
 exclude_multi_device =
   if client.device_count > 1 and client.platform == :host, do: [], else: [:multi_device]
 
@@ -111,7 +119,8 @@ distributed_exclude =
 ExUnit.start(
   exclude:
     [:platform, :integration] ++
-      exclude_multi_device ++ exclude ++ exclude_cuda ++ cuda_required ++ distributed_exclude,
+      exclude_multi_device ++
+      exclude ++ exclude_cuda ++ cuda_required ++ distributed_exclude ++ conformance_exclude,
   include: [platform: String.to_atom(target)],
   assert_receive_timeout: 1000
 )
