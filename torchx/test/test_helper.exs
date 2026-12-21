@@ -55,7 +55,8 @@ conformance_ulps =
       {"Nx.expm1/1", "promotes integers to floats", ulps: 1},
       {"Nx.expm1/1", "real values", ulps: 1},
       {"Nx.expm1/1", "vectorized input", ulps: 1},
-      {"Nx.log1p/1", "vectorized input", ulps: 1}
+      {"Nx.log1p/1", "vectorized input", ulps: 1},
+      {"Nx.LinAlg.norm/2", ":axes and :keep_axes options", ulps: 1}
     ]
   else
     [
@@ -130,6 +131,17 @@ mps_all_close_f64 =
 # MPS does not support conjugate for complex.
 mps_conjugate = if device_is_mps, do: [{"Nx.conjugate/1", "integer"}], else: []
 
+# MPS index_put does not support complex or s64.
+mps_index_put =
+  if device_is_mps do
+    [
+      {"Nx.indexed_add/3", "complex updates"},
+      {"Nx.indexed_add/4", "s64 updates widen an s32 target"}
+    ]
+  else
+    []
+  end
+
 # On CPU, Torchx round rounds ties to even.
 cpu_round = if device_is_mps, do: [], else: [{"Nx.round/1", "named tensor"}]
 
@@ -164,9 +176,22 @@ conformance_exclude =
       # Torchx sign returns 0 for NaN.
       {"Nx.sign/1", "returns NaN for NaN"},
       # Float32 noise in the zero entries exceeds the 1.0e-9 tolerance.
-      {"Nx.fft/2", "Bluestein clause"}
+      {"Nx.fft/2", "Bluestein clause"},
+      # Torchx does not support window_reduce.
+      "Nx.window_reduce/5",
+      # Torchx raises a shape mismatch when slicing with a tensor index.
+      {"Nx.slice/3", "access with tensor indices"},
+      # Torchx index_put reads some unsigned index types as a mask.
+      {"Nx.indexed_add/3", "all integer types in indices"},
+      # Torchx cannot create a complex iota.
+      {"Nx.conv/3", "complex tensor or kernel"},
+      # Torchx does not support :batch_group_size, which vectorized conv needs.
+      {"Nx.conv/2", "vectorized inputs"},
+      # Torchx to_binary pads sub-byte tensors to whole bytes.
+      {"Nx.from_binary/2", "round-trips sub-byte tensors whose binary is not byte-aligned"}
     ] ++
-      mps_all_close_f64 ++ mps_conjugate ++ cpu_round ++ x86_non_finite_to_integer
+      mps_all_close_f64 ++
+      mps_conjugate ++ mps_index_put ++ cpu_round ++ x86_non_finite_to_integer
   )
 
 ExUnit.start(

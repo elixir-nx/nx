@@ -108,7 +108,10 @@ conformance_exclude =
     # EXLA does not support cbrt for complex.
     {"Nx.cbrt/1", "complex scalar"},
     # float32 noise in the zero entries exceeds the 1.0e-9 tolerance.
-    {"Nx.fft/2", "Bluestein clause"}
+    {"Nx.fft/2", "Bluestein clause"},
+    # XLA reduces a window in an unspecified order, which breaks a reducer that
+    # is not associative.
+    {"Nx.window_reduce/5", "sum of squares with same padding"}
   ])
 
 exclude_multi_device =
