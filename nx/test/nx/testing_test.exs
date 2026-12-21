@@ -8,6 +8,7 @@ defmodule Nx.TestingTest do
       assert_all_close: 3,
       assert_equal: 2,
       conformance: 1,
+      conformance: 2,
       conformance_exclude: 1,
       __conformance__: 1
     ]
@@ -555,17 +556,20 @@ defmodule Nx.TestingTest do
     end
   end
 
-  describe "conformance/1" do
+  describe "conformance/2" do
     setup do
-      key = {Nx.Testing, :conformance}
-      previous = :persistent_term.get(key, :none)
+      for key <- [{Nx.Testing, :conformance}, {Nx.Testing, :conformance_backend}] do
+        previous = :persistent_term.get(key, :none)
 
-      on_exit(fn ->
-        case previous do
-          :none -> :persistent_term.erase(key)
-          config -> :persistent_term.put(key, config)
-        end
-      end)
+        on_exit(fn ->
+          case previous do
+            :none -> :persistent_term.erase(key)
+            value -> :persistent_term.put(key, value)
+          end
+        end)
+      end
+
+      :ok
     end
 
     defp conformance_options(describe, name) do
@@ -615,6 +619,34 @@ defmodule Nx.TestingTest do
         end
       end
     end
+
+    defmodule Backend do
+      def init(options), do: options
+    end
+
+    test "sets the default backend of the conformance test process" do
+      conformance([])
+      assert Nx.default_backend() == {Nx.BinaryBackend, []}
+      __conformance__(%{describe: "Nx.acosh/1", test: :"test Nx.acosh/1 near one"})
+      assert Nx.default_backend() == {Nx.BinaryBackend, []}
+
+      conformance([], backend: {Backend, key: :value})
+      __conformance__(%{describe: "Nx.acosh/1", test: :"test Nx.acosh/1 near one"})
+      assert Nx.default_backend() == {Backend, key: :value}
+    end
+
+    test "replaces the earlier backend" do
+      conformance([], backend: {Backend, key: :value})
+      conformance([])
+      __conformance__(%{describe: "Nx.acosh/1", test: :"test Nx.acosh/1 near one"})
+      assert Nx.default_backend() == {Nx.BinaryBackend, []}
+    end
+
+    test "rejects unknown options" do
+      assert_raise ArgumentError, ~r/unknown keys \[:device\]/, fn ->
+        conformance([], device: :cpu)
+      end
+    end
   end
 
   describe "conformance setup" do
@@ -642,6 +674,8 @@ defmodule Nx.TestingTest do
 
     test "default tolerance", %{conformance: opts} do
       assert opts == []
+      assert_all_close(1.0, 1.0, opts)
+      assert_raise ExUnit.AssertionError, fn -> assert_all_close(1.0, 1.0001, opts) end
     end
   end
 
