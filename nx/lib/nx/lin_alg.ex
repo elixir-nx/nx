@@ -2185,11 +2185,21 @@ defmodule Nx.LinAlg do
   end
 
   @doc """
-  Return the least-squares solution to a linear matrix equation Ax = b.
+  Returns the minimum-norm least-squares solution to `Ax = b`.
+
+  For an `m` by `n` matrix `A` of type `f32` or `f64`, the default keeps
+  singular values strictly greater than
+  `max(m, n) * machine_epsilon * largest_singular_value`.
+  The precision is determined by `A`, with integer matrices converted to `f32`.
+
+  The gradient assumes that the set of retained singular values stays fixed.
+  The solution can change discontinuously at the cutoff.
 
   ## Options
 
-    * `:eps` - Rounding error threshold used to assume values as 0. Defaults to `1.0e-15`
+    * `:eps` - Rounding error threshold used to assume singular values as 0.
+      When given, it is an absolute threshold. Defaults to the relative cutoff
+      above, or to `1.0e-15` for matrices of a lower precision than `f32`.
 
   ## Examples
 
@@ -2227,7 +2237,7 @@ defmodule Nx.LinAlg do
   """
   @doc from_backend: false
   defn least_squares(a, b, opts \\ []) do
-    opts = keyword!(opts, eps: 1.0e-15)
+    opts = keyword!(opts, eps: nil)
 
     %T{type: a_type, shape: a_shape} = Nx.to_tensor(a)
     a_size = Nx.rank(a_shape)
@@ -2276,10 +2286,48 @@ defmodule Nx.LinAlg do
       )
     end
 
-    a
-    |> Nx.LinAlg.pinv(eps: opts[:eps])
-    |> Nx.dot(b)
+    least_squares_impl(a, b, opts)
   end
+
+  deftransformp least_squares_impl(a, b, opts) do
+    type = Nx.Type.to_floating(a.type)
+
+    # The names of A may clash with the vectorized axes of b.
+    a = a |> Nx.as_type(type) |> Nx.rename([nil, nil])
+
+    case opts[:eps] do
+      # The options of a block cannot be tensors.
+      %T{} = eps ->
+        [a, eps] = Nx.broadcast_vectors([a, eps])
+        Nx.LinAlg.LeastSquares.least_squares(a, b, eps: eps)
+
+      eps ->
+        least_squares_block(a, b, eps || least_squares_default_eps(type))
+    end
+  end
+
+  defp least_squares_block(a, b, eps) do
+    # Only b takes the vectorized axes of A, so A is factorized once per
+    # matrix rather than once per right-hand side.
+    [_, %T{vectorized_axes: vectorized_axes} = b] = Nx.broadcast_vectors([a, b])
+
+    {_m, n} = a.shape
+    batch = Enum.map(vectorized_axes, &elem(&1, 1))
+    output = Nx.template(List.to_tuple(batch ++ [n]), Nx.Type.merge(a.type, b.type))
+
+    # A backend implementing this block receives A as {batch..., m, n} and b
+    # unconverted as {batch..., k..., m}. Batch axes of A can have size 1 where
+    # those of b are larger, and k... are axes only b has. It returns
+    # {batch..., k..., n}. An eps of nil is the relative cutoff. The gradient
+    # always comes from the default implementation.
+    Nx.block(%Nx.Block.LinAlg.LeastSquares{eps: eps}, [a, b], output, fn block, a, b ->
+      Nx.LinAlg.LeastSquares.least_squares(a, b, eps: block.eps)
+    end)
+  end
+
+  # nil is the cutoff relative to the largest singular value.
+  defp least_squares_default_eps({:f, bits}) when bits in [32, 64], do: nil
+  defp least_squares_default_eps(_), do: 1.0e-15
 
   defp apply_vectorized(tensor, fun) when is_function(fun, 1) do
     # same as Nx's apply_vectorized defp, but written in a "public-api" way!
