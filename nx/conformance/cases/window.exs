@@ -596,6 +596,442 @@ conformance_describe "aggregate_window_op", {Nx, :window_sum, 3} do
   end
 end
 
+conformance_describe "window_max/3 examples", {Nx, :window_max, 3} do
+  conformance_test "Nx.window_max(t, {2, 2, 1}, strides: [1, 2, 3], padding: [{0, 1}, {2, 0}, {1,..." do
+    t = Nx.tensor([[[1, 2, 3], [4, 5, 6]], [[1, 2, 3], [4, 5, 6]]])
+
+    assert_conforms(
+      fn ->
+        Nx.window_max(t, {2, 2, 1}, strides: [1, 2, 3], padding: [{0, 1}, {2, 0}, {1, 1}])
+      end,
+      [],
+      Nx.tensor(
+        [
+          [[-2_147_483_648, -2_147_483_648], [-2_147_483_648, 6]],
+          [[-2_147_483_648, -2_147_483_648], [-2_147_483_648, 6]]
+        ],
+        type: :s32
+      )
+    )
+  end
+
+  conformance_test "Nx.window_max(t, {1, 1, 2}, opts)" do
+    t = Nx.tensor([[[4, 2, 1, 3], [4, 2, 1, 7]], [[1, 2, 5, 7], [1, 8, 9, 2]]])
+    opts = [strides: [2, 1, 1], padding: :valid, window_dilations: [1, 2, 2]]
+
+    assert_conforms(
+      fn ->
+        Nx.window_max(t, {1, 1, 2}, opts)
+      end,
+      [],
+      Nx.tensor([[[4, 3], [4, 7]]], type: :s32)
+    )
+  end
+
+  conformance_test "Nx.window_max(t, {2, 2}, strides: [1, 2], window_dilations: [1, 2])" do
+    t = Nx.iota({2, 1, 2, 5}) |> Nx.vectorize(:x) |> Nx.vectorize(:y)
+
+    assert_conforms(
+      fn ->
+        Nx.window_max(t, {2, 2}, strides: [1, 2], window_dilations: [1, 2])
+      end,
+      [],
+      Nx.tensor([[[[7, 9]]], [[[17, 19]]]], type: :s32, names: [:x, :y, nil, nil])
+      |> Nx.vectorize([:x, :y])
+    )
+  end
+end
+
+conformance_describe "window_mean/3 examples", {Nx, :window_mean, 3} do
+  conformance_test "Nx.window_mean(t, {2, 2, 1}, strides: [1, 2, 3], padding: [{0, 1}, {2, 0}, {1..." do
+    t = Nx.tensor([[[1, 2, 3], [4, 5, 6]], [[1, 2, 3], [4, 5, 6]]])
+
+    assert_conforms(
+      fn ->
+        Nx.window_mean(t, {2, 2, 1}, strides: [1, 2, 3], padding: [{0, 1}, {2, 0}, {1, 1}])
+      end,
+      [],
+      Nx.tensor([[[0.0, 0.0], [0.0, 4.5]], [[0.0, 0.0], [0.0, 2.25]]], type: :f32)
+    )
+  end
+
+  conformance_test "Nx.window_mean(t, {1, 1, 2}, opts)" do
+    t = Nx.tensor([[[4, 2, 1, 3], [4, 2, 1, 7]], [[1, 2, 5, 7], [1, 8, 9, 2]]])
+    opts = [strides: [2, 1, 1], padding: :valid, window_dilations: [1, 2, 2]]
+
+    assert_conforms(
+      fn ->
+        Nx.window_mean(t, {1, 1, 2}, opts)
+      end,
+      [],
+      Nx.tensor([[[2.5, 2.5], [2.5, 4.5]]], type: :f32)
+    )
+  end
+
+  conformance_test "Nx.window_mean(t, {2, 2}, strides: [1, 2], window_dilations: [1, 2])" do
+    t = Nx.iota({2, 1, 2, 5}) |> Nx.vectorize(:x) |> Nx.vectorize(:y)
+
+    assert_conforms(
+      fn ->
+        Nx.window_mean(t, {2, 2}, strides: [1, 2], window_dilations: [1, 2])
+      end,
+      [],
+      Nx.tensor([[[[3.5, 5.5]]], [[[13.5, 15.5]]]], type: :f32, names: [:x, :y, nil, nil])
+      |> Nx.vectorize([:x, :y])
+    )
+  end
+end
+
+conformance_describe "window_min/3 examples", {Nx, :window_min, 3} do
+  conformance_test "Nx.window_min(t, {2, 2, 1}, strides: [1, 2, 3], padding: [{0, 1}, {2, 0}, {1,..." do
+    t = Nx.tensor([[[1, 2, 3], [4, 5, 6]], [[1, 2, 3], [4, 5, 6]]])
+
+    assert_conforms(
+      fn ->
+        Nx.window_min(t, {2, 2, 1}, strides: [1, 2, 3], padding: [{0, 1}, {2, 0}, {1, 1}])
+      end,
+      [],
+      Nx.tensor(
+        [
+          [[2_147_483_647, 2_147_483_647], [2_147_483_647, 3]],
+          [[2_147_483_647, 2_147_483_647], [2_147_483_647, 3]]
+        ],
+        type: :s32
+      )
+    )
+  end
+
+  conformance_test "Nx.window_min(t, {1, 1, 2}, opts)" do
+    t = Nx.tensor([[[4, 2, 1, 3], [4, 2, 1, 7]], [[1, 2, 5, 7], [1, 8, 9, 2]]])
+    opts = [strides: [2, 1, 1], padding: :valid, window_dilations: [1, 2, 2]]
+
+    assert_conforms(
+      fn ->
+        Nx.window_min(t, {1, 1, 2}, opts)
+      end,
+      [],
+      Nx.tensor([[[1, 2], [1, 2]]], type: :s32)
+    )
+  end
+
+  conformance_test "Nx.window_min(t, {2, 2}, strides: [1, 2], window_dilations: [1, 2])" do
+    t = Nx.iota({2, 1, 2, 5}) |> Nx.vectorize(:x) |> Nx.vectorize(:y)
+
+    assert_conforms(
+      fn ->
+        Nx.window_min(t, {2, 2}, strides: [1, 2], window_dilations: [1, 2])
+      end,
+      [],
+      Nx.tensor([[[[0, 2]]], [[[10, 12]]]], type: :s32, names: [:x, :y, nil, nil])
+      |> Nx.vectorize([:x, :y])
+    )
+  end
+end
+
+conformance_describe "window_product/3 examples", {Nx, :window_product, 3} do
+  conformance_test "Nx.window_product(t, {2, 2, 1}, strides: [1, 2, 3], padding: [{0, 1}, {2, 0},..." do
+    t = Nx.tensor([[[1, 2, 3], [4, 5, 6]], [[1, 2, 3], [4, 5, 6]]])
+
+    assert_conforms(
+      fn ->
+        Nx.window_product(t, {2, 2, 1},
+          strides: [1, 2, 3],
+          padding: [{0, 1}, {2, 0}, {1, 1}]
+        )
+      end,
+      [],
+      Nx.tensor([[[1, 1], [1, 324]], [[1, 1], [1, 18]]], type: :s32)
+    )
+  end
+
+  conformance_test "Nx.window_product(t, {1, 1, 2}, opts)" do
+    t = Nx.tensor([[[4, 2, 1, 3], [4, 2, 1, 7]], [[1, 2, 5, 7], [1, 8, 9, 2]]])
+    opts = [strides: [2, 1, 1], padding: :valid, window_dilations: [1, 2, 2]]
+
+    assert_conforms(
+      fn ->
+        Nx.window_product(t, {1, 1, 2}, opts)
+      end,
+      [],
+      Nx.tensor([[[4, 6], [4, 14]]], type: :s32)
+    )
+  end
+
+  conformance_test "Nx.window_product(t, {2, 2}, strides: [1, 2], window_dilations: [1, 2])" do
+    t = Nx.iota({2, 1, 2, 5}) |> Nx.vectorize(:x) |> Nx.vectorize(:y)
+
+    assert_conforms(
+      fn ->
+        Nx.window_product(t, {2, 2}, strides: [1, 2], window_dilations: [1, 2])
+      end,
+      [],
+      Nx.tensor([[[[0, 504]]], [[[30600, 54264]]]], type: :s32, names: [:x, :y, nil, nil])
+      |> Nx.vectorize([:x, :y])
+    )
+  end
+end
+
+conformance_describe "window_reduce/5 examples", {Nx, :window_reduce, 5} do
+  @tag :s32
+  conformance_test "Nx.window_reduce(t, init_value, {2, 2}, opts, fn x, acc -> Nx.max(x, acc) end)" do
+    init_value = Nx.Constants.min_finite(:s32)
+    t = Nx.tensor([[1, 2, 3], [4, 5, 6], [7, 8, 9]])
+    opts = [padding: :same, strides: [1, 1]]
+
+    assert_conforms(
+      fn ->
+        Nx.window_reduce(t, init_value, {2, 2}, opts, fn x, acc -> Nx.max(x, acc) end)
+      end,
+      [],
+      Nx.tensor([[5, 6, 6], [8, 9, 9], [8, 9, 9]], type: :s32)
+    )
+  end
+
+  conformance_test "Nx.window_reduce(t, 0, {1, 2}, opts, fn x, acc -> Nx.add(x, acc) end)" do
+    t = Nx.tensor([[1, 2, 3], [4, 5, 6]])
+    opts = [padding: :same, strides: [1, 1]]
+
+    assert_conforms(
+      fn ->
+        Nx.window_reduce(t, 0, {1, 2}, opts, fn x, acc -> Nx.add(x, acc) end)
+      end,
+      [],
+      Nx.tensor([[3, 5, 3], [9, 11, 6]], type: :s32)
+    )
+  end
+
+  conformance_test "Nx.window_reduce(t, 0, {1, 1, 2}, opts, fn x, acc -> Nx.add(x, acc) end)" do
+    t = Nx.tensor([[[4, 2, 1, 3], [4, 2, 1, 7]], [[1, 2, 5, 7], [1, 8, 9, 2]]])
+    opts = [padding: :valid, strides: [2, 1, 1], window_dilations: [1, 1, 2]]
+
+    assert_conforms(
+      fn ->
+        Nx.window_reduce(t, 0, {1, 1, 2}, opts, fn x, acc -> Nx.add(x, acc) end)
+      end,
+      [],
+      Nx.tensor([[[5, 5], [5, 9]]], type: :s32)
+    )
+  end
+
+  conformance_test "Nx.window_reduce(t, 0, {2, 2}, opts, fn x, acc -> Nx.add(x, acc) end)" do
+    t =
+      Nx.tensor([[[1, 2, 3], [4, 5, 6]], [[0, -1, -2], [-3, -4, -5]]]) |> Nx.vectorize(x: 2)
+
+    opts = [padding: [{0, 0}, {0, 1}], strides: [1, 1]]
+
+    assert_conforms(
+      fn ->
+        Nx.window_reduce(t, 0, {2, 2}, opts, fn x, acc -> Nx.add(x, acc) end)
+      end,
+      [],
+      Nx.tensor([[[12, 16, 9]], [[-8, -12, -7]]], type: :s32, names: [:x, nil, nil])
+      |> Nx.vectorize([:x])
+    )
+  end
+end
+
+conformance_describe "window_scatter_max/5 examples", {Nx, :window_scatter_max, 5} do
+  conformance_test "Nx.window_scatter_max(t, Nx.tensor([[2, 6], [3, 1]]), 0, {2, 3}, opts)" do
+    t =
+      Nx.tensor([
+        [7, 2, 5, 3, 10, 2],
+        [3, 8, 9, 3, 4, 2],
+        [1, 5, 7, 5, 6, 1],
+        [0, 6, 2, 7, 2, 8]
+      ])
+
+    opts = [strides: [2, 3], padding: :valid]
+
+    assert_conforms(
+      fn ->
+        Nx.window_scatter_max(t, Nx.tensor([[2, 6], [3, 1]]), 0, {2, 3}, opts)
+      end,
+      [],
+      Nx.tensor(
+        [[0, 0, 0, 0, 6, 0], [0, 0, 2, 0, 0, 0], [0, 0, 3, 0, 0, 0], [0, 0, 0, 0, 0, 1]],
+        type: :s32
+      )
+    )
+  end
+
+  conformance_test "Nx.window_scatter_max(t, Nx.tensor([[2, 6], [3, 1]]), 0, {2, 3}, opts) (2)" do
+    t =
+      Nx.tensor([
+        [7, 2, 5, 3, 8],
+        [3, 8, 9, 3, 4],
+        [1, 5, 7, 5, 6],
+        [0, 6, 2, 10, 2]
+      ])
+
+    opts = [strides: [2, 2], padding: :valid]
+
+    assert_conforms(
+      fn ->
+        Nx.window_scatter_max(t, Nx.tensor([[2, 6], [3, 1]]), 0, {2, 3}, opts)
+      end,
+      [],
+      Nx.tensor([[0, 0, 0, 0, 0], [0, 0, 8, 0, 0], [0, 0, 3, 0, 0], [0, 0, 0, 1, 0]],
+        type: :s32
+      )
+    )
+  end
+
+  conformance_test "Nx.window_scatter_max(t, source, 0, {2, 2}, opts)" do
+    t =
+      Nx.tensor([
+        [
+          [7, 2, 5, 3],
+          [3, 8, 9, 3]
+        ],
+        [
+          [1, 5, 7, 5],
+          [0, 6, 2, 8]
+        ]
+      ])
+      |> Nx.vectorize(:x)
+
+    opts = [strides: [1, 2], padding: :valid]
+    source = Nx.tensor([[[2, 6]], [[3, 1]]]) |> Nx.vectorize(:y)
+
+    assert_conforms(
+      fn ->
+        Nx.window_scatter_max(t, source, 0, {2, 2}, opts)
+      end,
+      [],
+      Nx.tensor(
+        [
+          [[[0, 0, 0, 0], [0, 2, 6, 0]], [[0, 0, 0, 0], [0, 3, 1, 0]]],
+          [[[0, 0, 0, 0], [0, 2, 0, 6]], [[0, 0, 0, 0], [0, 3, 0, 1]]]
+        ],
+        type: :s32,
+        names: [:x, :y, nil, nil]
+      )
+      |> Nx.vectorize([:x, :y])
+    )
+  end
+end
+
+conformance_describe "window_scatter_min/5 examples", {Nx, :window_scatter_min, 5} do
+  conformance_test "Nx.window_scatter_min(t, Nx.tensor([[2, 6], [3, 1]]), 0, {2, 3}, opts)" do
+    t =
+      Nx.tensor([
+        [7, 2, 5, 3, 10, 2],
+        [3, 8, 9, 3, 4, 2],
+        [1, 5, 7, 5, 6, 1],
+        [0, 6, 2, 7, 2, 8]
+      ])
+
+    opts = [strides: [2, 3], padding: :valid]
+
+    assert_conforms(
+      fn ->
+        Nx.window_scatter_min(t, Nx.tensor([[2, 6], [3, 1]]), 0, {2, 3}, opts)
+      end,
+      [],
+      Nx.tensor(
+        [[0, 2, 0, 0, 0, 0], [0, 0, 0, 0, 0, 6], [0, 0, 0, 0, 0, 1], [3, 0, 0, 0, 0, 0]],
+        type: :s32
+      )
+    )
+  end
+
+  conformance_test "Nx.window_scatter_min(t, Nx.tensor([[2, 6], [3, 1]]), 0, {2, 3}, opts) (2)" do
+    t =
+      Nx.tensor([
+        [7, 2, 5, 3, 8],
+        [3, 8, 9, 3, 4],
+        [1, 5, 7, 5, 6],
+        [0, 6, 2, 10, 2]
+      ])
+
+    opts = [strides: [2, 2], padding: :valid]
+
+    assert_conforms(
+      fn ->
+        Nx.window_scatter_min(t, Nx.tensor([[2, 6], [3, 1]]), 0, {2, 3}, opts)
+      end,
+      [],
+      Nx.tensor([[0, 2, 0, 0, 0], [0, 0, 0, 6, 0], [0, 0, 0, 0, 0], [3, 0, 0, 0, 1]],
+        type: :s32
+      )
+    )
+  end
+
+  conformance_test "Nx.window_scatter_min(t, source, 0, {2, 2}, opts)" do
+    t =
+      Nx.tensor([
+        [
+          [7, 2, 5, 1],
+          [3, 8, 9, 3]
+        ],
+        [
+          [1, 5, 7, 5],
+          [0, 6, 2, 8]
+        ]
+      ])
+      |> Nx.vectorize(:x)
+
+    opts = [strides: [1, 2], padding: :valid]
+    source = Nx.tensor([[[2, 6]], [[3, 1]]]) |> Nx.vectorize(:y)
+
+    assert_conforms(
+      fn ->
+        Nx.window_scatter_min(t, source, 0, {2, 2}, opts)
+      end,
+      [],
+      Nx.tensor(
+        [
+          [[[0, 2, 0, 6], [0, 0, 0, 0]], [[0, 3, 0, 1], [0, 0, 0, 0]]],
+          [[[0, 0, 0, 0], [2, 0, 6, 0]], [[0, 0, 0, 0], [3, 0, 1, 0]]]
+        ],
+        type: :s32,
+        names: [:x, :y, nil, nil]
+      )
+      |> Nx.vectorize([:x, :y])
+    )
+  end
+end
+
+conformance_describe "window_sum/3 examples", {Nx, :window_sum, 3} do
+  conformance_test "Nx.window_sum(t, {2, 2, 1}, strides: [1, 2, 3], padding: [{0, 1}, {2, 0}, {1,..." do
+    t = Nx.tensor([[[1, 2, 3], [4, 5, 6]], [[1, 2, 3], [4, 5, 6]]])
+
+    assert_conforms(
+      fn ->
+        Nx.window_sum(t, {2, 2, 1}, strides: [1, 2, 3], padding: [{0, 1}, {2, 0}, {1, 1}])
+      end,
+      [],
+      Nx.tensor([[[0, 0], [0, 18]], [[0, 0], [0, 9]]], type: :s32)
+    )
+  end
+
+  conformance_test "Nx.window_sum(t, {1, 1, 2}, opts)" do
+    t = Nx.tensor([[[4, 2, 1, 3], [4, 2, 1, 7]], [[1, 2, 5, 7], [1, 8, 9, 2]]])
+    opts = [strides: [2, 1, 1], padding: :valid, window_dilations: [1, 2, 2]]
+
+    assert_conforms(
+      fn ->
+        Nx.window_sum(t, {1, 1, 2}, opts)
+      end,
+      [],
+      Nx.tensor([[[5, 5], [5, 9]]], type: :s32)
+    )
+  end
+
+  conformance_test "Nx.window_sum(t, {2, 2}, strides: [1, 2], window_dilations: [1, 2])" do
+    t = Nx.iota({2, 1, 2, 5}) |> Nx.vectorize(:x) |> Nx.vectorize(:y)
+
+    assert_conforms(
+      fn ->
+        Nx.window_sum(t, {2, 2}, strides: [1, 2], window_dilations: [1, 2])
+      end,
+      [],
+      Nx.tensor([[[[14, 22]]], [[[54, 62]]]], type: :s32, names: [:x, :y, nil, nil])
+      |> Nx.vectorize([:x, :y])
+    )
+  end
+end
+
 conformance_describe "window_reduce/5", {Nx, :window_reduce, 5} do
   conformance_test "works with :window_dilations option as an integer" do
     t = Nx.tensor([[1, 2, 3], [4, 5, 6], [7, 8, 9]])

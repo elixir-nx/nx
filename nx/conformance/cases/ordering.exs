@@ -212,6 +212,470 @@ conformance_describe "argsort/2", {Nx, :argsort, 2} do
   end
 end
 
+conformance_describe "argsort/2 examples", {Nx, :argsort, 2} do
+  @tag :u32
+  conformance_test "Nx.argsort(t, axis: :y, direction: :asc, type: :u32)" do
+    t = Nx.tensor([[3, 1, 7], [2, 5, 4]], names: [:x, :y])
+
+    assert_conforms(
+      fn ->
+        Nx.argsort(t, axis: :y, direction: :asc, type: :u32)
+      end,
+      [],
+      Nx.tensor([[1, 0, 2], [0, 2, 1]], type: :u32, names: [:x, :y])
+    )
+  end
+
+  conformance_test "Nx.argsort(t, axis: :x, stable: true)" do
+    t =
+      Nx.tensor(
+        [
+          [
+            [4, 5, 2],
+            [2, 5, 3],
+            [5, 0, 2]
+          ],
+          [
+            [1, 9, 8],
+            [2, 1, 3],
+            [2, 1, 4]
+          ]
+        ],
+        names: [:x, :y, :z]
+      )
+
+    assert_conforms(
+      fn ->
+        Nx.argsort(t, axis: :x, stable: true)
+      end,
+      [],
+      Nx.tensor([[[1, 0, 0], [0, 1, 0], [1, 0, 0]], [[0, 1, 1], [1, 0, 1], [0, 1, 1]]],
+        type: :s32,
+        names: [:x, :y, :z]
+      )
+    )
+  end
+
+  conformance_test "Nx.argsort(t, axis: :y, stable: true)" do
+    t =
+      Nx.tensor(
+        [
+          [
+            [4, 5, 2],
+            [2, 5, 3],
+            [5, 0, 2]
+          ],
+          [
+            [1, 9, 8],
+            [2, 1, 3],
+            [2, 1, 4]
+          ]
+        ],
+        names: [:x, :y, :z]
+      )
+
+    assert_conforms(
+      fn ->
+        Nx.argsort(t, axis: :y, stable: true)
+      end,
+      [],
+      Nx.tensor([[[1, 2, 0], [0, 0, 2], [2, 1, 1]], [[0, 1, 1], [1, 2, 2], [2, 0, 0]]],
+        type: :s32,
+        names: [:x, :y, :z]
+      )
+    )
+  end
+
+  conformance_test "Nx.argsort(t)" do
+    t = Nx.tensor([:nan, :neg_infinity, :infinity, 0.0])
+
+    assert_conforms(
+      fn ->
+        Nx.argsort(t)
+      end,
+      [],
+      Nx.tensor([1, 3, 2, 0], type: :s32)
+    )
+  end
+
+  conformance_test "Nx.argsort(t, direction: :desc)" do
+    t = Nx.tensor([:nan, :neg_infinity, :infinity, 0.0])
+
+    assert_conforms(
+      fn ->
+        Nx.argsort(t, direction: :desc)
+      end,
+      [],
+      Nx.tensor([0, 2, 3, 1], type: :s32)
+    )
+  end
+end
+
+conformance_describe "cumulative_max/2 examples", {Nx, :cumulative_max, 2} do
+  conformance_test "Nx.cumulative_max(Nx.tensor([[2, 3, 1], [1, 3, 2], [2, 1, 3]]), axis: 0)" do
+    assert_conforms(
+      fn ->
+        Nx.cumulative_max(Nx.tensor([[2, 3, 1], [1, 3, 2], [2, 1, 3]]), axis: 0)
+      end,
+      [],
+      Nx.tensor([[2, 3, 1], [2, 3, 2], [2, 3, 3]], type: :s32)
+    )
+  end
+
+  conformance_test "Nx.cumulative_max(Nx.tensor([[2, 3, 1], [1, 3, 2], [2, 1, 3]]), axis: 0, reve..." do
+    assert_conforms(
+      fn ->
+        Nx.cumulative_max(Nx.tensor([[2, 3, 1], [1, 3, 2], [2, 1, 3]]),
+          axis: 0,
+          reverse: true
+        )
+      end,
+      [],
+      Nx.tensor([[2, 3, 3], [2, 3, 3], [2, 1, 3]], type: :s32)
+    )
+  end
+
+  conformance_test "Nx.cumulative_max(Nx.tensor([[2, 3, 1], [1, 3, 2], [2, 1, 3]]) |> Nx.vectoriz..." do
+    assert_conforms(
+      fn ->
+        Nx.cumulative_max(Nx.tensor([[2, 3, 1], [1, 3, 2], [2, 1, 3]]) |> Nx.vectorize(:x),
+          axis: 0
+        )
+      end,
+      [],
+      Nx.tensor([[2, 3, 3], [1, 3, 3], [2, 2, 3]], type: :s32, names: [:x, nil])
+      |> Nx.vectorize([:x])
+    )
+  end
+end
+
+conformance_describe "cumulative_min/2 examples", {Nx, :cumulative_min, 2} do
+  conformance_test "Nx.cumulative_min(Nx.tensor([[2, 3, 1], [1, 3, 2], [2, 1, 3]]), axis: 0)" do
+    assert_conforms(
+      fn ->
+        Nx.cumulative_min(Nx.tensor([[2, 3, 1], [1, 3, 2], [2, 1, 3]]), axis: 0)
+      end,
+      [],
+      Nx.tensor([[2, 3, 1], [1, 3, 1], [1, 1, 1]], type: :s32)
+    )
+  end
+
+  conformance_test "Nx.cumulative_min(Nx.tensor([[2, 3, 1], [1, 3, 2], [2, 1, 3]]), axis: 0, reve..." do
+    assert_conforms(
+      fn ->
+        Nx.cumulative_min(Nx.tensor([[2, 3, 1], [1, 3, 2], [2, 1, 3]]),
+          axis: 0,
+          reverse: true
+        )
+      end,
+      [],
+      Nx.tensor([[1, 1, 1], [1, 1, 2], [2, 1, 3]], type: :s32)
+    )
+  end
+
+  conformance_test "Nx.cumulative_min(Nx.tensor([[2, 3, 1], [1, 3, 2], [2, 1, 3]]) |> Nx.vectoriz..." do
+    assert_conforms(
+      fn ->
+        Nx.cumulative_min(Nx.tensor([[2, 3, 1], [1, 3, 2], [2, 1, 3]]) |> Nx.vectorize(:x),
+          axis: 0
+        )
+      end,
+      [],
+      Nx.tensor([[2, 2, 1], [1, 1, 1], [2, 1, 1]], type: :s32, names: [:x, nil])
+      |> Nx.vectorize([:x])
+    )
+  end
+end
+
+conformance_describe "cumulative_product/2 examples", {Nx, :cumulative_product, 2} do
+  conformance_test "Nx.cumulative_product(Nx.iota({3, 3}), axis: 0)" do
+    assert_conforms(
+      fn ->
+        Nx.cumulative_product(Nx.iota({3, 3}), axis: 0)
+      end,
+      [],
+      Nx.tensor([[0, 1, 2], [0, 4, 10], [0, 28, 80]], type: :s32)
+    )
+  end
+
+  conformance_test "Nx.cumulative_product(Nx.iota({3, 3}), axis: 0, reverse: true)" do
+    assert_conforms(
+      fn ->
+        Nx.cumulative_product(Nx.iota({3, 3}), axis: 0, reverse: true)
+      end,
+      [],
+      Nx.tensor([[0, 28, 80], [18, 28, 40], [6, 7, 8]], type: :s32)
+    )
+  end
+
+  conformance_test "Nx.cumulative_product(Nx.tensor([[2, 3, 0], [1, 3, 2], [2, 1, 3]]) |> Nx.vect..." do
+    assert_conforms(
+      fn ->
+        Nx.cumulative_product(
+          Nx.tensor([[2, 3, 0], [1, 3, 2], [2, 1, 3]]) |> Nx.vectorize(:x),
+          axis: 0
+        )
+      end,
+      [],
+      Nx.tensor([[2, 6, 0], [1, 3, 6], [2, 2, 6]], type: :s32, names: [:x, nil])
+      |> Nx.vectorize([:x])
+    )
+  end
+end
+
+conformance_describe "cumulative_sum/2 examples", {Nx, :cumulative_sum, 2} do
+  conformance_test "Nx.cumulative_sum(Nx.iota({3, 3}), axis: 0)" do
+    assert_conforms(
+      fn ->
+        Nx.cumulative_sum(Nx.iota({3, 3}), axis: 0)
+      end,
+      [],
+      Nx.tensor([[0, 1, 2], [3, 5, 7], [9, 12, 15]], type: :s32)
+    )
+  end
+
+  conformance_test "Nx.cumulative_sum(Nx.iota({3, 3}), axis: 0, reverse: true)" do
+    assert_conforms(
+      fn ->
+        Nx.cumulative_sum(Nx.iota({3, 3}), axis: 0, reverse: true)
+      end,
+      [],
+      Nx.tensor([[9, 12, 15], [9, 11, 13], [6, 7, 8]], type: :s32)
+    )
+  end
+
+  conformance_test "Nx.cumulative_sum(Nx.tensor([[2, 3, 1], [1, 3, 2], [2, 1, 3]]) |> Nx.vectoriz..." do
+    assert_conforms(
+      fn ->
+        Nx.cumulative_sum(Nx.tensor([[2, 3, 1], [1, 3, 2], [2, 1, 3]]) |> Nx.vectorize(:x),
+          axis: 0
+        )
+      end,
+      [],
+      Nx.tensor([[2, 5, 6], [1, 4, 6], [2, 3, 6]], type: :s32, names: [:x, nil])
+      |> Nx.vectorize([:x])
+    )
+  end
+end
+
+conformance_describe "diff/2 examples", {Nx, :diff, 2} do
+  conformance_test "Nx.diff(Nx.tensor([1, 2, 4, 7, 0]))" do
+    assert_conforms(
+      fn ->
+        Nx.diff(Nx.tensor([1, 2, 4, 7, 0]))
+      end,
+      [],
+      Nx.tensor([1, 2, 3, -7], type: :s32)
+    )
+  end
+
+  conformance_test "Nx.diff(Nx.tensor([1, 2, 4, 7, 0]), order: 2)" do
+    assert_conforms(
+      fn ->
+        Nx.diff(Nx.tensor([1, 2, 4, 7, 0]), order: 2)
+      end,
+      [],
+      Nx.tensor([1, 1, -10], type: :s32)
+    )
+  end
+
+  conformance_test "Nx.diff(Nx.tensor([[1, 3, 6, 10], [0, 5, 6, 8]]))" do
+    assert_conforms(
+      fn ->
+        Nx.diff(Nx.tensor([[1, 3, 6, 10], [0, 5, 6, 8]]))
+      end,
+      [],
+      Nx.tensor([[2, 3, 4], [5, 1, 2]], type: :s32)
+    )
+  end
+
+  conformance_test "Nx.diff(Nx.tensor([[1, 3, 6, 10], [0, 5, 6, 8]]), axis: 0)" do
+    assert_conforms(
+      fn ->
+        Nx.diff(Nx.tensor([[1, 3, 6, 10], [0, 5, 6, 8]]), axis: 0)
+      end,
+      [],
+      Nx.tensor([[-1, 2, 0, -2]], type: :s32)
+    )
+  end
+
+  conformance_test "Nx.diff(Nx.tensor([1, 2, 4, 7, 0]), order: 0)" do
+    assert_conforms(
+      fn ->
+        Nx.diff(Nx.tensor([1, 2, 4, 7, 0]), order: 0)
+      end,
+      [],
+      Nx.tensor([1, 2, 4, 7, 0], type: :s32)
+    )
+  end
+end
+
+conformance_describe "sort/2 examples", {Nx, :sort, 2} do
+  conformance_test "Nx.sort(t, axis: :x)" do
+    t =
+      Nx.tensor(
+        [
+          [
+            [4, 5, 2],
+            [2, 5, 3],
+            [5, 0, 2]
+          ],
+          [
+            [1, 9, 8],
+            [2, 1, 3],
+            [2, 1, 4]
+          ]
+        ],
+        names: [:x, :y, :z]
+      )
+
+    assert_conforms(
+      fn ->
+        Nx.sort(t, axis: :x)
+      end,
+      [],
+      Nx.tensor([[[1, 5, 2], [2, 1, 3], [2, 0, 2]], [[4, 9, 8], [2, 5, 3], [5, 1, 4]]],
+        type: :s32,
+        names: [:x, :y, :z]
+      )
+    )
+  end
+
+  conformance_test "Nx.sort(t, axis: :y)" do
+    t =
+      Nx.tensor(
+        [
+          [
+            [4, 5, 2],
+            [2, 5, 3],
+            [5, 0, 2]
+          ],
+          [
+            [1, 9, 8],
+            [2, 1, 3],
+            [2, 1, 4]
+          ]
+        ],
+        names: [:x, :y, :z]
+      )
+
+    assert_conforms(
+      fn ->
+        Nx.sort(t, axis: :y)
+      end,
+      [],
+      Nx.tensor([[[2, 0, 2], [4, 5, 2], [5, 5, 3]], [[1, 1, 3], [2, 1, 4], [2, 9, 8]]],
+        type: :s32,
+        names: [:x, :y, :z]
+      )
+    )
+  end
+
+  conformance_test "Nx.sort(t)" do
+    t = Nx.tensor([:nan, :neg_infinity, 0.0, :infinity])
+
+    assert_conforms(
+      fn ->
+        Nx.sort(t)
+      end,
+      [],
+      Nx.tensor([:neg_infinity, 0.0, :infinity, :nan], type: :f32)
+    )
+  end
+
+  conformance_test "Nx.sort(t, direction: :desc)" do
+    t = Nx.tensor([:nan, :neg_infinity, 0.0, :infinity])
+
+    assert_conforms(
+      fn ->
+        Nx.sort(t, direction: :desc)
+      end,
+      [],
+      Nx.tensor([:nan, :infinity, 0.0, :neg_infinity], type: :f32)
+    )
+  end
+end
+
+conformance_describe "top_k/2 examples", {Nx, :top_k, 2} do
+  conformance_test "values of Nx.top_k(a, k: 2)" do
+    a = Nx.tensor([1, 2, 3, 4, 5])
+
+    assert_conforms(
+      fn ->
+        {values, __indices} = Nx.top_k(a, k: 2)
+        values
+      end,
+      [],
+      Nx.tensor([5, 4], type: :s32)
+    )
+  end
+
+  conformance_test "indices of Nx.top_k(a, k: 2)" do
+    a = Nx.tensor([1, 2, 3, 4, 5])
+
+    assert_conforms(
+      fn ->
+        {__values, indices} = Nx.top_k(a, k: 2)
+        indices
+      end,
+      [],
+      Nx.tensor([4, 3], type: :s32)
+    )
+  end
+
+  conformance_test "values of Nx.top_k(a)" do
+    a = Nx.tensor([[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]])
+
+    assert_conforms(
+      fn ->
+        {values, __indices} = Nx.top_k(a)
+        values
+      end,
+      [],
+      Nx.tensor([[3.0], [6.0]], type: :f32)
+    )
+  end
+
+  conformance_test "indices of Nx.top_k(a)" do
+    a = Nx.tensor([[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]])
+
+    assert_conforms(
+      fn ->
+        {__values, indices} = Nx.top_k(a)
+        indices
+      end,
+      [],
+      Nx.tensor([[2], [2]], type: :s32)
+    )
+  end
+
+  conformance_test "values of Nx.top_k(t, k: 3)" do
+    t = Nx.tensor([:nan, :neg_infinity, :infinity, 0.0])
+
+    assert_conforms(
+      fn ->
+        {values, __indices} = Nx.top_k(t, k: 3)
+        values
+      end,
+      [],
+      Nx.tensor([:nan, :infinity, 0.0], type: :f32)
+    )
+  end
+
+  conformance_test "indices of Nx.top_k(t, k: 3)" do
+    t = Nx.tensor([:nan, :neg_infinity, :infinity, 0.0])
+
+    assert_conforms(
+      fn ->
+        {__values, indices} = Nx.top_k(t, k: 3)
+        indices
+      end,
+      [],
+      Nx.tensor([0, 2, 3], type: :s32)
+    )
+  end
+end
+
 conformance_describe {Nx, :cumulative_sum, 2} do
   @tag :s32
   conformance_test "sums each row in both directions" do

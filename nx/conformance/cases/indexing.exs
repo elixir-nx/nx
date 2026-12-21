@@ -78,6 +78,17 @@ conformance_describe "reverse/1 compiled examples", {Nx, :reverse, 1} do
   end
 end
 
+conformance_describe "gather/2 compiled examples", {Nx, :gather, 2} do
+  conformance_test "2d result" do
+    assert_conforms(
+      fn t, idx -> Nx.gather(t, idx) end,
+      [Nx.tensor([[1, 2], [3, 4]]), Nx.tensor([[[1, 1], [0, 0]], [[1, 0], [0, 1]]])],
+      Nx.tensor([[4, 1], [3, 2]]),
+      jit: true
+    )
+  end
+end
+
 conformance_describe "take/3 compiled examples", {Nx, :take, 3} do
   conformance_test "2d indices" do
     assert_conforms(
@@ -607,6 +618,862 @@ conformance_describe "reverse", {Nx, :reverse, 2} do
         ],
         type: {:f, 32}
       )
+    )
+  end
+end
+
+conformance_describe "gather/3 examples", {Nx, :gather, 3} do
+  conformance_test "Nx.gather(t, Nx.tensor([[1, 1], [0, 1], [1, 0]]))" do
+    t = Nx.tensor([[1, 2], [3, 4]])
+
+    assert_conforms(
+      fn ->
+        Nx.gather(t, Nx.tensor([[1, 1], [0, 1], [1, 0]]))
+      end,
+      [],
+      Nx.tensor([4, 2, 3], type: :s32)
+    )
+  end
+
+  conformance_test "Nx.gather(t, Nx.tensor([[[1, 1], [0, 0]], [[1, 0], [0, 1]]]))" do
+    t = Nx.tensor([[1, 2], [3, 4]])
+
+    assert_conforms(
+      fn ->
+        Nx.gather(t, Nx.tensor([[[1, 1], [0, 0]], [[1, 0], [0, 1]]]))
+      end,
+      [],
+      Nx.tensor([[4, 1], [3, 2]], type: :s32)
+    )
+  end
+
+  conformance_test "Nx.gather(t, Nx.tensor([[0, 0, 0], [0, 1, 1], [1, 1, 1]]))" do
+    t = Nx.tensor([[[1, 2], [11, 12]], [[101, 102], [111, 112]]])
+
+    assert_conforms(
+      fn ->
+        Nx.gather(t, Nx.tensor([[0, 0, 0], [0, 1, 1], [1, 1, 1]]))
+      end,
+      [],
+      Nx.tensor([1, 12, 112], type: :s32)
+    )
+  end
+
+  conformance_test "Nx.gather(t, Nx.tensor([[1], [0]]))" do
+    t = Nx.tensor([[1, 2, 3], [3, 4, 5]])
+
+    assert_conforms(
+      fn ->
+        Nx.gather(t, Nx.tensor([[1], [0]]))
+      end,
+      [],
+      Nx.tensor([[3, 4, 5], [1, 2, 3]], type: :s32)
+    )
+  end
+
+  conformance_test "Nx.gather(t, Nx.tensor([[1], [0], [2], [1]]), axes: [1])" do
+    t = Nx.tensor([[1, 2, 3], [4, 5, 6]])
+
+    assert_conforms(
+      fn ->
+        Nx.gather(t, Nx.tensor([[1], [0], [2], [1]]), axes: [1])
+      end,
+      [],
+      Nx.tensor([[2, 5], [1, 4], [3, 6], [2, 5]], type: :s32)
+    )
+  end
+
+  conformance_test "Nx.gather(t, Nx.tensor([[[1], [0], [2]]]), axes: [2])" do
+    t = Nx.iota({2, 1, 3})
+
+    assert_conforms(
+      fn ->
+        Nx.gather(t, Nx.tensor([[[1], [0], [2]]]), axes: [2])
+      end,
+      [],
+      Nx.tensor([[[[1], [4]], [[0], [3]], [[2], [5]]]], type: :s32)
+    )
+  end
+
+  conformance_test "Nx.gather(t, idx)" do
+    t = Nx.tensor([[[1, 2], [11, 12]], [[101, 102], [111, 112]]]) |> Nx.vectorize(:x)
+    idx = Nx.tensor([[[0, 0], [0, 1]], [[1, 0], [1, 1]]]) |> Nx.vectorize(:x)
+
+    assert_conforms(
+      fn ->
+        Nx.gather(t, idx)
+      end,
+      [],
+      Nx.tensor([[1, 2], [111, 112]], type: :s32, names: [:x, nil]) |> Nx.vectorize([:x])
+    )
+  end
+
+  conformance_test "Nx.gather(t, idx) (2)" do
+    t = Nx.tensor([[[1, 2], [11, 12]], [[101, 102], [111, 112]]]) |> Nx.vectorize(:x)
+    idx = Nx.tensor([[[0, 0], [0, 1]], [[1, 0], [1, 1]]]) |> Nx.vectorize(:y)
+
+    assert_conforms(
+      fn ->
+        Nx.gather(t, idx)
+      end,
+      [],
+      Nx.tensor([[[1, 2], [11, 12]], [[101, 102], [111, 112]]],
+        type: :s32,
+        names: [:x, :y, nil]
+      )
+      |> Nx.vectorize([:x, :y])
+    )
+  end
+end
+
+conformance_describe "indexed_add/4 examples", {Nx, :indexed_add, 4} do
+  conformance_test "Nx.indexed_add(Nx.tensor([[1], [2]]), Nx.tensor([1, 0]), 8)" do
+    assert_conforms(
+      fn ->
+        Nx.indexed_add(Nx.tensor([[1], [2]]), Nx.tensor([1, 0]), 8)
+      end,
+      [],
+      Nx.tensor([[1], [10]], type: :s32)
+    )
+  end
+
+  conformance_test "Nx.indexed_add(t, indices, updates)" do
+    t = Nx.iota({1, 2, 3})
+    indices = Nx.tensor([[0, 0, 0], [0, 1, 1], [0, 0, 0], [0, 0, 2], [0, 1, 2]])
+    updates = Nx.tensor([1, 3, 1, -2, 5])
+
+    assert_conforms(
+      fn ->
+        Nx.indexed_add(t, indices, updates)
+      end,
+      [],
+      Nx.tensor([[[2, 1, 0], [3, 7, 10]]], type: :s32)
+    )
+  end
+
+  conformance_test "Nx.indexed_add(Nx.tensor([1]), Nx.tensor([[0], [0]]), Nx.tensor([1.0, 1.0]))" do
+    assert_conforms(
+      fn ->
+        Nx.indexed_add(Nx.tensor([1]), Nx.tensor([[0], [0]]), Nx.tensor([1.0, 1.0]))
+      end,
+      [],
+      Nx.tensor([3.0], type: :f32)
+    )
+  end
+
+  conformance_test "Nx.indexed_add(x, idx, Nx.tensor([1, 1]))" do
+    x = Nx.tensor([[0, 10], [10, 20]]) |> Nx.vectorize(:x)
+    idx = Nx.tensor([[[0], [0]], [[0], [1]], [[1], [1]]]) |> Nx.vectorize(:y)
+
+    assert_conforms(
+      fn ->
+        Nx.indexed_add(x, idx, Nx.tensor([1, 1]))
+      end,
+      [],
+      Nx.tensor([[[2, 10], [1, 11], [0, 12]], [[12, 20], [11, 21], [10, 22]]],
+        type: :s32,
+        names: [:x, :y, nil]
+      )
+      |> Nx.vectorize([:x, :y])
+    )
+  end
+end
+
+conformance_describe "indexed_put/4 examples", {Nx, :indexed_put, 4} do
+  conformance_test "Nx.indexed_put(Nx.tensor([[1], [2]]), Nx.tensor([1, 0]), 10)" do
+    assert_conforms(
+      fn ->
+        Nx.indexed_put(Nx.tensor([[1], [2]]), Nx.tensor([1, 0]), 10)
+      end,
+      [],
+      Nx.tensor([[1], [10]], type: :s32)
+    )
+  end
+
+  conformance_test "Nx.indexed_put(t, indices, updates)" do
+    t = Nx.iota({1, 2, 3})
+    indices = Nx.tensor([[0, 0, 0], [0, 1, 1], [0, 0, 2]])
+    updates = Nx.tensor([1, 3, -2])
+
+    assert_conforms(
+      fn ->
+        Nx.indexed_put(t, indices, updates)
+      end,
+      [],
+      Nx.tensor([[[1, 1, -2], [3, 3, 5]]], type: :s32)
+    )
+  end
+
+  conformance_test "Nx.indexed_put(t, indices, updates) (2)" do
+    t = Nx.iota({1, 3, 2})
+    indices = Nx.tensor([[0, 0], [0, 2]])
+    updates = Nx.tensor([[0, 10], [40, 50]])
+
+    assert_conforms(
+      fn ->
+        Nx.indexed_put(t, indices, updates)
+      end,
+      [],
+      Nx.tensor([[[0, 10], [2, 3], [40, 50]]], type: :s32)
+    )
+  end
+
+  conformance_test "Nx.indexed_put(t, indices, updates, axes: [0, 2])" do
+    t = Nx.iota({1, 2, 3})
+    indices = Nx.tensor([[0, 0], [0, 2]])
+    updates = Nx.tensor([[0, 30], [20, 50]])
+
+    assert_conforms(
+      fn ->
+        Nx.indexed_put(t, indices, updates, axes: [0, 2])
+      end,
+      [],
+      Nx.tensor([[[0, 1, 20], [30, 4, 50]]], type: :s32)
+    )
+  end
+
+  conformance_test "Nx.indexed_put(Nx.tensor([1]), Nx.tensor([[0]]), Nx.tensor([3.0]))" do
+    assert_conforms(
+      fn ->
+        Nx.indexed_put(Nx.tensor([1]), Nx.tensor([[0]]), Nx.tensor([3.0]))
+      end,
+      [],
+      Nx.tensor([3.0], type: :f32)
+    )
+  end
+
+  conformance_test "Nx.indexed_put(x, idx, Nx.tensor([1, 1]))" do
+    x = Nx.tensor([[0, 10], [10, 20]]) |> Nx.vectorize(:x)
+    idx = Nx.tensor([[[0], [0]], [[0], [1]], [[1], [1]]]) |> Nx.vectorize(:y)
+
+    assert_conforms(
+      fn ->
+        Nx.indexed_put(x, idx, Nx.tensor([1, 1]))
+      end,
+      [],
+      Nx.tensor([[[1, 10], [1, 1], [0, 1]], [[1, 20], [1, 1], [10, 1]]],
+        type: :s32,
+        names: [:x, :y, nil]
+      )
+      |> Nx.vectorize([:x, :y])
+    )
+  end
+end
+
+conformance_describe "make_diagonal/2 examples", {Nx, :make_diagonal, 2} do
+  conformance_test "Nx.make_diagonal(Nx.tensor([1, 2, 3]), offset: -4)" do
+    assert_conforms(
+      fn ->
+        Nx.make_diagonal(Nx.tensor([1, 2, 3]), offset: -4)
+      end,
+      [],
+      Nx.tensor(
+        [
+          [0, 0, 0, 0, 0, 0, 0],
+          [0, 0, 0, 0, 0, 0, 0],
+          [0, 0, 0, 0, 0, 0, 0],
+          [0, 0, 0, 0, 0, 0, 0],
+          [1, 0, 0, 0, 0, 0, 0],
+          [0, 2, 0, 0, 0, 0, 0],
+          [0, 0, 3, 0, 0, 0, 0]
+        ],
+        type: :s32
+      )
+    )
+  end
+
+  conformance_test "Nx.make_diagonal(Nx.tensor([1, 2, 3]), offset: 4)" do
+    assert_conforms(
+      fn ->
+        Nx.make_diagonal(Nx.tensor([1, 2, 3]), offset: 4)
+      end,
+      [],
+      Nx.tensor(
+        [
+          [0, 0, 0, 0, 1, 0, 0],
+          [0, 0, 0, 0, 0, 2, 0],
+          [0, 0, 0, 0, 0, 0, 3],
+          [0, 0, 0, 0, 0, 0, 0],
+          [0, 0, 0, 0, 0, 0, 0],
+          [0, 0, 0, 0, 0, 0, 0],
+          [0, 0, 0, 0, 0, 0, 0]
+        ],
+        type: :s32
+      )
+    )
+  end
+
+  conformance_test "Nx.make_diagonal(t, offset: 1)" do
+    t = Nx.vectorize(Nx.tensor([[1, 2], [3, 4]]), :x)
+
+    assert_conforms(
+      fn ->
+        Nx.make_diagonal(t, offset: 1)
+      end,
+      [],
+      Nx.tensor([[[0, 1, 0], [0, 0, 2], [0, 0, 0]], [[0, 3, 0], [0, 0, 4], [0, 0, 0]]],
+        type: :s32,
+        names: [:x, nil, nil]
+      )
+      |> Nx.vectorize([:x])
+    )
+  end
+
+  conformance_test "Nx.make_diagonal(t, offset: -1)" do
+    t = Nx.vectorize(Nx.tensor([[1, 2], [3, 4]]), :x)
+
+    assert_conforms(
+      fn ->
+        Nx.make_diagonal(t, offset: -1)
+      end,
+      [],
+      Nx.tensor([[[0, 0, 0], [1, 0, 0], [0, 2, 0]], [[0, 0, 0], [3, 0, 0], [0, 4, 0]]],
+        type: :s32,
+        names: [:x, nil, nil]
+      )
+      |> Nx.vectorize([:x])
+    )
+  end
+end
+
+conformance_describe "put_diagonal/3 examples", {Nx, :put_diagonal, 3} do
+  conformance_test "Nx.put_diagonal(t, Nx.tensor([1, 2, 3]))" do
+    t = Nx.broadcast(0, {4, 3})
+
+    assert_conforms(
+      fn ->
+        Nx.put_diagonal(t, Nx.tensor([1, 2, 3]))
+      end,
+      [],
+      Nx.tensor([[1, 0, 0], [0, 2, 0], [0, 0, 3], [0, 0, 0]], type: :s32)
+    )
+  end
+
+  conformance_test "Nx.put_diagonal(Nx.broadcast(0, {4, 3}), Nx.tensor([1, 2]), offset: 1)" do
+    assert_conforms(
+      fn ->
+        Nx.put_diagonal(Nx.broadcast(0, {4, 3}), Nx.tensor([1, 2]), offset: 1)
+      end,
+      [],
+      Nx.tensor([[0, 1, 0], [0, 0, 2], [0, 0, 0], [0, 0, 0]], type: :s32)
+    )
+  end
+
+  conformance_test "Nx.put_diagonal(Nx.broadcast(0, {4, 3}), Nx.tensor([1, 2, 3]), offset: -1)" do
+    assert_conforms(
+      fn ->
+        Nx.put_diagonal(Nx.broadcast(0, {4, 3}), Nx.tensor([1, 2, 3]), offset: -1)
+      end,
+      [],
+      Nx.tensor([[0, 0, 0], [1, 0, 0], [0, 2, 0], [0, 0, 3]], type: :s32)
+    )
+  end
+end
+
+conformance_describe "put_slice/3 examples", {Nx, :put_slice, 3} do
+  conformance_test "Nx.put_slice(t, [0, 1], Nx.tensor([[7, 8], [9, 10]]))" do
+    t = Nx.tensor([[1, 2, 3], [4, 5, 6]])
+
+    assert_conforms(
+      fn ->
+        Nx.put_slice(t, [0, 1], Nx.tensor([[7, 8], [9, 10]]))
+      end,
+      [],
+      Nx.tensor([[1, 7, 8], [4, 9, 10]], type: :s32)
+    )
+  end
+
+  conformance_test "Nx.put_slice(t, [Nx.tensor(0), Nx.tensor(1)], Nx.tensor([[10.0, 11.0]]))" do
+    t = Nx.tensor([[1, 2, 3], [4, 5, 6]])
+
+    assert_conforms(
+      fn ->
+        Nx.put_slice(t, [Nx.tensor(0), Nx.tensor(1)], Nx.tensor([[10.0, 11.0]]))
+      end,
+      [],
+      Nx.tensor([[1.0, 10.0, 11.0], [4.0, 5.0, 6.0]], type: :f32)
+    )
+  end
+
+  conformance_test "Nx.put_slice(t, [1, 1], Nx.tensor([[7, 8], [9, 10]]))" do
+    t = Nx.tensor([[1, 2, 3], [4, 5, 6]])
+
+    assert_conforms(
+      fn ->
+        Nx.put_slice(t, [1, 1], Nx.tensor([[7, 8], [9, 10]]))
+      end,
+      [],
+      Nx.tensor([[1, 7, 8], [4, 9, 10]], type: :s32)
+    )
+  end
+
+  conformance_test "Nx.put_slice(t, [2], slice)" do
+    t = Nx.tensor([[1, 2, 3, 4], [5, 6, 7, 8]]) |> Nx.vectorize(:x)
+    slice = Nx.tensor([[10, 20], [30, 40]]) |> Nx.vectorize(:y)
+
+    assert_conforms(
+      fn ->
+        Nx.put_slice(t, [2], slice)
+      end,
+      [],
+      Nx.tensor([[[1, 2, 10, 20], [1, 2, 30, 40]], [[5, 6, 10, 20], [5, 6, 30, 40]]],
+        type: :s32,
+        names: [:x, :y, nil]
+      )
+      |> Nx.vectorize([:x, :y])
+    )
+  end
+end
+
+conformance_describe "slice/4 examples", {Nx, :slice, 4} do
+  conformance_test "Nx.slice(Nx.tensor([1, 2, 3, 4, 5, 6]), [0], [6], strides: [2])" do
+    assert_conforms(
+      fn ->
+        Nx.slice(Nx.tensor([1, 2, 3, 4, 5, 6]), [0], [6], strides: [2])
+      end,
+      [],
+      Nx.tensor([1, 3, 5], type: :s32)
+    )
+  end
+
+  conformance_test "Nx.slice(Nx.tensor([[1, 2], [3, 4], [5, 6]]), [0, 0], [3, 2], strides: [2, 1])" do
+    assert_conforms(
+      fn ->
+        Nx.slice(Nx.tensor([[1, 2], [3, 4], [5, 6]]), [0, 0], [3, 2], strides: [2, 1])
+      end,
+      [],
+      Nx.tensor([[1, 2], [5, 6]], type: :s32)
+    )
+  end
+
+  conformance_test "Nx.slice(t, [0, 0], [3, 2], strides: 2)" do
+    t = Nx.tensor([[1, 2], [3, 4], [5, 6]])
+
+    assert_conforms(
+      fn ->
+        Nx.slice(t, [0, 0], [3, 2], strides: 2)
+      end,
+      [],
+      Nx.tensor([[1], [5]], type: :s32)
+    )
+  end
+
+  conformance_test "Nx.slice(t, [0, 4, 11], [2, 3, 9], strides: [2, 1, 3])" do
+    t = Nx.iota({2, 15, 30})
+
+    assert_conforms(
+      fn ->
+        Nx.slice(t, [0, 4, 11], [2, 3, 9], strides: [2, 1, 3])
+      end,
+      [],
+      Nx.tensor([[[131, 134, 137], [161, 164, 167], [191, 194, 197]]], type: :s32)
+    )
+  end
+
+  conformance_test "Nx.slice(Nx.tensor([[1, 2, 3], [4, 5, 6]]), [Nx.tensor(1), Nx.tensor(2)], [1,..." do
+    assert_conforms(
+      fn ->
+        Nx.slice(Nx.tensor([[1, 2, 3], [4, 5, 6]]), [Nx.tensor(1), Nx.tensor(2)], [1, 1])
+      end,
+      [],
+      Nx.tensor([[6]], type: :s32)
+    )
+  end
+
+  conformance_test "Nx.slice(t, [Nx.tensor(0), Nx.tensor(0)], [6, 7], strides: [5, 3])" do
+    t =
+      Nx.tensor([
+        [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+        [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+        [1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0],
+        [1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0],
+        [1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0],
+        [1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0]
+      ])
+
+    assert_conforms(
+      fn ->
+        Nx.slice(t, [Nx.tensor(0), Nx.tensor(0)], [6, 7], strides: [5, 3])
+      end,
+      [],
+      Nx.tensor([[0.0, 0.0, 0.0], [1.0, 1.0, 1.0]], type: :f32)
+    )
+  end
+
+  conformance_test "Nx.slice(Nx.iota({3, 3}), [2, 2], [2, 2])" do
+    assert_conforms(
+      fn ->
+        Nx.slice(Nx.iota({3, 3}), [2, 2], [2, 2])
+      end,
+      [],
+      Nx.tensor([[4, 5], [7, 8]], type: :s32)
+    )
+  end
+
+  conformance_test "Nx.slice(Nx.iota({3, 3}), [Nx.tensor(2), Nx.tensor(2)], [2, 2])" do
+    assert_conforms(
+      fn ->
+        Nx.slice(Nx.iota({3, 3}), [Nx.tensor(2), Nx.tensor(2)], [2, 2])
+      end,
+      [],
+      Nx.tensor([[4, 5], [7, 8]], type: :s32)
+    )
+  end
+
+  conformance_test "Nx.slice(Nx.iota({3, 3}, vectorized_axes: [x: 2]), [0, Nx.tensor(1)], [2, 2])" do
+    assert_conforms(
+      fn ->
+        Nx.slice(Nx.iota({3, 3}, vectorized_axes: [x: 2]), [0, Nx.tensor(1)], [2, 2])
+      end,
+      [],
+      Nx.tensor([[[1, 2], [4, 5]], [[1, 2], [4, 5]]], type: :s32, names: [:x, nil, nil])
+      |> Nx.vectorize([:x])
+    )
+  end
+
+  conformance_test "Nx.slice(Nx.iota({3, 3}), [0, idx], [2, 2])" do
+    idx = Nx.tensor([0, 1, 10]) |> Nx.vectorize(:i)
+
+    assert_conforms(
+      fn ->
+        Nx.slice(Nx.iota({3, 3}), [0, idx], [2, 2])
+      end,
+      [],
+      Nx.tensor([[[0, 1], [3, 4]], [[1, 2], [4, 5]], [[1, 2], [4, 5]]],
+        type: :s32,
+        names: [:i, nil, nil]
+      )
+      |> Nx.vectorize([:i])
+    )
+  end
+
+  conformance_test "Nx.slice(Nx.tensor(42), [], [])" do
+    assert_conforms(
+      fn ->
+        Nx.slice(Nx.tensor(42), [], [])
+      end,
+      [],
+      Nx.tensor(42, type: :s32)
+    )
+  end
+end
+
+conformance_describe "slice_along_axis/4 examples", {Nx, :slice_along_axis, 4} do
+  conformance_test "Nx.slice_along_axis(Nx.iota({2, 5}), 1, 2, axis: 1)" do
+    assert_conforms(
+      fn ->
+        Nx.slice_along_axis(Nx.iota({2, 5}), 1, 2, axis: 1)
+      end,
+      [],
+      Nx.tensor([[1, 2], [6, 7]], type: :s32)
+    )
+  end
+
+  conformance_test "Nx.slice_along_axis(Nx.iota({2, 5}, names: [:x, :y]), 0, 1, axis: :x)" do
+    assert_conforms(
+      fn ->
+        Nx.slice_along_axis(Nx.iota({2, 5}, names: [:x, :y]), 0, 1, axis: :x)
+      end,
+      [],
+      Nx.tensor([[0, 1, 2, 3, 4]], type: :s32, names: [:x, :y])
+    )
+  end
+
+  conformance_test "Nx.slice_along_axis(Nx.iota({2, 5}, names: [:x, :y]), Nx.tensor(0), 1, axis: :x)" do
+    assert_conforms(
+      fn ->
+        Nx.slice_along_axis(Nx.iota({2, 5}, names: [:x, :y]), Nx.tensor(0), 1, axis: :x)
+      end,
+      [],
+      Nx.tensor([[0, 1, 2, 3, 4]], type: :s32, names: [:x, :y])
+    )
+  end
+
+  conformance_test "Nx.slice_along_axis(Nx.iota({2, 5}), 0, 3, axis: -1, strides: 2)" do
+    assert_conforms(
+      fn ->
+        Nx.slice_along_axis(Nx.iota({2, 5}), 0, 3, axis: -1, strides: 2)
+      end,
+      [],
+      Nx.tensor([[0, 2], [5, 7]], type: :s32)
+    )
+  end
+
+  conformance_test "Nx.slice_along_axis(t, 0, 3, axis: 1, strides: 2)" do
+    t = Nx.iota({2, 5}, vectorized_axes: [x: 2])
+
+    assert_conforms(
+      fn ->
+        Nx.slice_along_axis(t, 0, 3, axis: 1, strides: 2)
+      end,
+      [],
+      Nx.tensor([[[0, 2], [5, 7]], [[0, 2], [5, 7]]], type: :s32, names: [:x, nil, nil])
+      |> Nx.vectorize([:x])
+    )
+  end
+end
+
+conformance_describe "take/3 examples", {Nx, :take, 3} do
+  conformance_test "Nx.take(t, Nx.tensor([1, 0, 1]))" do
+    t = Nx.tensor([[1, 2], [3, 4]])
+
+    assert_conforms(
+      fn ->
+        Nx.take(t, Nx.tensor([1, 0, 1]))
+      end,
+      [],
+      Nx.tensor([[3, 4], [1, 2], [3, 4]], type: :s32)
+    )
+  end
+
+  conformance_test "Nx.take(t, Nx.tensor([1, 0, 1]), axis: 1)" do
+    t = Nx.tensor([[1, 2], [3, 4]])
+
+    assert_conforms(
+      fn ->
+        Nx.take(t, Nx.tensor([1, 0, 1]), axis: 1)
+      end,
+      [],
+      Nx.tensor([[2, 1, 2], [4, 3, 4]], type: :s32)
+    )
+  end
+
+  conformance_test "Nx.take(t, Nx.tensor([1, 0, 1]), axis: :y)" do
+    t = Nx.tensor([[1, 2], [3, 4]], names: [:x, :y])
+
+    assert_conforms(
+      fn ->
+        Nx.take(t, Nx.tensor([1, 0, 1]), axis: :y)
+      end,
+      [],
+      Nx.tensor([[2, 1, 2], [4, 3, 4]], type: :s32, names: [:x, :y])
+    )
+  end
+
+  conformance_test "Nx.take(t, Nx.tensor([1, 0, 1]), axis: 1) (2)" do
+    t = Nx.tensor([[[1, 2], [11, 12]], [[101, 102], [111, 112]]])
+
+    assert_conforms(
+      fn ->
+        Nx.take(t, Nx.tensor([1, 0, 1]), axis: 1)
+      end,
+      [],
+      Nx.tensor([[[11, 12], [1, 2], [11, 12]], [[111, 112], [101, 102], [111, 112]]],
+        type: :s32
+      )
+    )
+  end
+
+  conformance_test "Nx.take(t, Nx.tensor([[0, 0], [1, 1], [0, 0]]), axis: 1)" do
+    t = Nx.tensor([[1, 2], [11, 12]])
+
+    assert_conforms(
+      fn ->
+        Nx.take(t, Nx.tensor([[0, 0], [1, 1], [0, 0]]), axis: 1)
+      end,
+      [],
+      Nx.tensor([[[1, 1], [2, 2], [1, 1]], [[11, 11], [12, 12], [11, 11]]], type: :s32)
+    )
+  end
+
+  conformance_test "Nx.take(t, Nx.tensor([[0, 0, 0], [1, 1, 1], [0, 0, 0]]), axis: 1)" do
+    t = Nx.tensor([[[1, 2], [11, 12]], [[101, 102], [111, 112]]])
+
+    assert_conforms(
+      fn ->
+        Nx.take(t, Nx.tensor([[0, 0, 0], [1, 1, 1], [0, 0, 0]]), axis: 1)
+      end,
+      [],
+      Nx.tensor(
+        [
+          [
+            [[1, 2], [1, 2], [1, 2]],
+            [[11, 12], [11, 12], [11, 12]],
+            [[1, 2], [1, 2], [1, 2]]
+          ],
+          [
+            [[101, 102], [101, 102], [101, 102]],
+            [[111, 112], [111, 112], [111, 112]],
+            [[101, 102], [101, 102], [101, 102]]
+          ]
+        ],
+        type: :s32
+      )
+    )
+  end
+
+  conformance_test "Nx.take(t, idx)" do
+    t = Nx.tensor([[1, 2], [11, 12]])
+    idx = Nx.tensor([0, 1, 0]) |> Nx.vectorize(:x)
+
+    assert_conforms(
+      fn ->
+        Nx.take(t, idx)
+      end,
+      [],
+      Nx.tensor([[1, 2], [11, 12], [1, 2]], type: :s32, names: [:x, nil])
+      |> Nx.vectorize([:x])
+    )
+  end
+
+  conformance_test "Nx.take(t, idx, axis: 1)" do
+    t = Nx.tensor([[[1, 2]], [[11, 12]]]) |> Nx.vectorize(:x)
+    idx = Nx.tensor([0, 1])
+
+    assert_conforms(
+      fn ->
+        Nx.take(t, idx, axis: 1)
+      end,
+      [],
+      Nx.tensor([[[1, 2]], [[11, 12]]], type: :s32, names: [:x, nil, nil])
+      |> Nx.vectorize([:x])
+    )
+  end
+
+  conformance_test "Nx.take(t, idx) (2)" do
+    t = Nx.tensor([[1, 2], [11, 12]]) |> Nx.vectorize(:x)
+    idx = Nx.tensor([0, 1, 0]) |> Nx.vectorize(:y)
+
+    assert_conforms(
+      fn ->
+        Nx.take(t, idx)
+      end,
+      [],
+      Nx.tensor([[1, 2, 1], [11, 12, 11]], type: :s32, names: [:x, :y])
+      |> Nx.vectorize([:x, :y])
+    )
+  end
+
+  conformance_test "Nx.take(t, idx) (3)" do
+    t = Nx.tensor([[1, 2], [11, 12]]) |> Nx.vectorize(:x)
+    idx = Nx.tensor([[0, 1, 0], [0, 1, 1]]) |> Nx.vectorize(:x)
+
+    assert_conforms(
+      fn ->
+        Nx.take(t, idx)
+      end,
+      [],
+      Nx.tensor([[1, 2, 1], [11, 12, 12]], type: :s32, names: [:x, nil])
+      |> Nx.vectorize([:x])
+    )
+  end
+end
+
+conformance_describe "take_along_axis/3 examples", {Nx, :take_along_axis, 3} do
+  conformance_test "Nx.take_along_axis(t, Nx.tensor([[0, 0, 2, 2, 1, 1], [2, 2, 1, 1, 0, 0]]), ax..." do
+    t = Nx.tensor([[1, 2, 3], [4, 5, 6]])
+
+    assert_conforms(
+      fn ->
+        Nx.take_along_axis(t, Nx.tensor([[0, 0, 2, 2, 1, 1], [2, 2, 1, 1, 0, 0]]), axis: 1)
+      end,
+      [],
+      Nx.tensor([[1, 1, 3, 3, 2, 2], [6, 6, 5, 5, 4, 4]], type: :s32)
+    )
+  end
+
+  conformance_test "Nx.take_along_axis(t, Nx.tensor([[0, 1, 1], [1, 0, 0], [0, 1, 0]]), axis: 0)" do
+    t = Nx.tensor([[1, 2, 3], [4, 5, 6]])
+
+    assert_conforms(
+      fn ->
+        Nx.take_along_axis(t, Nx.tensor([[0, 1, 1], [1, 0, 0], [0, 1, 0]]), axis: 0)
+      end,
+      [],
+      Nx.tensor([[1, 5, 6], [4, 2, 3], [1, 5, 3]], type: :s32)
+    )
+  end
+
+  conformance_test "Nx.argsort(tensor, axis: 1, direction: :desc)" do
+    tensor = Nx.tensor([[[1, 2], [3, 4], [5, 6]]])
+
+    assert_conforms(
+      fn ->
+        Nx.argsort(tensor, axis: 1, direction: :desc)
+      end,
+      [],
+      Nx.tensor([[[2, 2], [1, 1], [0, 0]]], type: :s32)
+    )
+  end
+
+  conformance_test "Nx.take_along_axis(tensor, idx1, axis: 1)" do
+    tensor = Nx.tensor([[[1, 2], [3, 4], [5, 6]]])
+    idx1 = Nx.argsort(tensor, axis: 1, direction: :desc)
+
+    assert_conforms(
+      fn ->
+        Nx.take_along_axis(tensor, idx1, axis: 1)
+      end,
+      [],
+      Nx.tensor([[[5, 6], [3, 4], [1, 2]]], type: :s32)
+    )
+  end
+
+  conformance_test "Nx.argsort(tensor, axis: 2, direction: :desc)" do
+    tensor = Nx.tensor([[[1, 2], [3, 4], [5, 6]]])
+
+    assert_conforms(
+      fn ->
+        Nx.argsort(tensor, axis: 2, direction: :desc)
+      end,
+      [],
+      Nx.tensor([[[1, 0], [1, 0], [1, 0]]], type: :s32)
+    )
+  end
+
+  conformance_test "Nx.take_along_axis(tensor, idx2, axis: 2)" do
+    tensor = Nx.tensor([[[1, 2], [3, 4], [5, 6]]])
+    idx2 = Nx.argsort(tensor, axis: 2, direction: :desc)
+
+    assert_conforms(
+      fn ->
+        Nx.take_along_axis(tensor, idx2, axis: 2)
+      end,
+      [],
+      Nx.tensor([[[2, 1], [4, 3], [6, 5]]], type: :s32)
+    )
+  end
+
+  conformance_test "Nx.take_along_axis(t, idx, axis: 1)" do
+    t = Nx.tensor([[[1, 2, 3]], [[4, 5, 6]]]) |> Nx.vectorize(:x)
+    idx = Nx.tensor([[[0, 0, 2, 1]], [[2, 1, 0, 0]]]) |> Nx.vectorize(:x)
+
+    assert_conforms(
+      fn ->
+        Nx.take_along_axis(t, idx, axis: 1)
+      end,
+      [],
+      Nx.tensor([[[1, 1, 3, 2]], [[6, 5, 4, 4]]], type: :s32, names: [:x, nil, nil])
+      |> Nx.vectorize([:x])
+    )
+  end
+
+  conformance_test "Nx.take_along_axis(t, idx, axis: 0)" do
+    t = Nx.tensor([[1, 2, 3], [4, 5, 6]]) |> Nx.vectorize(:x)
+    idx = Nx.tensor([[0, 0, 2, 1], [2, 1, 0, 0]]) |> Nx.vectorize(:y)
+
+    assert_conforms(
+      fn ->
+        Nx.take_along_axis(t, idx, axis: 0)
+      end,
+      [],
+      Nx.tensor([[[1, 1, 3, 2], [3, 2, 1, 1]], [[4, 4, 6, 5], [6, 5, 4, 4]]],
+        type: :s32,
+        names: [:x, :y, nil]
+      )
+      |> Nx.vectorize([:x, :y])
+    )
+  end
+end
+
+conformance_describe "take_diagonal/2 examples", {Nx, :take_diagonal, 2} do
+  conformance_test "Nx.take_diagonal(Nx.iota({3, 2, 2}), offset: -1)" do
+    assert_conforms(
+      fn ->
+        Nx.take_diagonal(Nx.iota({3, 2, 2}), offset: -1)
+      end,
+      [],
+      Nx.tensor([[2], [6], [10]], type: :s32)
     )
   end
 end

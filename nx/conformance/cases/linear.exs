@@ -469,6 +469,333 @@ conformance_describe "dot/2", {Nx, :dot, 2} do
   end
 end
 
+conformance_describe "conv/3 examples", {Nx, :conv, 3} do
+  @tag :c64
+  conformance_test "Nx.conv(left, right, padding: [{2, 2}])" do
+    left = Nx.tensor([[[Complex.new(1, 1), 2, Complex.new(3, -3)]]])
+    right = Nx.tensor([[[1, Complex.new(0, 2), Complex.new(0, 3)]]])
+
+    assert_conforms(
+      fn ->
+        Nx.conv(left, right, padding: [{2, 2}])
+      end,
+      [],
+      Nx.tensor(
+        [
+          [
+            [
+              Complex.new(-3.0, 3.0),
+              Complex.new(-2.0, 8.0),
+              Complex.new(10.0, 14.0),
+              Complex.new(8.0, 6.0),
+              Complex.new(3.0, -3.0)
+            ]
+          ]
+        ],
+        type: :c64
+      )
+    )
+  end
+end
+
+conformance_describe "dot/2 examples", {Nx, :dot, 2} do
+  conformance_test "Nx.dot(Nx.tensor([1, 2, 3]), Nx.tensor([4, 5, 6]))" do
+    assert_conforms(
+      fn ->
+        Nx.dot(Nx.tensor([1, 2, 3]), Nx.tensor([4, 5, 6]))
+      end,
+      [],
+      Nx.tensor(32, type: :s32)
+    )
+  end
+
+  conformance_test "Nx.dot(left, right)" do
+    left = Nx.tensor([[[1, 2], [3, 4]], [[5, 6], [7, 8]]], names: [:i, :j, :k])
+    right = Nx.tensor([5, 10], names: [:x])
+
+    assert_conforms(
+      fn ->
+        Nx.dot(left, right)
+      end,
+      [],
+      Nx.tensor([[25, 55], [85, 115]], type: :s32, names: [:i, :j])
+    )
+  end
+
+  conformance_test "Nx.dot(left, right) (2)" do
+    left = Nx.tensor([5, 10], names: [:x])
+    right = Nx.tensor([[1, 2, 3], [4, 5, 6]], names: [:i, :j])
+
+    assert_conforms(
+      fn ->
+        Nx.dot(left, right)
+      end,
+      [],
+      Nx.tensor([45, 60, 75], type: :s32, names: [:j])
+    )
+  end
+
+  conformance_test "Nx.dot(left, right) (3)" do
+    left =
+      Nx.tensor([[[[[1.0, 2.0], [3.0, 4.0]], [[5.0, 6.0], [7.0, 8.0]]]]],
+        names: [:shard, :batch, :x, :y, :z]
+      )
+
+    right = Nx.tensor([2.0, 2.0], names: [:data])
+
+    assert_conforms(
+      fn ->
+        Nx.dot(left, right)
+      end,
+      [],
+      Nx.tensor([[[[6.0, 14.0], [22.0, 30.0]]]],
+        type: :f32,
+        names: [:shard, :batch, :x, :y]
+      )
+    )
+  end
+
+  conformance_test "Nx.dot(left, right) (4)" do
+    left =
+      Nx.tensor([[[1, 2, 3], [4, 5, 6], [7, 8, 9]], [[1, 2, 3], [4, 5, 6], [7, 8, 9]]],
+        names: [:x, :y, :z]
+      )
+
+    right = Nx.tensor([[[1, 2, 3], [3, 4, 5], [5, 6, 7]]], names: [:i, :j, :k])
+
+    assert_conforms(
+      fn ->
+        Nx.dot(left, right)
+      end,
+      [],
+      Nx.tensor(
+        [
+          [[[22, 28, 34]], [[49, 64, 79]], [[76, 100, 124]]],
+          [[[22, 28, 34]], [[49, 64, 79]], [[76, 100, 124]]]
+        ],
+        type: :s32,
+        names: [:x, :y, :i, :k]
+      )
+    )
+  end
+
+  conformance_test "Nx.dot(t1, t2)" do
+    t1 = Nx.tensor([[1, 2], [3, 4]]) |> Nx.vectorize(:x)
+    t2 = Nx.tensor([[10, 20], [30, 40]]) |> Nx.vectorize(:x)
+
+    assert_conforms(
+      fn ->
+        Nx.dot(t1, t2)
+      end,
+      [],
+      Nx.tensor([50, 250], type: :s32, names: [:x]) |> Nx.vectorize([:x])
+    )
+  end
+
+  conformance_test "Nx.dot(t1, t2) (2)" do
+    t1 = Nx.tensor([1, 2]) |> Nx.vectorize(:x)
+    t2 = Nx.tensor([[10, 20]]) |> Nx.vectorize(:y)
+
+    assert_conforms(
+      fn ->
+        Nx.dot(t1, t2)
+      end,
+      [],
+      Nx.tensor([[[10, 20]], [[20, 40]]], type: :s32, names: [:x, :y, nil])
+      |> Nx.vectorize([:x, :y])
+    )
+  end
+end
+
+conformance_describe "dot/4 examples", {Nx, :dot, 4} do
+  conformance_test "Nx.dot(t1, [0], t2, [0])" do
+    t1 = Nx.tensor([[1, 2], [3, 4]], names: [:x, :y])
+    t2 = Nx.tensor([[10, 20], [30, 40]], names: [:height, :width])
+
+    assert_conforms(
+      fn ->
+        Nx.dot(t1, [0], t2, [0])
+      end,
+      [],
+      Nx.tensor([[100, 140], [140, 200]], type: :s32, names: [:y, :width])
+    )
+  end
+
+  conformance_test "Nx.dot(t1, [0, 1], t2, [1, 0])" do
+    t1 = Nx.tensor([[0.0, 1.0, 2.0], [3.0, 4.0, 5.0]])
+    t2 = Nx.tensor([[0.0, 1.0], [2.0, 3.0], [4.0, 5.0]])
+
+    assert_conforms(
+      fn ->
+        Nx.dot(t1, [0, 1], t2, [1, 0])
+      end,
+      [],
+      Nx.tensor(50.0, type: :f32)
+    )
+  end
+
+  conformance_test "Nx.dot(t1, [0], t2, [0]) (2)" do
+    t1 = Nx.tensor([[[1, 1], [2, 2]], [[1, 1], [1, 1]]]) |> Nx.vectorize(:x)
+    t2 = Nx.tensor([[1, 2], [3, 4]])
+
+    assert_conforms(
+      fn ->
+        Nx.dot(t1, [0], t2, [0])
+      end,
+      [],
+      Nx.tensor([[[7, 10], [7, 10]], [[4, 6], [4, 6]]], type: :s32, names: [:x, nil, nil])
+      |> Nx.vectorize([:x])
+    )
+  end
+
+  conformance_test "Nx.dot(t1, [1], t2, [0])" do
+    t1 = Nx.tensor([[[1, 1], [2, 2]], [[1, 1], [1, 1]]]) |> Nx.vectorize(:x)
+    t2 = Nx.tensor([[1, 2], [3, 4]])
+
+    assert_conforms(
+      fn ->
+        Nx.dot(t1, [1], t2, [0])
+      end,
+      [],
+      Nx.tensor([[[4, 6], [8, 12]], [[4, 6], [4, 6]]], type: :s32, names: [:x, nil, nil])
+      |> Nx.vectorize([:x])
+    )
+  end
+end
+
+conformance_describe "dot/6 examples", {Nx, :dot, 6} do
+  conformance_test "Nx.dot(t1, [0], [], t2, [0], [])" do
+    t1 = Nx.tensor([[1, 2], [3, 4]], names: [:x, :y])
+    t2 = Nx.tensor([[10, 20], [30, 40]], names: [:height, :width])
+
+    assert_conforms(
+      fn ->
+        Nx.dot(t1, [0], [], t2, [0], [])
+      end,
+      [],
+      Nx.tensor([[100, 140], [140, 200]], type: :s32, names: [:y, :width])
+    )
+  end
+
+  conformance_test "Nx.dot(t1, [0], [], t2, [1], [])" do
+    t1 = Nx.tensor([[1, 2], [3, 4]], names: [:x, :y])
+    t2 = Nx.tensor([[10, 20], [30, 40]], names: [:height, :width])
+
+    assert_conforms(
+      fn ->
+        Nx.dot(t1, [0], [], t2, [1], [])
+      end,
+      [],
+      Nx.tensor([[70, 150], [100, 220]], type: :s32, names: [:y, :height])
+    )
+  end
+
+  conformance_test "Nx.dot(t1, [0, 1], [], t2, [0, 1], [])" do
+    t1 = Nx.tensor([[1, 2], [3, 4]], names: [:x, :y])
+    t2 = Nx.tensor([[10, 20], [30, 40]], names: [:height, :width])
+
+    assert_conforms(
+      fn ->
+        Nx.dot(t1, [0, 1], [], t2, [0, 1], [])
+      end,
+      [],
+      Nx.tensor(300, type: :s32)
+    )
+  end
+
+  conformance_test "Nx.dot(t1, [], [], t2, [], [])" do
+    t1 = Nx.tensor([[1, 2], [3, 4]])
+    t2 = Nx.tensor([[10, 20], [30, 40]])
+
+    assert_conforms(
+      fn ->
+        Nx.dot(t1, [], [], t2, [], [])
+      end,
+      [],
+      Nx.tensor(
+        [
+          [[[10, 20], [30, 40]], [[20, 40], [60, 80]]],
+          [[[30, 60], [90, 120]], [[40, 80], [120, 160]]]
+        ],
+        type: :s32
+      )
+    )
+  end
+
+  conformance_test "Nx.dot(u, [1], [], v, [0], []) # note that axes refer to the inner shapes" do
+    u = Nx.tensor([[[1, 1]], [[2, 2]]]) |> Nx.vectorize(:x)
+    v = Nx.tensor([[[3], [3]], [[4], [4]]]) |> Nx.vectorize(:x)
+
+    assert_conforms(
+      fn ->
+        # note that axes refer to the inner shapes
+        Nx.dot(u, [1], [], v, [0], [])
+      end,
+      [],
+      Nx.tensor([[[6]], [[16]]], type: :s32, names: [:x, nil, nil]) |> Nx.vectorize([:x])
+    )
+  end
+end
+
+conformance_describe "outer/2 examples", {Nx, :outer, 2} do
+  conformance_test "Nx.outer(Nx.tensor([1, 2, 3], names: [:x]), 100)" do
+    assert_conforms(
+      fn ->
+        Nx.outer(Nx.tensor([1, 2, 3], names: [:x]), 100)
+      end,
+      [],
+      Nx.tensor([[100], [200], [300]], type: :s32, names: [:x, nil])
+    )
+  end
+
+  conformance_test "Nx.outer(Nx.tensor([1, 2, 3], names: [:x]), Nx.tensor([10, 20], names: [:y]))" do
+    assert_conforms(
+      fn ->
+        Nx.outer(Nx.tensor([1, 2, 3], names: [:x]), Nx.tensor([10, 20], names: [:y]))
+      end,
+      [],
+      Nx.tensor([[10, 20], [20, 40], [30, 60]], type: :s32, names: [:x, :y])
+    )
+  end
+
+  conformance_test "Nx.outer(Nx.tensor([[1, 2], [3, 4]], names: [:x, :y]), Nx.tensor([10, 20, 30]..." do
+    assert_conforms(
+      fn ->
+        Nx.outer(
+          Nx.tensor([[1, 2], [3, 4]], names: [:x, :y]),
+          Nx.tensor([10, 20, 30], names: [:z])
+        )
+      end,
+      [],
+      Nx.tensor([[10, 20, 30], [20, 40, 60], [30, 60, 90], [40, 80, 120]],
+        type: :s32,
+        names: [:x, :z]
+      )
+    )
+  end
+
+  conformance_test "Nx.outer(x, y)" do
+    x = Nx.tensor([[1, 2, 3], [0, -1, -2]], names: [nil, :a]) |> Nx.vectorize(:x)
+    y = Nx.tensor([[10, 20], [-10, -20]], names: [nil, :b]) |> Nx.vectorize(:y)
+
+    assert_conforms(
+      fn ->
+        Nx.outer(x, y)
+      end,
+      [],
+      Nx.tensor(
+        [
+          [[[10, 20], [20, 40], [30, 60]], [[-10, -20], [-20, -40], [-30, -60]]],
+          [[[0, 0], [-10, -20], [-20, -40]], [[0, 0], [10, 20], [20, 40]]]
+        ],
+        type: :s32,
+        names: [:x, :y, :a, :b]
+      )
+      |> Nx.vectorize([:x, :y])
+    )
+  end
+end
+
 conformance_describe "dot/4", {Nx, :dot, 4} do
   conformance_test "does not re-sort the contracting axes" do
     left = Nx.iota({2, 7, 8, 3, 1})
