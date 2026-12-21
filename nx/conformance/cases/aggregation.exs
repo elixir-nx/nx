@@ -847,6 +847,89 @@ conformance_describe "argmax", {Nx, :argmax, 2} do
   end
 end
 
+conformance_describe "argmax/2 examples", {Nx, :argmax, 2} do
+  conformance_test "Nx.argmax(t, axis: 0)" do
+    t = Nx.tensor([[[4, 2, 3], [1, -5, 3]], [[6, 2, 3], [4, 8, 3]]])
+
+    assert_conforms(
+      fn ->
+        Nx.argmax(t, axis: 0)
+      end,
+      [],
+      Nx.tensor([[1, 0, 0], [1, 1, 0]], type: :s32)
+    )
+  end
+
+  conformance_test "Nx.argmax(v, keep_axis: true)" do
+    v = Nx.tensor([[1, 2, 3], [6, 5, 4]]) |> Nx.vectorize(:x)
+
+    assert_conforms(
+      fn ->
+        Nx.argmax(v, keep_axis: true)
+      end,
+      [],
+      Nx.tensor([[2], [0]], type: :s32, names: [:x, nil]) |> Nx.vectorize([:x])
+    )
+  end
+end
+
+conformance_describe "argmin/2 examples", {Nx, :argmin, 2} do
+  conformance_test "Nx.argmin(t, axis: 0)" do
+    t = Nx.tensor([[[4, 2, 3], [1, -5, 3]], [[6, 2, 3], [4, 8, 3]]])
+
+    assert_conforms(
+      fn ->
+        Nx.argmin(t, axis: 0)
+      end,
+      [],
+      Nx.tensor([[0, 0, 0], [0, 0, 0]], type: :s32)
+    )
+  end
+
+  conformance_test "Nx.argmin(v, keep_axis: true)" do
+    v = Nx.tensor([[1, 2, 3], [6, 5, 4]]) |> Nx.vectorize(:x)
+
+    assert_conforms(
+      fn ->
+        Nx.argmin(v, keep_axis: true)
+      end,
+      [],
+      Nx.tensor([[0], [2]], type: :s32, names: [:x, nil]) |> Nx.vectorize([:x])
+    )
+  end
+end
+
+conformance_describe "mode/2 examples", {Nx, :mode, 2} do
+  conformance_test "Nx.mode(t, axis: 0)" do
+    t =
+      Nx.tensor([[[1, 2, 2, 3, 5], [1, 1, 76, 8, 1]], [[1, 2, 2, 2, 5], [5, 2, 2, 2, 1]]])
+      |> Nx.vectorize(:x)
+
+    assert_conforms(
+      fn ->
+        Nx.mode(t, axis: 0)
+      end,
+      [],
+      Nx.tensor([[1, 1, 2, 3, 1], [1, 2, 2, 2, 1]], type: :s32, names: [:x, nil])
+      |> Nx.vectorize([:x])
+    )
+  end
+
+  conformance_test "Nx.mode(t, axis: 1)" do
+    t =
+      Nx.tensor([[[1, 2, 2, 3, 5], [1, 1, 76, 8, 1]], [[1, 2, 2, 2, 5], [5, 2, 2, 2, 1]]])
+      |> Nx.vectorize(:x)
+
+    assert_conforms(
+      fn ->
+        Nx.mode(t, axis: 1)
+      end,
+      [],
+      Nx.tensor([[2, 1], [2, 2]], type: :s32, names: [:x, nil]) |> Nx.vectorize([:x])
+    )
+  end
+end
+
 conformance_describe "median/2", {Nx, :median, 2} do
   conformance_test "uses optional keep axis with unsorted tensor" do
     t = Nx.tensor([[[4, 5, 8], [1, 6, 7]], [[3, 9, 2], [7, 5, 6]]])
