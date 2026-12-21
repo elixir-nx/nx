@@ -27,25 +27,43 @@ defmodule Nx.Conformance.Assertions do
     actual = apply(target, args)
 
     on_host(fn ->
+      input = args |> Enum.map(&to_host/1) |> List.to_tuple()
       actual = to_host(actual)
       expected = to_host(expected)
-      assert_metadata(actual, expected)
 
-      if Nx.Type.integer?(expected.type) do
-        assert_equal(actual, expected)
-      else
-        assert_all_close(actual, expected,
-          input: args |> Enum.map(&to_host/1) |> List.to_tuple(),
-          equal_nan: Nx.Conformance.Config.equal_nan?()
-        )
+      assert Nx.Defn.Composite.compatible?(actual, expected, fn _, _ -> true end),
+             "expected #{inspect(expected)}, got: #{inspect(actual)}"
+
+      actual_leaves = Nx.Defn.Composite.flatten_list([actual])
+      expected_leaves = Nx.Defn.Composite.flatten_list([expected])
+
+      for {actual_leaf, expected_leaf} <- Enum.zip(actual_leaves, expected_leaves) do
+        assert_leaf(actual_leaf, expected_leaf, input)
       end
 
       actual
     end)
   end
 
-  defp to_host(%Nx.Tensor{data: %Nx.BinaryBackend{}} = tensor), do: tensor
-  defp to_host(tensor), do: Nx.backend_copy(tensor, Nx.BinaryBackend)
+  defp assert_leaf(actual, expected, input) do
+    assert_metadata(actual, expected)
+
+    if Nx.Type.integer?(expected.type) do
+      assert_equal(actual, expected)
+    else
+      assert_all_close(actual, expected,
+        input: input,
+        equal_nan: Nx.Conformance.Config.equal_nan?()
+      )
+    end
+  end
+
+  defp to_host(container) do
+    Nx.Defn.Composite.traverse(container, fn
+      %Nx.Tensor{data: %Nx.BinaryBackend{}} = tensor -> tensor
+      leaf -> leaf |> Nx.to_tensor() |> Nx.backend_copy(Nx.BinaryBackend)
+    end)
+  end
 
   def assert_metadata(actual, expected) do
     assert Nx.type(actual) == Nx.type(expected)

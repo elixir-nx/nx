@@ -54,6 +54,34 @@ conformance_describe "argsort/2 compiled examples", {Nx, :argsort, 2} do
   end
 end
 
+conformance_describe "top_k/2 compiled examples", {Nx, :top_k, 2} do
+  conformance_test "returns top 1 values and indices" do
+    a = Nx.iota({5})
+
+    assert_conforms(fn t -> Nx.top_k(t, k: 1) end, [a], {Nx.tensor([4]), Nx.tensor([4])},
+      jit: true
+    )
+
+    a = Nx.iota({5, 5}, axis: 1)
+
+    assert_conforms(
+      fn t -> Nx.top_k(t, k: 1) end,
+      [a],
+      {Nx.broadcast(4, {5, 1}), Nx.broadcast(4, {5, 1})},
+      jit: true
+    )
+
+    a = Nx.iota({5, 5, 5}, axis: 2)
+
+    assert_conforms(
+      fn t -> Nx.top_k(t, k: 1) end,
+      [a],
+      {Nx.broadcast(4, {5, 5, 1}), Nx.broadcast(4, {5, 5, 1})},
+      jit: true
+    )
+  end
+end
+
 conformance_describe "sort/2 compiled examples", {Nx, :sort, 2} do
   conformance_test "sorts a 1d tensor" do
     assert_conforms(

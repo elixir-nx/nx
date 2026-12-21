@@ -311,6 +311,29 @@ defmodule Nx.Conformance.ConfigTest do
       assert Nx.Defn.default_options() == [compiler: Nx.Defn.Debug, debug: true]
     end
 
+    test "compares each tensor in a container" do
+      expected = {Nx.tensor([1, 2]), %{value: Nx.tensor([3.0])}}
+
+      assert {%Nx.Tensor{data: %Nx.BinaryBackend{}}, %{value: %Nx.Tensor{}}} =
+               Assertions.assert_conforms(fn -> expected end, [], expected)
+
+      assert_raise ExUnit.AssertionError, ~r/Tensor assertion failed/, fn ->
+        Assertions.assert_conforms(
+          fn -> {Nx.tensor([1, 2]), %{value: Nx.tensor([3.0])}} end,
+          [],
+          {Nx.tensor([1, 3]), %{value: Nx.tensor([3.0])}}
+        )
+      end
+
+      assert_raise ExUnit.AssertionError, ~r/expected/, fn ->
+        Assertions.assert_conforms(
+          fn -> {Nx.tensor([1])} end,
+          [],
+          {Nx.tensor([1]), Nx.tensor([2])}
+        )
+      end
+    end
+
     test "uses the host input and result for failure diagnostics" do
       input = Nx.tensor([1.0])
 
