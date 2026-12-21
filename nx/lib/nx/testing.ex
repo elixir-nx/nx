@@ -7,6 +7,20 @@ defmodule Nx.Testing do
   vectorized tensors and produce a numeric diagnostic (max absolute /
   relative difference) on failure so that bit-level disagreements
   hidden by truncated `inspect` output are still diagnosable.
+
+  ## Conformance suite
+
+  The `conformance` directory of Nx holds plain ExUnit tests that every
+  backend and compiler runs. A project adds the directory after its own
+  tests:
+
+      test_paths: ["test", "../nx/conformance"]
+
+  Its own `test/test_helper.exs` runs first, so it must start ExUnit and
+  set the default backend. Tests are tagged by what they need, such as
+  `:f64` or `:vectorized`, and `ExUnit.start/1` can exclude them by tag.
+  Use `conformance/1` and `conformance_exclude/1` to adjust or skip single
+  tests.
   """
 
   import ExUnit.Assertions
@@ -601,4 +615,71 @@ defmodule Nx.Testing do
     do: :erlang.float_to_binary(value * 1.0, scientific: 4)
 
   defp format_number(value), do: inspect(value)
+
+  @doc """
+  Sets the options that conformance tests give to `assert_all_close/3`.
+
+  It takes `{describe, test_name, opts}` triplets, where `opts` is a keyword
+  list such as `[ulps: 4]`. Tests without a triplet get `[]`. Each call
+  replaces the earlier configuration. Call it from `test/test_helper.exs`.
+
+      Nx.Testing.conformance([
+        {"Nx.acosh/1", "near one", ulps: 8}
+      ])
+
+  A test reads its options with `setup :__conformance__`, which puts them
+  in the test context as `:conformance`.
+  """
+  def conformance(triplets) when is_list(triplets) do
+    config =
+      Enum.reduce(triplets, %{}, fn entry, config ->
+        {describe, test, opts} = conformance_entry!(entry)
+        Map.update(config, describe, %{test => opts}, &Map.put(&1, test, opts))
+      end)
+
+    :persistent_term.put({__MODULE__, :conformance}, config)
+  end
+
+  defp conformance_entry!({describe, test, opts} = entry)
+       when is_binary(describe) and is_binary(test) and is_list(opts) do
+    entry
+  end
+
+  defp conformance_entry!(entry) do
+    raise ArgumentError,
+          "expected {describe, test_name, opts} with strings and a keyword list, " <>
+            "got: #{inspect(entry)}"
+  end
+
+  @doc false
+  def __conformance__(%{describe: describe, test: test}) do
+    name = String.replace_prefix(Atom.to_string(test), "test #{describe} ", "")
+    config = :persistent_term.get({__MODULE__, :conformance}, %{})
+    [conformance: config |> Map.get(describe, %{}) |> Map.get(name, [])]
+  end
+
+  @doc """
+  Builds the `:exclude` filters of `ExUnit.start/1` for conformance tests.
+
+  An entry is a `describe` string, which excludes every test in it, or a
+  `{describe, test_name}` pair, which excludes one test.
+
+      iex> Nx.Testing.conformance_exclude([
+      ...>   "Nx.acosh/1",
+      ...>   {"Nx.erf_inv/1", "f16 values"}
+      ...> ])
+      [describe: "Nx.acosh/1", test: "test Nx.erf_inv/1 f16 values"]
+
+  ExUnit does not print why a test is excluded, so write the reason as a
+  comment next to the entry.
+  """
+  def conformance_exclude(entries) when is_list(entries) do
+    Enum.map(entries, fn
+      describe when is_binary(describe) ->
+        {:describe, describe}
+
+      {describe, test} when is_binary(describe) and is_binary(test) ->
+        {:test, "test #{describe} #{test}"}
+    end)
+  end
 end

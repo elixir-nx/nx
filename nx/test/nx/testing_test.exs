@@ -1,7 +1,16 @@
 defmodule Nx.TestingTest do
-  use ExUnit.Case, async: true
+  # Not async: the conformance tests write global configuration.
+  use ExUnit.Case, async: false
 
-  import Nx.Testing
+  import Nx.Testing,
+    only: [
+      assert_all_close: 2,
+      assert_all_close: 3,
+      assert_equal: 2,
+      conformance: 1,
+      conformance_exclude: 1,
+      __conformance__: 1
+    ]
 
   doctest Nx.Testing
 
@@ -543,6 +552,147 @@ defmodule Nx.TestingTest do
              left shape:  {2, 1}
              right shape: {2, 2}
              """
+    end
+  end
+
+  describe "conformance/1" do
+    setup do
+      key = {Nx.Testing, :conformance}
+      previous = :persistent_term.get(key, :none)
+
+      on_exit(fn ->
+        case previous do
+          :none -> :persistent_term.erase(key)
+          config -> :persistent_term.put(key, config)
+        end
+      end)
+    end
+
+    defp conformance_options(describe, name) do
+      __conformance__(%{describe: describe, test: :"test #{describe} #{name}"})
+    end
+
+    test "looks up the options by describe and test name" do
+      conformance([
+        {"Nx.acosh/1", "near one", ulps: 1},
+        {"Nx.acosh/1", "complex values", atol: 1.0e-3},
+        {"Nx.asinh/1", "near one", ulps: 4}
+      ])
+
+      assert conformance_options("Nx.acosh/1", "near one") == [conformance: [ulps: 1]]
+      assert conformance_options("Nx.acosh/1", "complex values") == [conformance: [atol: 1.0e-3]]
+      assert conformance_options("Nx.asinh/1", "near one") == [conformance: [ulps: 4]]
+    end
+
+    test "gives [] to tests without options" do
+      conformance([{"Nx.acosh/1", "near one", ulps: 1}])
+
+      assert conformance_options("Nx.acosh/1", "real values") == [conformance: []]
+      assert conformance_options("Nx.cosh/1", "near one") == [conformance: []]
+      assert __conformance__(%{describe: nil, test: :"test near one"}) == [conformance: []]
+    end
+
+    test "gives [] before any configuration" do
+      :persistent_term.erase({Nx.Testing, :conformance})
+      assert conformance_options("Nx.acosh/1", "near one") == [conformance: []]
+    end
+
+    test "replaces the earlier configuration" do
+      conformance([{"Nx.acosh/1", "near one", ulps: 1}])
+      conformance([{"Nx.asinh/1", "near one", ulps: 2}])
+
+      assert conformance_options("Nx.acosh/1", "near one") == [conformance: []]
+      assert conformance_options("Nx.asinh/1", "near one") == [conformance: [ulps: 2]]
+
+      conformance([])
+      assert conformance_options("Nx.asinh/1", "near one") == [conformance: []]
+    end
+
+    test "rejects entries that are not {describe, test_name, opts}" do
+      for entry <- [{"Nx.acosh/1", "near one"}, {:acosh, "near one", []}, {"a", "b", :ulps}] do
+        assert_raise ArgumentError, ~r/expected \{describe, test_name, opts\}/, fn ->
+          conformance([entry])
+        end
+      end
+    end
+  end
+
+  describe "conformance setup" do
+    setup do
+      key = {Nx.Testing, :conformance}
+      previous = :persistent_term.get(key, :none)
+
+      on_exit(fn ->
+        case previous do
+          :none -> :persistent_term.erase(key)
+          config -> :persistent_term.put(key, config)
+        end
+      end)
+
+      conformance([{"conformance setup", "loose tolerance", atol: 0.5}])
+    end
+
+    setup :__conformance__
+
+    test "loose tolerance", %{conformance: opts} do
+      assert opts == [atol: 0.5]
+      assert_all_close(1.0, 1.4, opts)
+      assert_raise ExUnit.AssertionError, fn -> assert_all_close(1.0, 1.6, opts) end
+    end
+
+    test "default tolerance", %{conformance: opts} do
+      assert opts == []
+    end
+  end
+
+  describe "conformance_exclude/1" do
+    test "builds a test filter for a pair and a describe filter for a string" do
+      assert conformance_exclude(["Nx.acosh/1", {"Nx.erf_inv/1", "f16 values"}]) == [
+               describe: "Nx.acosh/1",
+               test: "test Nx.erf_inv/1 f16 values"
+             ]
+
+      assert conformance_exclude([]) == []
+    end
+
+    test "excludes the named test and no other" do
+      exclude = conformance_exclude([{"Nx.acosh/1", "near one"}])
+
+      assert {:excluded, _} = eval_filters(exclude, "Nx.acosh/1", "near one")
+      assert :ok = eval_filters(exclude, "Nx.acosh/1", "near one or two")
+      assert :ok = eval_filters(exclude, "Nx.asinh/1", "near one")
+    end
+
+    test "excludes every test of the named describe" do
+      exclude = conformance_exclude(["Nx.acosh/1"])
+
+      assert {:excluded, _} = eval_filters(exclude, "Nx.acosh/1", "near one")
+      assert {:excluded, _} = eval_filters(exclude, "Nx.acosh/1", "real values")
+      assert :ok = eval_filters(exclude, "Nx.asinh/1", "near one")
+    end
+
+    test "combines with tag filters" do
+      exclude = [:f64 | conformance_exclude([{"Nx.acosh/1", "near one"}])]
+
+      assert {:excluded, _} = eval_filters(exclude, "Nx.asinh/1", "any", f64: true)
+      assert {:excluded, _} = eval_filters(exclude, "Nx.acosh/1", "near one")
+      assert :ok = eval_filters(exclude, "Nx.asinh/1", "any")
+    end
+
+    test "rejects other entries" do
+      assert_raise FunctionClauseError, fn -> conformance_exclude([:f64]) end
+      assert_raise FunctionClauseError, fn -> conformance_exclude([{"Nx.acosh/1", :near_one}]) end
+    end
+
+    # Builds the tags ExUnit gives a test: :test is the atom "test <describe> <name>".
+    defp eval_filters(exclude, describe, name, tags \\ []) do
+      tags =
+        Map.merge(
+          %{test: :"test #{describe} #{name}", describe: describe},
+          Map.new(tags)
+        )
+
+      ExUnit.Filters.eval([], exclude, tags, [])
     end
   end
 end
