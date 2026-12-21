@@ -786,6 +786,130 @@ defmodule Nx.Conformance.ArithmeticTest do
       assert Nx.shape(result) == {3}
       assert Nx.names(result) == [:data]
     end
+
+    @tag :vectorized
+    test "vectorized scalars with a non-vectorized operand" do
+      v = Nx.tensor([0, 1]) |> Nx.vectorize(x: 2)
+      t = Nx.iota({2, 3})
+
+      expected =
+        Nx.tensor([
+          [
+            [0, 1, 2],
+            [3, 4, 5]
+          ],
+          [
+            [1, 2, 3],
+            [4, 5, 6]
+          ]
+        ])
+        |> Nx.vectorize(x: 2)
+
+      for result <- [Nx.add(t, v), Nx.add(v, t)] do
+        assert_equal(result, expected)
+        assert Nx.type(result) == {:s, 32}
+        assert Nx.shape(result) == {2, 3}
+      end
+    end
+
+    @tag :vectorized
+    test "vectorized vectors with a non-vectorized operand" do
+      v = Nx.tensor([[0, 1, 2], [10, 20, 30]]) |> Nx.vectorize(x: 2)
+      t = Nx.iota({2, 3})
+
+      expected =
+        Nx.tensor([
+          [
+            [0, 2, 4],
+            [3, 5, 7]
+          ],
+          [
+            [10, 21, 32],
+            [13, 24, 35]
+          ]
+        ])
+        |> Nx.vectorize(x: 2)
+
+      for result <- [Nx.add(t, v), Nx.add(v, t)] do
+        assert_equal(result, expected)
+        assert Nx.type(result) == {:s, 32}
+        assert Nx.shape(result) == {2, 3}
+      end
+    end
+
+    @tag :vectorized
+    test "vectorized scalars with a vectorized operand" do
+      v = Nx.tensor([0, 1]) |> Nx.vectorize(x: 2)
+      t = Nx.iota({2, 3}, vectorized_axes: [x: 1, y: 2])
+
+      expected =
+        Nx.tensor([
+          [
+            [
+              [0, 1, 2],
+              [3, 4, 5]
+            ],
+            [
+              [0, 1, 2],
+              [3, 4, 5]
+            ]
+          ],
+          [
+            [
+              [1, 2, 3],
+              [4, 5, 6]
+            ],
+            [
+              [1, 2, 3],
+              [4, 5, 6]
+            ]
+          ]
+        ])
+        |> Nx.vectorize(x: 2, y: 2)
+
+      for result <- [Nx.add(t, v), Nx.add(v, t)] do
+        assert_equal(result, expected)
+        assert Nx.type(result) == {:s, 32}
+        assert Nx.shape(result) == {2, 3}
+      end
+    end
+
+    @tag :vectorized
+    test "vectorized vectors with a vectorized operand" do
+      v = Nx.tensor([[0, 1, 2], [10, 20, 30]]) |> Nx.vectorize(x: 2)
+      t = Nx.iota({2, 3}, vectorized_axes: [x: 1, y: 2])
+
+      expected =
+        Nx.tensor([
+          [
+            [
+              [0, 2, 4],
+              [3, 5, 7]
+            ],
+            [
+              [0, 2, 4],
+              [3, 5, 7]
+            ]
+          ],
+          [
+            [
+              [10, 21, 32],
+              [13, 24, 35]
+            ],
+            [
+              [10, 21, 32],
+              [13, 24, 35]
+            ]
+          ]
+        ])
+        |> Nx.vectorize(x: 2, y: 2)
+
+      for result <- [Nx.add(t, v), Nx.add(v, t)] do
+        assert_equal(result, expected)
+        assert Nx.type(result) == {:s, 32}
+        assert Nx.shape(result) == {2, 3}
+      end
+    end
   end
 
   describe "Nx.bitwise_and/2" do

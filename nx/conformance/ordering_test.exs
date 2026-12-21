@@ -250,6 +250,24 @@ defmodule Nx.Conformance.OrderingTest do
         assert Nx.names(result) == [:x, :y]
       end
     end
+
+    test "descending along the second axis" do
+      tensor = Nx.tensor([[[1, 2], [3, 4], [5, 6]]])
+      result = Nx.argsort(tensor, axis: 1, direction: :desc)
+
+      assert_equal(result, Nx.tensor([[[2, 2], [1, 1], [0, 0]]], type: :s32))
+      assert Nx.type(result) == {:s, 32}
+      assert Nx.shape(result) == {1, 3, 2}
+    end
+
+    test "descending along the third axis" do
+      tensor = Nx.tensor([[[1, 2], [3, 4], [5, 6]]])
+      result = Nx.argsort(tensor, axis: 2, direction: :desc)
+
+      assert_equal(result, Nx.tensor([[[1, 0], [1, 0], [1, 0]]], type: :s32))
+      assert Nx.type(result) == {:s, 32}
+      assert Nx.shape(result) == {1, 3, 2}
+    end
   end
 
   describe "Nx.sort/2" do
