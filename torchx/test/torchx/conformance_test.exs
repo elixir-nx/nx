@@ -3,7 +3,12 @@ defmodule Torchx.ConformanceTest do
 
   device_excludes =
     if default_device == :mps do
-      [f64: "MPS does not support f64", c128: "MPS does not support c128"]
+      [
+        {{{Nx, :all_close, 3}, "Nx.all_close(x, y)"}, "MPS does not support f64"},
+        {{{Nx, :all_close, 3}, "Nx.all_close(x, x) (2)"}, "MPS does not support f64"},
+        {:f64, "MPS does not support f64"},
+        {:c128, "MPS does not support c128"}
+      ]
     else
       []
     end

@@ -645,6 +645,316 @@ conformance_describe "reduce_max/2", {Nx, :reduce_max, 2} do
   end
 end
 
+conformance_describe "all/2 examples", {Nx, :all, 2} do
+  @tag :u8
+  conformance_test "Nx.all(t, axes: [0], keep_axes: true)" do
+    t = Nx.vectorize(Nx.tensor([[0, 1], [1, 1]]), :x)
+
+    assert_conforms(
+      fn ->
+        Nx.all(t, axes: [0], keep_axes: true)
+      end,
+      [],
+      Nx.tensor([[0], [1]], type: :u8, names: [:x, nil]) |> Nx.vectorize([:x])
+    )
+  end
+end
+
+conformance_describe "all_close/3 examples", {Nx, :all_close, 3} do
+  @tag :u8
+  @tag :s8
+  conformance_test "Nx.all_close(x, x)" do
+    a = Nx.tensor([[5, 6], [7, 8]], type: :s8)
+    b = Nx.tensor([[1, 2], [3, 4]], type: :s8)
+    x = Nx.left_shift(a, b)
+
+    assert_conforms(
+      fn ->
+        Nx.all_close(x, x)
+      end,
+      [],
+      Nx.tensor(1, type: :u8)
+    )
+  end
+
+  @tag :u8
+  conformance_test "Nx.all_close(x, x) (2)" do
+    x = Nx.tensor([0, 1]) |> Nx.vectorize(:x)
+
+    assert_conforms(
+      fn ->
+        Nx.all_close(x, x)
+      end,
+      [],
+      Nx.tensor([1, 1], type: :u8, names: [:x]) |> Nx.vectorize([:x])
+    )
+  end
+
+  @tag :u8
+  conformance_test "Nx.all_close(x, y)" do
+    x = Nx.tensor([0, 1, 2]) |> Nx.vectorize(:x)
+    y = Nx.tensor([0, 1]) |> Nx.vectorize(:y)
+
+    assert_conforms(
+      fn ->
+        Nx.all_close(x, y)
+      end,
+      [],
+      Nx.tensor([[1, 0], [0, 1], [0, 0]], type: :u8, names: [:x, :y])
+      |> Nx.vectorize([:x, :y])
+    )
+  end
+end
+
+conformance_describe "any/2 examples", {Nx, :any, 2} do
+  @tag :u8
+  conformance_test "Nx.any(t, axes: [0], keep_axes: true)" do
+    t = Nx.vectorize(Nx.tensor([[0, 1], [0, 0]]), :x)
+
+    assert_conforms(
+      fn ->
+        Nx.any(t, axes: [0], keep_axes: true)
+      end,
+      [],
+      Nx.tensor([[1], [0]], type: :u8, names: [:x, nil]) |> Nx.vectorize([:x])
+    )
+  end
+end
+
+conformance_describe "mean/2 examples", {Nx, :mean, 2} do
+  conformance_test "Nx.mean(t)" do
+    t = Nx.iota({2, 5}, vectorized_axes: [x: 2])
+
+    assert_conforms(
+      fn ->
+        Nx.mean(t)
+      end,
+      [],
+      Nx.tensor([4.5, 4.5], type: :f32, names: [:x]) |> Nx.vectorize([:x])
+    )
+  end
+end
+
+conformance_describe "product/2 examples", {Nx, :product, 2} do
+  conformance_test "Nx.product(t, axes: [0], keep_axes: true)" do
+    t = Nx.vectorize(Nx.tensor([[1, 2], [3, 4]]), :x)
+
+    assert_conforms(
+      fn ->
+        Nx.product(t, axes: [0], keep_axes: true)
+      end,
+      [],
+      Nx.tensor([[2], [12]], type: :s32, names: [:x, nil]) |> Nx.vectorize([:x])
+    )
+  end
+end
+
+conformance_describe "reduce/4 examples", {Nx, :reduce, 4} do
+  conformance_test "Nx.reduce(Nx.tensor(42), 0, fn x, y -> Nx.add(x, y) end)" do
+    assert_conforms(
+      fn ->
+        Nx.reduce(Nx.tensor(42), 0, fn x, y -> Nx.add(x, y) end)
+      end,
+      [],
+      Nx.tensor(42, type: :s32)
+    )
+  end
+
+  conformance_test "Nx.reduce(t, 0, [axes: [:x]], fn x, y -> Nx.add(x, y) end)" do
+    t = Nx.tensor([[[1, 2, 3], [4, 5, 6]], [[7, 8, 9], [10, 11, 12]]], names: [:x, :y, :z])
+
+    assert_conforms(
+      fn ->
+        Nx.reduce(t, 0, [axes: [:x]], fn x, y -> Nx.add(x, y) end)
+      end,
+      [],
+      Nx.tensor([[8, 10, 12], [14, 16, 18]], type: :s32, names: [:y, :z])
+    )
+  end
+
+  conformance_test "Nx.reduce(t, 0, [axes: [:y]], fn x, y -> Nx.add(x, y) end)" do
+    t = Nx.tensor([[[1, 2, 3], [4, 5, 6]], [[7, 8, 9], [10, 11, 12]]], names: [:x, :y, :z])
+
+    assert_conforms(
+      fn ->
+        Nx.reduce(t, 0, [axes: [:y]], fn x, y -> Nx.add(x, y) end)
+      end,
+      [],
+      Nx.tensor([[5, 7, 9], [17, 19, 21]], type: :s32, names: [:x, :z])
+    )
+  end
+
+  conformance_test "Nx.reduce(t, 0, [axes: [:x, 2]], fn x, y -> Nx.add(x, y) end)" do
+    t = Nx.tensor([[[1, 2, 3], [4, 5, 6]], [[7, 8, 9], [10, 11, 12]]], names: [:x, :y, :z])
+
+    assert_conforms(
+      fn ->
+        Nx.reduce(t, 0, [axes: [:x, 2]], fn x, y -> Nx.add(x, y) end)
+      end,
+      [],
+      Nx.tensor([30, 48], type: :s32, names: [:y])
+    )
+  end
+
+  conformance_test "Nx.reduce(t, 0, [axes: [-1]], fn x, y -> Nx.add(x, y) end)" do
+    t = Nx.tensor([[[1, 2, 3], [4, 5, 6]], [[7, 8, 9], [10, 11, 12]]], names: [:x, :y, :z])
+
+    assert_conforms(
+      fn ->
+        Nx.reduce(t, 0, [axes: [-1]], fn x, y -> Nx.add(x, y) end)
+      end,
+      [],
+      Nx.tensor([[6, 15], [24, 33]], type: :s32, names: [:x, :y])
+    )
+  end
+
+  conformance_test "Nx.reduce(t, 0, [axes: [:x]], fn x, y -> Nx.add(x, y) end) (2)" do
+    t = Nx.tensor([[[1, 2, 3], [4, 5, 6]], [[7, 8, 9], [10, 11, 12]]], names: [:x, :y, :z])
+
+    assert_conforms(
+      fn ->
+        Nx.reduce(t, 0, [axes: [:x]], fn x, y -> Nx.add(x, y) end)
+      end,
+      [],
+      Nx.tensor([[8, 10, 12], [14, 16, 18]], type: :s32, names: [:y, :z])
+    )
+  end
+
+  conformance_test "Nx.reduce(t, 0, [axes: [:x], keep_axes: true], fn x, y -> Nx.add(x, y) end)" do
+    t = Nx.tensor([[[1, 2, 3], [4, 5, 6]], [[7, 8, 9], [10, 11, 12]]], names: [:x, :y, :z])
+
+    assert_conforms(
+      fn ->
+        Nx.reduce(t, 0, [axes: [:x], keep_axes: true], fn x, y -> Nx.add(x, y) end)
+      end,
+      [],
+      Nx.tensor([[[8, 10, 12], [14, 16, 18]]], type: :s32, names: [:x, :y, :z])
+    )
+  end
+
+  conformance_test "Nx.reduce(t, 10, [axes: [1]], &Nx.add/2)" do
+    t =
+      Nx.tensor([[[1, 2, 3], [4, 5, 6]], [[10, 20, 30], [40, 50, 60]]]) |> Nx.vectorize(:x)
+
+    assert_conforms(
+      fn ->
+        Nx.reduce(t, 10, [axes: [1]], &Nx.add/2)
+      end,
+      [],
+      Nx.tensor([[16, 25], [70, 160]], type: :s32, names: [:x, nil]) |> Nx.vectorize([:x])
+    )
+  end
+end
+
+conformance_describe "reduce_max/2 examples", {Nx, :reduce_max, 2} do
+  conformance_test "Nx.reduce_max(t, axes: [:x, :z])" do
+    t = Nx.tensor([[[1, 2], [4, 5]], [[2, 4], [3, 8]]], names: [:x, :y, :z])
+
+    assert_conforms(
+      fn ->
+        Nx.reduce_max(t, axes: [:x, :z])
+      end,
+      [],
+      Nx.tensor([4, 8], type: :s32, names: [:y])
+    )
+  end
+
+  conformance_test "Nx.reduce_max(t, axes: [:x, :z], keep_axes: true)" do
+    t = Nx.tensor([[[1, 2], [4, 5]], [[2, 4], [3, 8]]], names: [:x, :y, :z])
+
+    assert_conforms(
+      fn ->
+        Nx.reduce_max(t, axes: [:x, :z], keep_axes: true)
+      end,
+      [],
+      Nx.tensor([[[4], [8]]], type: :s32, names: [:x, :y, :z])
+    )
+  end
+
+  conformance_test "Nx.reduce_max(t, axes: [0], keep_axes: true)" do
+    t = Nx.vectorize(Nx.tensor([[1, 2], [3, 4]]), :x)
+
+    assert_conforms(
+      fn ->
+        Nx.reduce_max(t, axes: [0], keep_axes: true)
+      end,
+      [],
+      Nx.tensor([[2], [4]], type: :s32, names: [:x, nil]) |> Nx.vectorize([:x])
+    )
+  end
+end
+
+conformance_describe "reduce_min/2 examples", {Nx, :reduce_min, 2} do
+  conformance_test "Nx.reduce_min(t, axes: [:x, :z])" do
+    t = Nx.tensor([[[1, 2], [4, 5]], [[2, 4], [3, 8]]], names: [:x, :y, :z])
+
+    assert_conforms(
+      fn ->
+        Nx.reduce_min(t, axes: [:x, :z])
+      end,
+      [],
+      Nx.tensor([1, 3], type: :s32, names: [:y])
+    )
+  end
+
+  conformance_test "Nx.reduce_min(t, axes: [:x, :z], keep_axes: true)" do
+    t = Nx.tensor([[[1, 2], [4, 5]], [[2, 4], [3, 8]]], names: [:x, :y, :z])
+
+    assert_conforms(
+      fn ->
+        Nx.reduce_min(t, axes: [:x, :z], keep_axes: true)
+      end,
+      [],
+      Nx.tensor([[[1], [3]]], type: :s32, names: [:x, :y, :z])
+    )
+  end
+
+  conformance_test "Nx.reduce_min(t, axes: [0], keep_axes: true)" do
+    t = Nx.vectorize(Nx.tensor([[1, 2], [3, 4]]), :x)
+
+    assert_conforms(
+      fn ->
+        Nx.reduce_min(t, axes: [0], keep_axes: true)
+      end,
+      [],
+      Nx.tensor([[1], [3]], type: :s32, names: [:x, nil]) |> Nx.vectorize([:x])
+    )
+  end
+end
+
+conformance_describe "sum/2 examples", {Nx, :sum, 2} do
+  conformance_test "Nx.sum(t)" do
+    t =
+      Nx.tensor([[[[1, 2]], [[3, 4]]], [[[5, 6]], [[7, 8]]]])
+      |> Nx.vectorize(:x)
+      |> Nx.vectorize(:y)
+
+    assert_conforms(
+      fn ->
+        Nx.sum(t)
+      end,
+      [],
+      Nx.tensor([[3, 7], [11, 15]], type: :s32, names: [:x, :y]) |> Nx.vectorize([:x, :y])
+    )
+  end
+
+  conformance_test "Nx.sum(t, axes: [0])" do
+    t =
+      Nx.tensor([[[[1, 2]], [[3, 4]]], [[[5, 6]], [[7, 8]]]])
+      |> Nx.vectorize(:x)
+      |> Nx.vectorize(:y)
+
+    assert_conforms(
+      fn ->
+        Nx.sum(t, axes: [0])
+      end,
+      [],
+      Nx.tensor([[[1, 2], [3, 4]], [[5, 6], [7, 8]]], type: :s32, names: [:x, :y, nil])
+      |> Nx.vectorize([:x, :y])
+    )
+  end
+end
+
 conformance_describe "reduce/4", {Nx, :reduce, 4} do
   conformance_test "reduces dimension to 1 but does not remove it with :keep_axes as true" do
     t = Nx.tensor([1, 2, 3])
