@@ -1321,7 +1321,7 @@ defmodule Nx.Conformance.LinearTest do
 
       result = Nx.LinAlg.norm(t, axes: [1], keep_axes: true)
 
-      assert_all_close(result, Nx.reshape(result, {3, 1}), opts)
+      assert_all_close(result, Nx.reshape(expected, {3, 1}), opts)
       assert Nx.type(result) == {:f, 32}
       assert Nx.shape(result) == {3, 1}
     end
