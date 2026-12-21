@@ -45,6 +45,9 @@ defmodule Nx.Floating do
   @doc """
   Dumps an Elixir value to BF16 (Brain Float 16) binary representation.
 
+  A number that BF16 cannot represent is rounded to the nearest value
+  it can, and to the one with an even last bit when two are equally near.
+
   ## Examples
 
       iex> Nx.Floating.load_bf16(Nx.Floating.dump_bf16(1.0))
@@ -53,14 +56,30 @@ defmodule Nx.Floating do
       iex> Nx.Floating.load_bf16(Nx.Floating.dump_bf16(-2.5))
       -2.5
 
+      iex> Nx.Floating.load_bf16(Nx.Floating.dump_bf16(0.3))
+      0.30078125
+
       iex> Nx.Floating.load_bf16(Nx.Floating.dump_bf16(:nan))
       :nan
 
   """
-  if System.endianness() == :little do
-    def dump_bf16(x) when is_number(x), do: binary_part(<<x::float-native-32>>, 2, 2)
-  else
-    def dump_bf16(x) when is_number(x), do: binary_part(<<x::float-native-32>>, 0, 2)
+  def dump_bf16(x) when is_number(x) do
+    # BF16 is the upper half of an f32, so the lower half decides the rounding.
+    <<kept::16, dropped::16>> = <<x::float-big-32>>
+    <<as_f32::float-big-32>> = <<kept::16, dropped::16>>
+
+    round_up? =
+      cond do
+        dropped > 0x8000 -> true
+        dropped < 0x8000 -> false
+        # The f32 is halfway between two BF16 values. If x was rounded to
+        # get there, the side it came from breaks the tie.
+        abs(x) > abs(as_f32) -> true
+        abs(x) < abs(as_f32) -> false
+        true -> rem(kept, 2) == 1
+      end
+
+    if round_up?, do: <<kept + 1::16-native>>, else: <<kept::16-native>>
   end
 
   def dump_bf16(:infinity), do: unquote(Nx.Type.infinity_binary({:bf, 16}))
