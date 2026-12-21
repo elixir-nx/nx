@@ -526,6 +526,141 @@ conformance_describe "all/1 compiled examples", {Nx, :all, 1} do
   end
 end
 
+conformance_describe "weighted_mean/3 more examples", {Nx, :weighted_mean, 3} do
+  @tag :u8
+  conformance_test "mixed inputs and axes" do
+    assert_conforms(fn -> Nx.weighted_mean(Nx.tensor(42), Nx.tensor(2)) end, [], Nx.tensor(42.0))
+
+    assert_conforms(
+      fn ->
+        Nx.weighted_mean(Nx.tensor([1, 2, 3], names: [:x]), Nx.tensor([4, 5, 6]), axes: [0])
+      end,
+      [],
+      Nx.tensor(2.1333334)
+    )
+
+    assert_conforms(
+      fn ->
+        Nx.weighted_mean(Nx.tensor([1, 2, 3], type: :u8, names: [:x]), Nx.tensor([1, 3, 5]),
+          axes: [:x]
+        )
+      end,
+      [],
+      Nx.tensor(2.4444444)
+    )
+
+    assert_conforms(
+      fn -> Nx.weighted_mean(Nx.iota({3, 4}), Nx.tensor([1, 2, 3, 4]), axes: [1]) end,
+      [],
+      Nx.tensor([2.0, 6.0, 10.0])
+    )
+
+    assert_conforms(
+      fn -> Nx.weighted_mean(Nx.iota({2, 4, 4, 1}), Nx.broadcast(2, {4, 4}), axes: [1, 2]) end,
+      [],
+      Nx.tensor([[7.5], [23.5]])
+    )
+
+    t = Nx.tensor([[1, 2, 3], [1, 1, 1]]) |> Nx.vectorize(:x)
+    w = Nx.tensor([[1, 1, 1], [0, 0, 1]]) |> Nx.vectorize(:y)
+
+    assert_conforms(
+      fn -> Nx.weighted_mean(t, w) end,
+      [],
+      Nx.tensor([[2.0, 3.0], [1.0, 1.0]]) |> Nx.vectorize([:x, :y])
+    )
+  end
+
+  conformance_test "inexact results" do
+    assert_conforms(
+      fn -> Nx.weighted_mean(Nx.tensor([1, 2, 3]), Nx.tensor([3, 2, 1])) end,
+      [],
+      Nx.tensor(1.6666666)
+    )
+
+    t = Nx.tensor(Nx.iota({2, 2, 3}), names: [:x, :y, :z])
+    weights = Nx.tensor([[[0, 1, 2], [1, 1, 0]], [[-1, 1, -1], [1, 1, -1]]])
+
+    assert_conforms(
+      fn -> Nx.weighted_mean(t, weights, axes: [-1], keep_axes: true) end,
+      [],
+      Nx.tensor([[[1.6666666], [3.5]], [[7.0], [8.0]]], names: [:x, :y, :z])
+    )
+  end
+end
+
+conformance_describe "variance/2 more examples", {Nx, :variance, 2} do
+  conformance_test "axes, ddof, kept axes and vectorized input" do
+    t = Nx.tensor([[1, 2], [3, 4]])
+
+    assert_conforms(fn -> Nx.variance(t) end, [], Nx.tensor(1.25))
+    assert_conforms(fn -> Nx.variance(t, axes: [0]) end, [], Nx.tensor([1.0, 1.0]))
+    assert_conforms(fn -> Nx.variance(t, axes: [1]) end, [], Nx.tensor([0.25, 0.25]))
+    assert_conforms(fn -> Nx.variance(t, axes: [0], ddof: 1) end, [], Nx.tensor([2.0, 2.0]))
+    assert_conforms(fn -> Nx.variance(t, axes: [1], ddof: 1) end, [], Nx.tensor([0.5, 0.5]))
+
+    assert_conforms(
+      fn -> Nx.variance(t, axes: [1], keep_axes: true) end,
+      [],
+      Nx.tensor([[0.25], [0.25]])
+    )
+
+    assert_conforms(
+      fn -> Nx.variance(Nx.tensor([[1, 2], [0, 4]]) |> Nx.vectorize(:x)) end,
+      [],
+      Nx.tensor([0.25, 4.0]) |> Nx.vectorize(:x)
+    )
+  end
+
+  conformance_test "inexact result with ddof" do
+    assert_conforms(
+      fn -> Nx.variance(Nx.tensor([[1, 2], [3, 4]]), ddof: 1) end,
+      [],
+      Nx.tensor(1.6666666)
+    )
+  end
+end
+
+conformance_describe "standard_deviation/2 more examples", {Nx, :standard_deviation, 2} do
+  conformance_test "axes, ddof, kept axes and vectorized input" do
+    t = Nx.tensor([[1, 2], [10, 20]])
+
+    assert_conforms(fn -> Nx.standard_deviation(t, axes: [0]) end, [], Nx.tensor([4.5, 9.0]))
+    assert_conforms(fn -> Nx.standard_deviation(t, axes: [1]) end, [], Nx.tensor([0.5, 5.0]))
+
+    assert_conforms(
+      fn -> Nx.standard_deviation(t, axes: [1], ddof: 1) end,
+      [],
+      Nx.tensor([0.70710677, 7.071068])
+    )
+
+    assert_conforms(
+      fn -> Nx.standard_deviation(t, keep_axes: true) end,
+      [],
+      Nx.tensor([[7.628073]])
+    )
+
+    assert_conforms(
+      fn -> Nx.standard_deviation(Nx.tensor([[1, 2], [0, 4]]) |> Nx.vectorize(:x)) end,
+      [],
+      Nx.tensor([0.5, 2.0]) |> Nx.vectorize(:x)
+    )
+  end
+
+  conformance_test "inexact results" do
+    t = Nx.tensor([[1, 2], [3, 4]])
+
+    assert_conforms(fn -> Nx.standard_deviation(t) end, [], Nx.tensor(1.118034))
+    assert_conforms(fn -> Nx.standard_deviation(t, ddof: 1) end, [], Nx.tensor(1.2909944))
+
+    assert_conforms(
+      fn -> Nx.standard_deviation(Nx.tensor([[1, 2], [10, 20]]), axes: [0], ddof: 1) end,
+      [],
+      Nx.tensor([6.363961, 12.727922])
+    )
+  end
+end
+
 conformance_describe "variance/1", {Nx, :variance, 1} do
   conformance_test "calculates variance of a tensor" do
     t = Nx.tensor([[4, 5], [2, 3], [1, 0]])
@@ -599,6 +734,60 @@ conformance_describe "standard_deviation/1", {Nx, :standard_deviation, 1} do
       fn -> Nx.standard_deviation(t, keep_axes: true) end,
       [],
       Nx.tensor([[1.7078251838684082]])
+    )
+  end
+end
+
+conformance_describe "logsumexp/2 examples", {Nx, :logsumexp, 2} do
+  conformance_test "Nx.logsumexp(t, exp_scaling_factor: a)" do
+    t = Nx.tensor([1, 2, 3, 4, 5, 6])
+    a = Nx.tensor([-1, -1, -1, 1, 1, 1])
+
+    assert_conforms(
+      fn ->
+        Nx.logsumexp(t, exp_scaling_factor: a)
+      end,
+      [],
+      Nx.tensor(6.356537, type: :f32)
+    )
+  end
+end
+
+conformance_describe "standard_deviation/2 examples", {Nx, :standard_deviation, 2} do
+  conformance_test "Nx.standard_deviation(Nx.tensor([[1, 2], [0, 4]]) |> Nx.vectorize(:x))" do
+    assert_conforms(
+      fn ->
+        Nx.standard_deviation(Nx.tensor([[1, 2], [0, 4]]) |> Nx.vectorize(:x))
+      end,
+      [],
+      Nx.tensor([0.5, 2.0], type: :f32, names: [:x]) |> Nx.vectorize([:x])
+    )
+  end
+end
+
+conformance_describe "variance/2 examples", {Nx, :variance, 2} do
+  conformance_test "Nx.variance(Nx.tensor([[1, 2], [0, 4]]) |> Nx.vectorize(:x))" do
+    assert_conforms(
+      fn ->
+        Nx.variance(Nx.tensor([[1, 2], [0, 4]]) |> Nx.vectorize(:x))
+      end,
+      [],
+      Nx.tensor([0.25, 4.0], type: :f32, names: [:x]) |> Nx.vectorize([:x])
+    )
+  end
+end
+
+conformance_describe "weighted_mean/3 examples", {Nx, :weighted_mean, 3} do
+  conformance_test "Nx.weighted_mean(t, weights, axes: [1, 2])" do
+    t = Nx.iota({2, 4, 4, 1})
+    weights = Nx.broadcast(2, {4, 4})
+
+    assert_conforms(
+      fn ->
+        Nx.weighted_mean(t, weights, axes: [1, 2])
+      end,
+      [],
+      Nx.tensor([[7.5], [23.5]], type: :f32)
     )
   end
 end
