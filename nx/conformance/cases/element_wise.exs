@@ -39,6 +39,75 @@ conformance_describe "exp/1 compiled examples", {Nx, :exp, 1} do
   end
 end
 
+conformance_describe "imag/1 compiled examples", {Nx, :imag, 1} do
+  conformance_test "correctly returns imaginary part of complex" do
+    assert_conforms(fn x -> Nx.imag(x) end, [Nx.tensor(Complex.new(1, 2))], Nx.tensor(2.0),
+      jit: true
+    )
+
+    assert_conforms(fn x -> Nx.imag(x) end, [Nx.tensor(1)], Nx.tensor(0.0), jit: true)
+
+    assert_conforms(
+      fn x -> Nx.imag(x) end,
+      [Nx.tensor([Complex.new(1, 2), Complex.new(2, -4)])],
+      Nx.tensor([2.0, -4.0]),
+      jit: true
+    )
+  end
+end
+
+conformance_describe "real/1 compiled examples", {Nx, :real, 1} do
+  conformance_test "correctly returns real part of complex" do
+    assert_conforms(fn x -> Nx.real(x) end, [Nx.tensor(Complex.new(1, 2))], Nx.tensor(1.0),
+      jit: true
+    )
+
+    assert_conforms(fn x -> Nx.real(x) end, [Nx.tensor(1)], Nx.tensor(1.0), jit: true)
+
+    assert_conforms(
+      fn x -> Nx.real(x) end,
+      [Nx.tensor([Complex.new(1, 2), Complex.new(2, -4)])],
+      Nx.tensor([1.0, 2.0]),
+      jit: true
+    )
+  end
+end
+
+conformance_describe "conjugate/1 compiled examples", {Nx, :conjugate, 1} do
+  conformance_test "correctly returns complex conjugate" do
+    assert_conforms(
+      fn x -> Nx.conjugate(x) end,
+      [Nx.tensor(Complex.new(1, 2))],
+      Nx.tensor(Complex.new(1, -2)),
+      jit: true
+    )
+
+    assert_conforms(fn x -> Nx.conjugate(x) end, [Nx.tensor(1)], Nx.tensor(Complex.new(1, -0.0)),
+      jit: true
+    )
+
+    assert_conforms(
+      fn x -> Nx.conjugate(x) end,
+      [Nx.tensor([Complex.new(1, 2), Complex.new(2, -4)])],
+      Nx.tensor([Complex.new(1, -2), Complex.new(2, 4)]),
+      jit: true
+    )
+  end
+end
+
+conformance_describe "complex/2 compiled examples", {Nx, :complex, 2} do
+  conformance_test "supports complex return types" do
+    assert_conforms(fn -> Nx.complex(1, 2) end, [], Nx.tensor(Complex.new(1, 2)), jit: true)
+
+    assert_conforms(
+      fn -> Nx.broadcast(Nx.complex(1, 2), {3, 3, 3}) end,
+      [],
+      Nx.broadcast(Complex.new(1, 2), {3, 3, 3}),
+      jit: true
+    )
+  end
+end
+
 conformance_describe "acosh/1 f64 examples", {Nx, :acosh, 1} do
   @tag :f64
   conformance_test "scalar" do
@@ -257,6 +326,24 @@ conformance_describe "cbrt/1 complex input", {Nx, :cbrt, 1} do
   end
 end
 
+conformance_describe "atan2/2 more examples", {Nx, :atan2, 2} do
+  @tag :f64
+  conformance_test "signed zeros" do
+    neg_and_pos_zero_columns = Nx.tensor([[-0.0], [0.0]], type: :f64)
+    neg_and_pos_zero_rows = Nx.tensor([-0.0, 0.0], type: :f64)
+
+    assert_conforms(
+      fn -> Nx.atan2(neg_and_pos_zero_columns, neg_and_pos_zero_rows) end,
+      [],
+      Nx.tensor([[-3.141592653589793, -0.0], [3.141592653589793, 0.0]], type: :f64)
+    )
+  end
+
+  conformance_test "between scalars" do
+    assert_conforms(fn -> Nx.atan2(1, 2) end, [], Nx.tensor(0.4636476))
+  end
+end
+
 conformance_describe "log2/1", {Nx, :log2, 1} do
   @tag :f16
   @tag :f64
@@ -278,6 +365,948 @@ conformance_describe "log10/1", {Nx, :log10, 1} do
       t = Nx.tensor([10, 100, 1000], type: type)
       assert_conforms(fn -> Nx.log10(t) end, [], Nx.log(t, 10))
     end
+  end
+end
+
+conformance_describe "acos/1 examples", {Nx, :acos, 1} do
+  @tag :f64
+  conformance_test "Nx.acos(Nx.tensor(0.1, type: :f64))" do
+    assert_conforms(
+      fn ->
+        Nx.acos(Nx.tensor(0.1, type: :f64))
+      end,
+      [],
+      Nx.tensor(1.4706289056333368, type: :f64)
+    )
+  end
+
+  @tag :f64
+  conformance_test "Nx.acos(Nx.tensor([0.1, 0.5, 0.9], names: [:x], type: :f64))" do
+    assert_conforms(
+      fn ->
+        Nx.acos(Nx.tensor([0.1, 0.5, 0.9], names: [:x], type: :f64))
+      end,
+      [],
+      Nx.tensor([1.4706289056333368, 1.0471975511965976, 0.45102681179626236],
+        type: :f64,
+        names: [:x]
+      )
+    )
+  end
+end
+
+conformance_describe "asin/1 examples", {Nx, :asin, 1} do
+  @tag :f64
+  conformance_test "Nx.asin(Nx.tensor(0.1, type: :f64))" do
+    assert_conforms(
+      fn ->
+        Nx.asin(Nx.tensor(0.1, type: :f64))
+      end,
+      [],
+      Nx.tensor(0.1001674211615598, type: :f64)
+    )
+  end
+
+  @tag :f64
+  conformance_test "Nx.asin(Nx.tensor([0.1, 0.5, 0.9], names: [:x], type: :f64))" do
+    assert_conforms(
+      fn ->
+        Nx.asin(Nx.tensor([0.1, 0.5, 0.9], names: [:x], type: :f64))
+      end,
+      [],
+      Nx.tensor([0.1001674211615598, 0.5235987755982988, 1.1197695149986342],
+        type: :f64,
+        names: [:x]
+      )
+    )
+  end
+end
+
+conformance_describe "asinh/1 examples", {Nx, :asinh, 1} do
+  @tag :f64
+  conformance_test "Nx.asinh(Nx.tensor(1, type: :f64))" do
+    assert_conforms(
+      fn ->
+        Nx.asinh(Nx.tensor(1, type: :f64))
+      end,
+      [],
+      Nx.tensor(0.881373587019543, type: :f64)
+    )
+  end
+
+  @tag :f64
+  conformance_test "Nx.asinh(Nx.tensor([1, 2, 3], names: [:x], type: :f64))" do
+    assert_conforms(
+      fn ->
+        Nx.asinh(Nx.tensor([1, 2, 3], names: [:x], type: :f64))
+      end,
+      [],
+      Nx.tensor([0.881373587019543, 1.4436354751788103, 1.8184464592320668],
+        type: :f64,
+        names: [:x]
+      )
+    )
+  end
+end
+
+conformance_describe "atan/1 examples", {Nx, :atan, 1} do
+  @tag :f64
+  conformance_test "Nx.atan(Nx.tensor(0.1, type: :f64))" do
+    assert_conforms(
+      fn ->
+        Nx.atan(Nx.tensor(0.1, type: :f64))
+      end,
+      [],
+      Nx.tensor(0.09966865249116204, type: :f64)
+    )
+  end
+
+  @tag :f64
+  conformance_test "Nx.atan(Nx.tensor([0.1, 0.5, 0.9], names: [:x], type: :f64))" do
+    assert_conforms(
+      fn ->
+        Nx.atan(Nx.tensor([0.1, 0.5, 0.9], names: [:x], type: :f64))
+      end,
+      [],
+      Nx.tensor([0.09966865249116204, 0.46364760900080615, 0.7328151017865067],
+        type: :f64,
+        names: [:x]
+      )
+    )
+  end
+end
+
+conformance_describe "atan2/2 examples", {Nx, :atan2, 2} do
+  conformance_test "Nx.atan2(Nx.tensor([1, 2, 3], names: [:data]), 1)" do
+    assert_conforms(
+      fn ->
+        Nx.atan2(Nx.tensor([1, 2, 3], names: [:data]), 1)
+      end,
+      [],
+      Nx.tensor([0.7853982, 1.1071488, 1.2490457], type: :f32, names: [:data])
+    )
+  end
+
+  conformance_test "Nx.atan2(1, Nx.tensor([1.0, 2.0, 3.0], names: [:data]))" do
+    assert_conforms(
+      fn ->
+        Nx.atan2(1, Nx.tensor([1.0, 2.0, 3.0], names: [:data]))
+      end,
+      [],
+      Nx.tensor([0.7853982, 0.4636476, 0.32175055], type: :f32, names: [:data])
+    )
+  end
+end
+
+conformance_describe "atanh/1 examples", {Nx, :atanh, 1} do
+  @tag :f64
+  conformance_test "Nx.atanh(Nx.tensor(0.1, type: :f64))" do
+    assert_conforms(
+      fn ->
+        Nx.atanh(Nx.tensor(0.1, type: :f64))
+      end,
+      [],
+      Nx.tensor(0.10033534773107558, type: :f64)
+    )
+  end
+
+  @tag :f64
+  conformance_test "Nx.atanh(Nx.tensor([0.1, 0.5, 0.9], names: [:x], type: :f64))" do
+    assert_conforms(
+      fn ->
+        Nx.atanh(Nx.tensor([0.1, 0.5, 0.9], names: [:x], type: :f64))
+      end,
+      [],
+      Nx.tensor([0.10033534773107558, 0.5493061443340549, 1.4722194895832204],
+        type: :f64,
+        names: [:x]
+      )
+    )
+  end
+end
+
+conformance_describe "bitwise_not/1 examples", {Nx, :bitwise_not, 1} do
+  @tag :s8
+  conformance_test "Nx.bitwise_not(Nx.tensor([-1, 0, 1], type: :s8, names: [:x]))" do
+    assert_conforms(
+      fn ->
+        Nx.bitwise_not(Nx.tensor([-1, 0, 1], type: :s8, names: [:x]))
+      end,
+      [],
+      Nx.tensor([0, -1, -2], type: :s8, names: [:x])
+    )
+  end
+
+  @tag :u8
+  conformance_test "Nx.bitwise_not(Nx.tensor([0, 1, 254, 255], type: :u8, names: [:x]))" do
+    assert_conforms(
+      fn ->
+        Nx.bitwise_not(Nx.tensor([0, 1, 254, 255], type: :u8, names: [:x]))
+      end,
+      [],
+      Nx.tensor([255, 254, 1, 0], type: :u8, names: [:x])
+    )
+  end
+end
+
+conformance_describe "cbrt/1 examples", {Nx, :cbrt, 1} do
+  @tag :f64
+  conformance_test "Nx.cbrt(Nx.tensor(1, type: :f64))" do
+    assert_conforms(
+      fn ->
+        Nx.cbrt(Nx.tensor(1, type: :f64))
+      end,
+      [],
+      Nx.tensor(1.0, type: :f64)
+    )
+  end
+
+  @tag :f64
+  conformance_test "Nx.cbrt(Nx.tensor([1, 2, 3], names: [:x], type: :f64))" do
+    assert_conforms(
+      fn ->
+        Nx.cbrt(Nx.tensor([1, 2, 3], names: [:x], type: :f64))
+      end,
+      [],
+      Nx.tensor([1.0, 1.2599210498948732, 1.4422495703074083], type: :f64, names: [:x])
+    )
+  end
+end
+
+conformance_describe "ceil/1 examples", {Nx, :ceil, 1} do
+  conformance_test "Nx.ceil(Nx.tensor([-1.5, -0.5, 0.5, 1.5], names: [:x]))" do
+    assert_conforms(
+      fn ->
+        Nx.ceil(Nx.tensor([-1.5, -0.5, 0.5, 1.5], names: [:x]))
+      end,
+      [],
+      Nx.tensor([-1.0, -0.0, 1.0, 2.0], type: :f32, names: [:x])
+    )
+  end
+
+  conformance_test "Nx.ceil(Nx.tensor([:nan, :infinity, :neg_infinity]))" do
+    assert_conforms(
+      fn ->
+        Nx.ceil(Nx.tensor([:nan, :infinity, :neg_infinity]))
+      end,
+      [],
+      Nx.tensor([:nan, :infinity, :neg_infinity], type: :f32)
+    )
+  end
+end
+
+conformance_describe "complex/2 examples", {Nx, :complex, 2} do
+  @tag :c64
+  conformance_test "Nx.complex(Nx.tensor(1), Nx.tensor(2))" do
+    assert_conforms(
+      fn ->
+        Nx.complex(Nx.tensor(1), Nx.tensor(2))
+      end,
+      [],
+      Nx.tensor(Complex.new(1.0, 2.0), type: :c64)
+    )
+  end
+
+  @tag :c64
+  conformance_test "Nx.complex(Nx.tensor([1, 2]), Nx.tensor([3, 4]))" do
+    assert_conforms(
+      fn ->
+        Nx.complex(Nx.tensor([1, 2]), Nx.tensor([3, 4]))
+      end,
+      [],
+      Nx.tensor([Complex.new(1.0, 3.0), Complex.new(2.0, 4.0)], type: :c64)
+    )
+  end
+end
+
+conformance_describe "conjugate/1 examples", {Nx, :conjugate, 1} do
+  @tag :c64
+  conformance_test "Nx.conjugate(1)" do
+    assert_conforms(
+      fn ->
+        Nx.conjugate(1)
+      end,
+      [],
+      Nx.tensor(Complex.new(1.0, -0.0), type: :c64)
+    )
+  end
+
+  @tag :c64
+  conformance_test "Nx.conjugate(Nx.tensor([Complex.new(1, 2), Complex.new(2, -4)]))" do
+    assert_conforms(
+      fn ->
+        Nx.conjugate(Nx.tensor([Complex.new(1, 2), Complex.new(2, -4)]))
+      end,
+      [],
+      Nx.tensor([Complex.new(1.0, -2.0), Complex.new(2.0, 4.0)], type: :c64)
+    )
+  end
+end
+
+conformance_describe "cos/1 examples", {Nx, :cos, 1} do
+  @tag :f64
+  conformance_test "Nx.cos(Nx.tensor(1, type: :f64))" do
+    assert_conforms(
+      fn ->
+        Nx.cos(Nx.tensor(1, type: :f64))
+      end,
+      [],
+      Nx.tensor(0.5403023058681398, type: :f64)
+    )
+  end
+
+  @tag :f64
+  conformance_test "Nx.cos(Nx.tensor([1, 2, 3], names: [:x], type: :f64))" do
+    assert_conforms(
+      fn ->
+        Nx.cos(Nx.tensor([1, 2, 3], names: [:x], type: :f64))
+      end,
+      [],
+      Nx.tensor([0.5403023058681398, -0.4161468365471424, -0.9899924966004454],
+        type: :f64,
+        names: [:x]
+      )
+    )
+  end
+end
+
+conformance_describe "cosh/1 examples", {Nx, :cosh, 1} do
+  @tag :f64
+  conformance_test "Nx.cosh(Nx.tensor(1, type: :f64))" do
+    assert_conforms(
+      fn ->
+        Nx.cosh(Nx.tensor(1, type: :f64))
+      end,
+      [],
+      Nx.tensor(1.5430806348152437, type: :f64)
+    )
+  end
+
+  @tag :f64
+  conformance_test "Nx.cosh(Nx.tensor([1, 2, 3], names: [:x], type: :f64))" do
+    assert_conforms(
+      fn ->
+        Nx.cosh(Nx.tensor([1, 2, 3], names: [:x], type: :f64))
+      end,
+      [],
+      Nx.tensor([1.5430806348152437, 3.7621956910836314, 10.067661995777765],
+        type: :f64,
+        names: [:x]
+      )
+    )
+  end
+end
+
+conformance_describe "count_leading_zeros/1 examples", {Nx, :count_leading_zeros, 1} do
+  conformance_test "Nx.count_leading_zeros(1)" do
+    assert_conforms(
+      fn ->
+        Nx.count_leading_zeros(1)
+      end,
+      [],
+      Nx.tensor(31, type: :s32)
+    )
+  end
+
+  conformance_test "Nx.count_leading_zeros(-1)" do
+    assert_conforms(
+      fn ->
+        Nx.count_leading_zeros(-1)
+      end,
+      [],
+      Nx.tensor(0, type: :s32)
+    )
+  end
+
+  conformance_test "Nx.count_leading_zeros(Nx.tensor([0, 0xF, 0xFF, 0xFFFF], names: [:x]))" do
+    assert_conforms(
+      fn ->
+        Nx.count_leading_zeros(Nx.tensor([0, 0xF, 0xFF, 0xFFFF], names: [:x]))
+      end,
+      [],
+      Nx.tensor([32, 28, 24, 16], type: :s32, names: [:x])
+    )
+  end
+
+  @tag :u32
+  conformance_test "Nx.count_leading_zeros(Nx.tensor([0xF0000000, 0x0F000000], type: :u32, names:..." do
+    assert_conforms(
+      fn ->
+        Nx.count_leading_zeros(Nx.tensor([0xF0000000, 0x0F000000], type: :u32, names: [:x]))
+      end,
+      [],
+      Nx.tensor([0, 4], type: :u32, names: [:x])
+    )
+  end
+
+  @tag :s64
+  conformance_test "Nx.count_leading_zeros(Nx.tensor([0, 0xF, 0xFF, 0xFFFF], type: :s64, names: [..." do
+    assert_conforms(
+      fn ->
+        Nx.count_leading_zeros(Nx.tensor([0, 0xF, 0xFF, 0xFFFF], type: :s64, names: [:x]))
+      end,
+      [],
+      Nx.tensor([64, 60, 56, 48], type: :s64, names: [:x])
+    )
+  end
+
+  @tag :s16
+  conformance_test "Nx.count_leading_zeros(Nx.tensor([0, 0xF, 0xFF, -1], type: :s16, names: [:x]))" do
+    assert_conforms(
+      fn ->
+        Nx.count_leading_zeros(Nx.tensor([0, 0xF, 0xFF, -1], type: :s16, names: [:x]))
+      end,
+      [],
+      Nx.tensor([16, 12, 8, 0], type: :s16, names: [:x])
+    )
+  end
+
+  @tag :s8
+  conformance_test "Nx.count_leading_zeros(Nx.tensor([0, 1, 2, 4, 8, 16, 32, 64, -1, -128], type:..." do
+    assert_conforms(
+      fn ->
+        Nx.count_leading_zeros(
+          Nx.tensor([0, 1, 2, 4, 8, 16, 32, 64, -1, -128], type: :s8, names: [:x])
+        )
+      end,
+      [],
+      Nx.tensor([8, 7, 6, 5, 4, 3, 2, 1, 0, 0], type: :s8, names: [:x])
+    )
+  end
+
+  @tag :u8
+  conformance_test "Nx.count_leading_zeros(Nx.tensor([0, 1, 2, 4, 8, 16, 32, 64, 128], type: :u8,..." do
+    assert_conforms(
+      fn ->
+        Nx.count_leading_zeros(
+          Nx.tensor([0, 1, 2, 4, 8, 16, 32, 64, 128], type: :u8, names: [:x])
+        )
+      end,
+      [],
+      Nx.tensor([8, 7, 6, 5, 4, 3, 2, 1, 0], type: :u8, names: [:x])
+    )
+  end
+end
+
+conformance_describe "erf/1 examples", {Nx, :erf, 1} do
+  @tag :f64
+  conformance_test "Nx.erf(Nx.tensor(1, type: :f64))" do
+    assert_conforms(
+      fn ->
+        Nx.erf(Nx.tensor(1, type: :f64))
+      end,
+      [],
+      Nx.tensor(0.8427007929497148, type: :f64)
+    )
+  end
+
+  @tag :f64
+  conformance_test "Nx.erf(Nx.tensor([1, 2, 3], names: [:x], type: :f64))" do
+    assert_conforms(
+      fn ->
+        Nx.erf(Nx.tensor([1, 2, 3], names: [:x], type: :f64))
+      end,
+      [],
+      Nx.tensor([0.8427007929497148, 0.9953222650189527, 0.9999779095030015],
+        type: :f64,
+        names: [:x]
+      )
+    )
+  end
+end
+
+conformance_describe "erf_inv/1 examples", {Nx, :erf_inv, 1} do
+  @tag :f64
+  conformance_test "Nx.erf_inv(Nx.tensor(0.1, type: :f64))" do
+    assert_conforms(
+      fn ->
+        Nx.erf_inv(Nx.tensor(0.1, type: :f64))
+      end,
+      [],
+      Nx.tensor(0.08885599049425767, type: :f64)
+    )
+  end
+
+  @tag :f64
+  conformance_test "Nx.erf_inv(Nx.tensor([0.1, 0.5, 0.9], names: [:x], type: :f64))" do
+    assert_conforms(
+      fn ->
+        Nx.erf_inv(Nx.tensor([0.1, 0.5, 0.9], names: [:x], type: :f64))
+      end,
+      [],
+      Nx.tensor([0.08885599049425767, 0.47693627620446977, 1.1630871536766743],
+        type: :f64,
+        names: [:x]
+      )
+    )
+  end
+end
+
+conformance_describe "erfc/1 examples", {Nx, :erfc, 1} do
+  @tag :f64
+  conformance_test "Nx.erfc(Nx.tensor(1, type: :f64))" do
+    assert_conforms(
+      fn ->
+        Nx.erfc(Nx.tensor(1, type: :f64))
+      end,
+      [],
+      Nx.tensor(0.15729920705028516, type: :f64)
+    )
+  end
+
+  @tag :f64
+  conformance_test "Nx.erfc(Nx.tensor([1, 2, 3], names: [:x], type: :f64))" do
+    assert_conforms(
+      fn ->
+        Nx.erfc(Nx.tensor([1, 2, 3], names: [:x], type: :f64))
+      end,
+      [],
+      Nx.tensor([0.15729920705028516, 0.0046777349810472645, 2.2090496998585438e-5],
+        type: :f64,
+        names: [:x]
+      )
+    )
+  end
+end
+
+conformance_describe "floor/1 examples", {Nx, :floor, 1} do
+  conformance_test "Nx.floor(Nx.tensor([-1.5, -0.5, 0.5, 1.5], names: [:x]))" do
+    assert_conforms(
+      fn ->
+        Nx.floor(Nx.tensor([-1.5, -0.5, 0.5, 1.5], names: [:x]))
+      end,
+      [],
+      Nx.tensor([-2.0, -1.0, 0.0, 1.0], type: :f32, names: [:x])
+    )
+  end
+
+  conformance_test "Nx.floor(Nx.tensor([:nan, :infinity, :neg_infinity]))" do
+    assert_conforms(
+      fn ->
+        Nx.floor(Nx.tensor([:nan, :infinity, :neg_infinity]))
+      end,
+      [],
+      Nx.tensor([:nan, :infinity, :neg_infinity], type: :f32)
+    )
+  end
+end
+
+conformance_describe "imag/1 examples", {Nx, :imag, 1} do
+  conformance_test "Nx.imag(Nx.tensor(1))" do
+    assert_conforms(
+      fn ->
+        Nx.imag(Nx.tensor(1))
+      end,
+      [],
+      Nx.tensor(0.0, type: :f32)
+    )
+  end
+
+  @tag :bf16
+  conformance_test "Nx.imag(Nx.tensor(1, type: :bf16))" do
+    assert_conforms(
+      fn ->
+        Nx.imag(Nx.tensor(1, type: :bf16))
+      end,
+      [],
+      Nx.tensor(0.0, type: :bf16)
+    )
+  end
+
+  conformance_test "Nx.imag(Nx.tensor([Complex.new(1, 2), Complex.new(2, -4)]))" do
+    assert_conforms(
+      fn ->
+        Nx.imag(Nx.tensor([Complex.new(1, 2), Complex.new(2, -4)]))
+      end,
+      [],
+      Nx.tensor([2.0, -4.0], type: :f32)
+    )
+  end
+end
+
+conformance_describe "is_infinity/1 examples", {Nx, :is_infinity, 1} do
+  @tag :u8
+  conformance_test "Nx.is_infinity(Nx.tensor([:infinity, :nan, :neg_infinity, 1, 0]))" do
+    assert_conforms(
+      fn ->
+        Nx.is_infinity(Nx.tensor([:infinity, :nan, :neg_infinity, 1, 0]))
+      end,
+      [],
+      Nx.tensor([1, 0, 1, 0, 0], type: :u8)
+    )
+  end
+
+  @tag :u8
+  conformance_test "Nx.is_infinity(Nx.tensor([:infinity, 1, Complex.new(0, :infinity), :neg_infin..." do
+    assert_conforms(
+      fn ->
+        Nx.is_infinity(Nx.tensor([:infinity, 1, Complex.new(0, :infinity), :neg_infinity]))
+      end,
+      [],
+      Nx.tensor([1, 0, 1, 1], type: :u8)
+    )
+  end
+
+  @tag :u8
+  conformance_test "Nx.is_infinity(Nx.tensor([1, 0]))" do
+    assert_conforms(
+      fn ->
+        Nx.is_infinity(Nx.tensor([1, 0]))
+      end,
+      [],
+      Nx.tensor([0, 0], type: :u8)
+    )
+  end
+end
+
+conformance_describe "is_nan/1 examples", {Nx, :is_nan, 1} do
+  @tag :u8
+  conformance_test "Nx.is_nan(Nx.tensor([:nan, 1, 0]))" do
+    assert_conforms(
+      fn ->
+        Nx.is_nan(Nx.tensor([:nan, 1, 0]))
+      end,
+      [],
+      Nx.tensor([1, 0, 0], type: :u8)
+    )
+  end
+
+  @tag :u8
+  conformance_test "Nx.is_nan(Nx.tensor([:nan, :infinity, Complex.new(0, :nan)]))" do
+    assert_conforms(
+      fn ->
+        Nx.is_nan(Nx.tensor([:nan, :infinity, Complex.new(0, :nan)]))
+      end,
+      [],
+      Nx.tensor([1, 0, 1], type: :u8)
+    )
+  end
+
+  @tag :u8
+  conformance_test "Nx.is_nan(Nx.tensor([1, 0]))" do
+    assert_conforms(
+      fn ->
+        Nx.is_nan(Nx.tensor([1, 0]))
+      end,
+      [],
+      Nx.tensor([0, 0], type: :u8)
+    )
+  end
+end
+
+conformance_describe "log/2 examples", {Nx, :log, 2} do
+  conformance_test "Nx.log(Nx.tensor([3, 9, 27, 81]), 3)" do
+    assert_conforms(
+      fn ->
+        Nx.log(Nx.tensor([3, 9, 27, 81]), 3)
+      end,
+      [],
+      Nx.tensor([1.0, 2.0, 3.0, 4.0], type: :f32)
+    )
+  end
+end
+
+conformance_describe "log10/1 examples", {Nx, :log10, 1} do
+  conformance_test "Nx.log10(Nx.tensor([1, 10, 100, 1000]))" do
+    assert_conforms(
+      fn ->
+        Nx.log10(Nx.tensor([1, 10, 100, 1000]))
+      end,
+      [],
+      Nx.tensor([0.0, 1.0, 2.0, 3.0], type: :f32)
+    )
+  end
+end
+
+conformance_describe "log2/1 examples", {Nx, :log2, 1} do
+  conformance_test "Nx.log2(Nx.tensor([1, 2, 4, 8]))" do
+    assert_conforms(
+      fn ->
+        Nx.log2(Nx.tensor([1, 2, 4, 8]))
+      end,
+      [],
+      Nx.tensor([0.0, 1.0, 2.0, 3.0], type: :f32)
+    )
+  end
+end
+
+conformance_describe "negate/1 examples", {Nx, :negate, 1} do
+  conformance_test "Nx.negate(Nx.tensor([-1, 0, 1]))" do
+    assert_conforms(
+      fn ->
+        Nx.negate(Nx.tensor([-1, 0, 1]))
+      end,
+      [],
+      Nx.tensor([1, 0, -1], type: :s32)
+    )
+  end
+
+  @tag :f32
+  conformance_test "Nx.negate(Nx.tensor([1.0, 2.0, 3.0], type: :f32))" do
+    assert_conforms(
+      fn ->
+        Nx.negate(Nx.tensor([1.0, 2.0, 3.0], type: :f32))
+      end,
+      [],
+      Nx.tensor([-1.0, -2.0, -3.0], type: :f32)
+    )
+  end
+
+  @tag :u8
+  conformance_test "Nx.negate(Nx.tensor([0, 1, 2], type: :u8, names: [:x]))" do
+    assert_conforms(
+      fn ->
+        Nx.negate(Nx.tensor([0, 1, 2], type: :u8, names: [:x]))
+      end,
+      [],
+      Nx.tensor([0, 255, 254], type: :u8, names: [:x])
+    )
+  end
+end
+
+conformance_describe "phase/1 examples", {Nx, :phase, 1} do
+  conformance_test "Nx.phase(Complex.new(1, 2))" do
+    assert_conforms(
+      fn ->
+        Nx.phase(Complex.new(1, 2))
+      end,
+      [],
+      Nx.tensor(1.1071488, type: :f32)
+    )
+  end
+
+  conformance_test "Nx.phase(1)" do
+    assert_conforms(
+      fn ->
+        Nx.phase(1)
+      end,
+      [],
+      Nx.tensor(0.0, type: :f32)
+    )
+  end
+
+  conformance_test "Nx.phase(~VEC[1+2i -2+1i])" do
+    import Nx, only: [sigil_VEC: 2]
+
+    assert_conforms(
+      fn ->
+        Nx.phase(~VEC[1+2i -2+1i])
+      end,
+      [],
+      Nx.tensor([1.1071488, 2.6779451], type: :f32)
+    )
+  end
+end
+
+conformance_describe "population_count/1 examples", {Nx, :population_count, 1} do
+  conformance_test "Nx.population_count(-128)" do
+    assert_conforms(
+      fn ->
+        Nx.population_count(-128)
+      end,
+      [],
+      Nx.tensor(25, type: :s32)
+    )
+  end
+
+  conformance_test "Nx.population_count(Nx.tensor([0, 1, 254, 255], names: [:x]))" do
+    assert_conforms(
+      fn ->
+        Nx.population_count(Nx.tensor([0, 1, 254, 255], names: [:x]))
+      end,
+      [],
+      Nx.tensor([0, 1, 7, 8], type: :s32, names: [:x])
+    )
+  end
+end
+
+conformance_describe "real/1 examples", {Nx, :real, 1} do
+  conformance_test "Nx.real(Nx.tensor(1))" do
+    assert_conforms(
+      fn ->
+        Nx.real(Nx.tensor(1))
+      end,
+      [],
+      Nx.tensor(1.0, type: :f32)
+    )
+  end
+
+  @tag :bf16
+  conformance_test "Nx.real(Nx.tensor(1, type: :bf16))" do
+    assert_conforms(
+      fn ->
+        Nx.real(Nx.tensor(1, type: :bf16))
+      end,
+      [],
+      Nx.tensor(1.0, type: :bf16)
+    )
+  end
+
+  conformance_test "Nx.real(Nx.tensor([Complex.new(1, 2), Complex.new(2, -4)]))" do
+    assert_conforms(
+      fn ->
+        Nx.real(Nx.tensor([Complex.new(1, 2), Complex.new(2, -4)]))
+      end,
+      [],
+      Nx.tensor([1.0, 2.0], type: :f32)
+    )
+  end
+end
+
+conformance_describe "round/1 examples", {Nx, :round, 1} do
+  conformance_test "Nx.round(Nx.tensor([-1.5, -0.5, 0.5, 1.5], names: [:x]))" do
+    assert_conforms(
+      fn ->
+        Nx.round(Nx.tensor([-1.5, -0.5, 0.5, 1.5], names: [:x]))
+      end,
+      [],
+      Nx.tensor([-2.0, -1.0, 1.0, 2.0], type: :f32, names: [:x])
+    )
+  end
+
+  conformance_test "Nx.round(Nx.tensor([:nan, :infinity, :neg_infinity]))" do
+    assert_conforms(
+      fn ->
+        Nx.round(Nx.tensor([:nan, :infinity, :neg_infinity]))
+      end,
+      [],
+      Nx.tensor([:nan, :infinity, :neg_infinity], type: :f32)
+    )
+  end
+end
+
+conformance_describe "sigmoid/1 examples", {Nx, :sigmoid, 1} do
+  @tag :f64
+  conformance_test "Nx.sigmoid(Nx.tensor(1, type: :f64))" do
+    assert_conforms(
+      fn ->
+        Nx.sigmoid(Nx.tensor(1, type: :f64))
+      end,
+      [],
+      Nx.tensor(0.7310585786300049, type: :f64)
+    )
+  end
+
+  @tag :f64
+  conformance_test "Nx.sigmoid(Nx.tensor([1, 2, 3], names: [:x], type: :f64))" do
+    assert_conforms(
+      fn ->
+        Nx.sigmoid(Nx.tensor([1, 2, 3], names: [:x], type: :f64))
+      end,
+      [],
+      Nx.tensor([0.7310585786300049, 0.8807970779778823, 0.9525741268224334],
+        type: :f64,
+        names: [:x]
+      )
+    )
+  end
+end
+
+conformance_describe "sin/1 examples", {Nx, :sin, 1} do
+  @tag :f64
+  conformance_test "Nx.sin(Nx.tensor(1, type: :f64))" do
+    assert_conforms(
+      fn ->
+        Nx.sin(Nx.tensor(1, type: :f64))
+      end,
+      [],
+      Nx.tensor(0.8414709848078965, type: :f64)
+    )
+  end
+
+  @tag :f64
+  conformance_test "Nx.sin(Nx.tensor([1, 2, 3], names: [:x], type: :f64))" do
+    assert_conforms(
+      fn ->
+        Nx.sin(Nx.tensor([1, 2, 3], names: [:x], type: :f64))
+      end,
+      [],
+      Nx.tensor([0.8414709848078965, 0.9092974268256817, 0.1411200080598672],
+        type: :f64,
+        names: [:x]
+      )
+    )
+  end
+end
+
+conformance_describe "sinh/1 examples", {Nx, :sinh, 1} do
+  @tag :f64
+  conformance_test "Nx.sinh(Nx.tensor(1, type: :f64))" do
+    assert_conforms(
+      fn ->
+        Nx.sinh(Nx.tensor(1, type: :f64))
+      end,
+      [],
+      Nx.tensor(1.1752011936438014, type: :f64)
+    )
+  end
+
+  @tag :f64
+  conformance_test "Nx.sinh(Nx.tensor([1, 2, 3], names: [:x], type: :f64))" do
+    assert_conforms(
+      fn ->
+        Nx.sinh(Nx.tensor([1, 2, 3], names: [:x], type: :f64))
+      end,
+      [],
+      Nx.tensor([1.1752011936438014, 3.6268604078470186, 10.017874927409903],
+        type: :f64,
+        names: [:x]
+      )
+    )
+  end
+end
+
+conformance_describe "tan/1 examples", {Nx, :tan, 1} do
+  @tag :f64
+  conformance_test "Nx.tan(Nx.tensor(1, type: :f64))" do
+    assert_conforms(
+      fn ->
+        Nx.tan(Nx.tensor(1, type: :f64))
+      end,
+      [],
+      Nx.tensor(1.557407724654902, type: :f64)
+    )
+  end
+
+  @tag :f64
+  conformance_test "Nx.tan(Nx.tensor([1, 2, 3], names: [:x], type: :f64))" do
+    assert_conforms(
+      fn ->
+        Nx.tan(Nx.tensor([1, 2, 3], names: [:x], type: :f64))
+      end,
+      [],
+      Nx.tensor([1.557407724654902, -2.185039863261519, -0.1425465430742778],
+        type: :f64,
+        names: [:x]
+      )
+    )
+  end
+end
+
+conformance_describe "tanh/1 examples", {Nx, :tanh, 1} do
+  @tag :f64
+  conformance_test "Nx.tanh(Nx.tensor(1, type: :f64))" do
+    assert_conforms(
+      fn ->
+        Nx.tanh(Nx.tensor(1, type: :f64))
+      end,
+      [],
+      Nx.tensor(0.7615941559557649, type: :f64)
+    )
+  end
+
+  @tag :f64
+  conformance_test "Nx.tanh(Nx.tensor([1, 2, 3], names: [:x], type: :f64))" do
+    assert_conforms(
+      fn ->
+        Nx.tanh(Nx.tensor([1, 2, 3], names: [:x], type: :f64))
+      end,
+      [],
+      Nx.tensor([0.7615941559557649, 0.9640275800758169, 0.9950547536867305],
+        type: :f64,
+        names: [:x]
+      )
+    )
   end
 end
 

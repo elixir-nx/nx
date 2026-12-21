@@ -9,6 +9,7 @@ defmodule Nx.Conformance.Case do
       import Nx.Conformance.Case
       import Nx.Conformance.Assertions
       import Nx.Testing
+      import Nx, only: :sigils
 
       @conformance_config unquote(opts)[:config]
       Module.register_attribute(__MODULE__, :conformance_matched_excludes, accumulate: true)

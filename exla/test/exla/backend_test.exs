@@ -47,21 +47,6 @@ defmodule EXLA.BackendTest do
     # These doctests differ from the expected output in the last float digit
     # on CUDA, so they are tagged :skip_cuda.
 
-    test "Nx.atan2/2" do
-      neg_and_pos_zero_columns = Nx.tensor([[-0.0], [0.0]], type: :f64)
-      neg_and_pos_zero_rows = Nx.tensor([-0.0, 0.0], type: :f64)
-
-      assert_equal(
-        Nx.atan2(neg_and_pos_zero_columns, neg_and_pos_zero_rows),
-        Nx.tensor([[-3.141592653589793, -0.0], [3.141592653589793, 0.0]], type: :f64)
-      )
-    end
-
-    @tag :skip_cuda
-    test "Nx.atan2/2 between scalars" do
-      assert_equal(Nx.atan2(1, 2), Nx.tensor(0.4636476))
-    end
-
     @tag :skip_cuda
     test "Nx.atan2/2 between tensors and scalars" do
       assert_equal(
