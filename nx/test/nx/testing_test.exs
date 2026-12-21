@@ -17,6 +17,60 @@ defmodule Nx.TestingTest do
       assert_all_close(a, b, atol: 1.0e-4)
     end
 
+    test "uses the component type's epsilon for both tolerances" do
+      for {type, real} <- [f32: :f32, f64: :f64, c64: :f32, c128: :f64] do
+        eps = Nx.to_number(Nx.Constants.epsilon(real))
+        left = Nx.tensor([2 * eps, 1.0 + 4 * eps], type: type)
+        right = Nx.tensor([0.0, 1.0], type: type)
+
+        assert_all_close(left, right, ulps: 2)
+
+        error =
+          assert_raise ExUnit.AssertionError, fn -> assert_all_close(left, right, ulps: 1) end
+
+        assert error.message =~ "atol: #{eps}, rtol: #{eps}"
+      end
+    end
+
+    test "rejects invalid ulps and integer operands" do
+      for ulps <- [-1, 1.5, nil, :invalid] do
+        assert_raise ArgumentError, ~r/:ulps to be a non-negative integer/, fn ->
+          assert_all_close(1.0, 1.0, ulps: ulps)
+        end
+      end
+
+      for {left, right} <- [{1, 1.0}, {1.0, Nx.tensor(1, type: :u8)}] do
+        assert_raise ArgumentError, ~r/:ulps requires floating point or complex tensors/, fn ->
+          assert_all_close(left, right, ulps: 1)
+        end
+      end
+    end
+
+    test "rejects ulps together with absolute or relative tolerance" do
+      for opts <- [[ulps: 0, atol: 0.0], [ulps: 0, rtol: 0.0]] do
+        assert_raise ArgumentError, ~r/:ulps cannot be combined with :atol or :rtol/, fn ->
+          assert_all_close(1.0, 1.0, opts)
+        end
+      end
+    end
+
+    test "uses process defaults only when no tolerance is given" do
+      assert_all_close(1.0001, 1.0)
+      Process.put({Nx.Testing, :default_tolerance}, ulps: 0)
+
+      assert_raise ExUnit.AssertionError, fn ->
+        assert_all_close(1.0001, 1.0, input: :example, equal_nan: true)
+      end
+
+      assert_all_close(1.0001, 1.0, atol: 0.001)
+      assert_all_close(1.0001, 1.0, rtol: 0.001)
+
+      Process.put({Nx.Testing, :default_tolerance}, atol: 1.0, rtol: 1.0)
+      assert_all_close(1.5, 1.0)
+      assert_raise ExUnit.AssertionError, fn -> assert_all_close(1.5, 1.0, ulps: 0) end
+      assert_raise ExUnit.AssertionError, fn -> assert_all_close(1.5, 1.0, atol: 0.0) end
+    end
+
     test "passes on bit-identical vectorized tensors" do
       a = Nx.tensor([1.0, 2.0]) |> Nx.vectorize(:foo)
       b = Nx.tensor([1.0, 2.0]) |> Nx.vectorize(:foo)

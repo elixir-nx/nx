@@ -156,20 +156,28 @@ defmodule Nx.Testing do
 
     * `:atol` - The absolute tolerance. Defaults to 1.0e-4.
     * `:rtol` - The relative tolerance. Defaults to 1.0e-4.
+    * `:ulps` - A non-negative integer. Sets both `:atol` and `:rtol` to
+      `ulps * epsilon`, where epsilon is that of the real component type of
+      `left`. It cannot be combined with `:atol` or `:rtol`, and it requires
+      float or complex tensors.
     * `:equal_nan` - If `true`, NaN values are considered equal.
       Defaults to `false`.
     * `:input` - An optional value printed in the failure message,
       such as the input that produced `left` and `right`.
+
+  When none of `:atol`, `:rtol` and `:ulps` is given, the tolerances come
+  from the `{Nx.Testing, :default_tolerance}` key of the process dictionary
+  if it is set, for example `Process.put({Nx.Testing, :default_tolerance}, ulps: 4)`.
+  Without it, both tolerances are `1.0e-4`.
   """
   def assert_all_close(left, right, opts \\ []) do
-    opts = Keyword.validate!(opts, atol: 1.0e-4, rtol: 1.0e-4, equal_nan: false, input: nil)
-    atol = opts[:atol]
-    rtol = opts[:rtol]
+    opts = Keyword.validate!(opts, [:atol, :rtol, :ulps, equal_nan: false, input: nil])
     equal_nan = opts[:equal_nan]
     input = opts[:input]
 
     left_t = to_tensor(left)
     right_t = to_tensor(right)
+    {atol, rtol} = tolerances(left_t.type, right_t.type, opts)
 
     if left_t.vectorized_axes != right_t.vectorized_axes do
       flunk_vectorized_axes_mismatch(left_t, right_t)
@@ -188,6 +196,37 @@ defmodule Nx.Testing do
 
     if not equals do
       flunk_not_close(left_t, right_t, atol, rtol, input)
+    end
+  end
+
+  defp tolerances(left_type, right_type, opts) do
+    tolerance =
+      case Keyword.take(opts, [:atol, :rtol, :ulps]) do
+        [] -> Process.get({__MODULE__, :default_tolerance}, [])
+        explicit -> explicit
+      end
+
+    case Keyword.fetch(tolerance, :ulps) do
+      :error ->
+        {Keyword.get(tolerance, :atol, 1.0e-4), Keyword.get(tolerance, :rtol, 1.0e-4)}
+
+      {:ok, ulps} ->
+        unless is_integer(ulps) and ulps >= 0 do
+          raise ArgumentError,
+                "expected :ulps to be a non-negative integer, got: #{inspect(ulps)}"
+        end
+
+        if Keyword.has_key?(tolerance, :atol) or Keyword.has_key?(tolerance, :rtol) do
+          raise ArgumentError, ":ulps cannot be combined with :atol or :rtol"
+        end
+
+        unless Nx.Type.float?(left_type) and Nx.Type.float?(right_type) do
+          raise ArgumentError, ":ulps requires floating point or complex tensors"
+        end
+
+        type = Nx.Type.to_real(left_type)
+        epsilon = Nx.Constants.epsilon(type, backend: Nx.BinaryBackend) |> Nx.to_number()
+        {ulps * epsilon, ulps * epsilon}
     end
   end
 
