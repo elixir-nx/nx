@@ -1,3 +1,14 @@
+conformance_describe "bitcast/2 compiled examples", {Nx, :bitcast, 2} do
+  conformance_test "converts tensor type" do
+    assert_conforms(
+      fn t -> Nx.bitcast(t, {:f, 32}) end,
+      [Nx.tensor([0, 0, 0], type: {:s, 32})],
+      Nx.tensor([0.0, 0.0, 0.0]),
+      jit: true
+    )
+  end
+end
+
 conformance_describe "as_type/2 compiled examples", {Nx, :as_type, 2} do
   conformance_test "converts tensor type" do
     assert_conforms(
@@ -381,6 +392,1457 @@ conformance_describe "sign/1", {Nx, :sign, 1} do
       fn -> Nx.sign(Nx.tensor([:nan, -2.0, 0.0, 2.0])) end,
       [],
       Nx.tensor([:nan, -1.0, 0.0, 1.0])
+    )
+  end
+end
+
+conformance_describe "abs/1 examples", {Nx, :abs, 1} do
+  conformance_test "Nx.abs(Nx.tensor([-2, -1, 0, 1, 2], names: [:x]))" do
+    assert_conforms(
+      fn ->
+        Nx.abs(Nx.tensor([-2, -1, 0, 1, 2], names: [:x]))
+      end,
+      [],
+      Nx.tensor([2, 1, 0, 1, 2], type: :s32, names: [:x])
+    )
+  end
+end
+
+conformance_describe "as_type/2 examples", {Nx, :as_type, 2} do
+  @tag :c64
+  conformance_test "Nx.as_type(Nx.tensor([1, -2]), :c64)" do
+    assert_conforms(
+      fn ->
+        Nx.as_type(Nx.tensor([1, -2]), :c64)
+      end,
+      [],
+      Nx.tensor([Complex.new(1.0, 0.0), Complex.new(-2.0, 0.0)], type: :c64)
+    )
+  end
+
+  @tag :u8
+  conformance_test "Nx.as_type(non_finite, :u8)" do
+    non_finite = Nx.tensor([:infinity, :nan, :neg_infinity])
+
+    assert_conforms(
+      fn ->
+        Nx.as_type(non_finite, :u8)
+      end,
+      [],
+      Nx.tensor([255, 0, 0], type: :u8)
+    )
+  end
+
+  @tag :s32
+  conformance_test "Nx.as_type(non_finite, :s32)" do
+    non_finite = Nx.tensor([:infinity, :nan, :neg_infinity])
+
+    assert_conforms(
+      fn ->
+        Nx.as_type(non_finite, :s32)
+      end,
+      [],
+      Nx.tensor([2_147_483_647, 0, -2_147_483_648], type: :s32)
+    )
+  end
+
+  @tag :f64
+  conformance_test "Nx.as_type(non_finite, :f64)" do
+    non_finite = Nx.tensor([:infinity, :nan])
+
+    assert_conforms(
+      fn ->
+        Nx.as_type(non_finite, :f64)
+      end,
+      [],
+      Nx.tensor([:infinity, :nan], type: :f64)
+    )
+  end
+
+  @tag :f16
+  conformance_test "Nx.as_type(non_finite, :f16)" do
+    non_finite = Nx.tensor([:infinity, :nan])
+
+    assert_conforms(
+      fn ->
+        Nx.as_type(non_finite, :f16)
+      end,
+      [],
+      Nx.tensor([:infinity, :nan], type: :f16)
+    )
+  end
+
+  @tag :f32
+  conformance_test "Nx.as_type(1.0e-128, :f32)" do
+    assert_conforms(
+      fn ->
+        Nx.as_type(1.0e-128, :f32)
+      end,
+      [],
+      Nx.tensor(0.0, type: :f32)
+    )
+  end
+
+  @tag :f64
+  conformance_test "Nx.as_type(1.0e-128, :f64)" do
+    assert_conforms(
+      fn ->
+        Nx.as_type(1.0e-128, :f64)
+      end,
+      [],
+      Nx.tensor(1.0e-128, type: :f64)
+    )
+  end
+end
+
+conformance_describe "bitcast/2 examples", {Nx, :bitcast, 2} do
+  @tag :s32
+  @tag :f32
+  conformance_test "Nx.bitcast(Nx.tensor([0, 0, 0], names: [:data], type: :s32), :f32)" do
+    assert_conforms(
+      fn ->
+        Nx.bitcast(Nx.tensor([0, 0, 0], names: [:data], type: :s32), :f32)
+      end,
+      [],
+      Nx.tensor([0.0, 0.0, 0.0], type: :f32, names: [:data])
+    )
+  end
+
+  @tag :s32
+  @tag :f32
+  conformance_test "Nx.bitcast(t, :s32)" do
+    t = Nx.bitcast(Nx.tensor([0, 0, 0], names: [:data], type: :s32), :f32)
+
+    assert_conforms(
+      fn ->
+        Nx.bitcast(t, :s32)
+      end,
+      [],
+      Nx.tensor([0, 0, 0], type: :s32, names: [:data])
+    )
+  end
+
+  @tag :u8
+  @tag :s8
+  conformance_test "Nx.bitcast(t, :u8)" do
+    t = Nx.vectorize(Nx.tensor([[0, -1], [1, -2], [2, -3]], type: :s8), :x)
+
+    assert_conforms(
+      fn ->
+        Nx.bitcast(t, :u8)
+      end,
+      [],
+      Nx.tensor([[0, 255], [1, 254], [2, 253]], type: :u8, names: [:x, nil])
+      |> Nx.vectorize([:x])
+    )
+  end
+end
+
+conformance_describe "fft/2 examples", {Nx, :fft, 2} do
+  @tag :c64
+  conformance_test "Nx.fft(Nx.tensor([1, 1, 0, 0]))" do
+    assert_conforms(
+      fn ->
+        Nx.fft(Nx.tensor([1, 1, 0, 0]))
+      end,
+      [],
+      Nx.tensor(
+        [
+          Complex.new(2.0, 0.0),
+          Complex.new(1.0, -1.0),
+          Complex.new(0.0, 0.0),
+          Complex.new(1.0, 1.0)
+        ],
+        type: :c64
+      )
+    )
+  end
+
+  @tag :c64
+  conformance_test "Nx.fft(Nx.tensor([1, 1, 1, 0, 1, 1]))" do
+    assert_conforms(
+      fn ->
+        Nx.fft(Nx.tensor([1, 1, 1, 0, 1, 1]))
+      end,
+      [],
+      Nx.tensor(
+        [
+          Complex.new(5.0, 0.0),
+          Complex.new(1.0, 0.0),
+          Complex.new(-1.0, 0.0),
+          Complex.new(1.0, 0.0),
+          Complex.new(-1.0, 0.0),
+          Complex.new(1.0, 0.0)
+        ],
+        type: :c64
+      )
+    )
+  end
+
+  @tag :c64
+  conformance_test "Nx.fft(tensor, axis: -1)" do
+    tensor = Nx.tensor([[1, 1, 1, 0, 1, 1], [1, 1, 1, 0, 1, 1]])
+
+    assert_conforms(
+      fn ->
+        Nx.fft(tensor, axis: -1)
+      end,
+      [],
+      Nx.tensor(
+        [
+          [
+            Complex.new(5.0, 0.0),
+            Complex.new(1.0, 0.0),
+            Complex.new(-1.0, 0.0),
+            Complex.new(1.0, 0.0),
+            Complex.new(-1.0, 0.0),
+            Complex.new(1.0, 0.0)
+          ],
+          [
+            Complex.new(5.0, 0.0),
+            Complex.new(1.0, 0.0),
+            Complex.new(-1.0, 0.0),
+            Complex.new(1.0, 0.0),
+            Complex.new(-1.0, 0.0),
+            Complex.new(1.0, 0.0)
+          ]
+        ],
+        type: :c64
+      )
+    )
+  end
+
+  @tag :c64
+  conformance_test "Nx.fft(tensor, axis: -2)" do
+    tensor = Nx.tensor([[1, 1, 1, 0, 1, 1], [1, 1, 1, 0, 1, 1]])
+
+    assert_conforms(
+      fn ->
+        Nx.fft(tensor, axis: -2)
+      end,
+      [],
+      Nx.tensor(
+        [
+          [
+            Complex.new(2.0, 0.0),
+            Complex.new(2.0, 0.0),
+            Complex.new(2.0, 0.0),
+            Complex.new(0.0, 0.0),
+            Complex.new(2.0, 0.0),
+            Complex.new(2.0, 0.0)
+          ],
+          [
+            Complex.new(0.0, 0.0),
+            Complex.new(0.0, 0.0),
+            Complex.new(0.0, 0.0),
+            Complex.new(0.0, 0.0),
+            Complex.new(0.0, 0.0),
+            Complex.new(0.0, 0.0)
+          ]
+        ],
+        type: :c64
+      )
+    )
+  end
+
+  @tag :c64
+  conformance_test "Nx.fft(Nx.tensor([1, 1]), length: 4)" do
+    assert_conforms(
+      fn ->
+        Nx.fft(Nx.tensor([1, 1]), length: 4)
+      end,
+      [],
+      Nx.tensor(
+        [
+          Complex.new(2.0, 0.0),
+          Complex.new(1.0, -1.0),
+          Complex.new(0.0, 0.0),
+          Complex.new(1.0, 1.0)
+        ],
+        type: :c64
+      )
+    )
+  end
+
+  @tag :c64
+  conformance_test "Nx.fft(Nx.tensor([1, 1, 0]), length: :power_of_two)" do
+    assert_conforms(
+      fn ->
+        Nx.fft(Nx.tensor([1, 1, 0]), length: :power_of_two)
+      end,
+      [],
+      Nx.tensor(
+        [
+          Complex.new(2.0, 0.0),
+          Complex.new(1.0, -1.0),
+          Complex.new(0.0, 0.0),
+          Complex.new(1.0, 1.0)
+        ],
+        type: :c64
+      )
+    )
+  end
+
+  @tag :c64
+  conformance_test "Nx.fft(Nx.tensor([1, 1, 0, 0, 2, 3]), length: 4)" do
+    assert_conforms(
+      fn ->
+        Nx.fft(Nx.tensor([1, 1, 0, 0, 2, 3]), length: 4)
+      end,
+      [],
+      Nx.tensor(
+        [
+          Complex.new(2.0, 0.0),
+          Complex.new(1.0, -1.0),
+          Complex.new(0.0, 0.0),
+          Complex.new(1.0, 1.0)
+        ],
+        type: :c64
+      )
+    )
+  end
+
+  @tag :c64
+  conformance_test "Nx.fft(Nx.tensor([[1, 1, 0, 0, 2, 3], [1, 0, 0, 0, 2, 3]]), length: 4)" do
+    assert_conforms(
+      fn ->
+        Nx.fft(Nx.tensor([[1, 1, 0, 0, 2, 3], [1, 0, 0, 0, 2, 3]]), length: 4)
+      end,
+      [],
+      Nx.tensor(
+        [
+          [
+            Complex.new(2.0, 0.0),
+            Complex.new(1.0, -1.0),
+            Complex.new(0.0, 0.0),
+            Complex.new(1.0, 1.0)
+          ],
+          [
+            Complex.new(1.0, 0.0),
+            Complex.new(1.0, 0.0),
+            Complex.new(1.0, 0.0),
+            Complex.new(1.0, 0.0)
+          ]
+        ],
+        type: :c64
+      )
+    )
+  end
+
+  @tag :c64
+  conformance_test "Nx.fft(tensor, length: 4)" do
+    tensor = Nx.tensor([[1, 1, 0, 0, 2, 3], [1, 0, 0, 0, 2, 3]]) |> Nx.vectorize(:x)
+
+    assert_conforms(
+      fn ->
+        Nx.fft(tensor, length: 4)
+      end,
+      [],
+      Nx.tensor(
+        [
+          [
+            Complex.new(2.0, 0.0),
+            Complex.new(1.0, -1.0),
+            Complex.new(0.0, 0.0),
+            Complex.new(1.0, 1.0)
+          ],
+          [
+            Complex.new(1.0, 0.0),
+            Complex.new(1.0, 0.0),
+            Complex.new(1.0, 0.0),
+            Complex.new(1.0, 0.0)
+          ]
+        ],
+        type: :c64,
+        names: [:x, nil]
+      )
+      |> Nx.vectorize([:x])
+    )
+  end
+end
+
+conformance_describe "fft2/2 examples", {Nx, :fft2, 2} do
+  @tag :c64
+  conformance_test "Nx.fft2(Nx.tensor([[1, 0, 1, 0], [1, 1, 1, 1]]))" do
+    assert_conforms(
+      fn ->
+        Nx.fft2(Nx.tensor([[1, 0, 1, 0], [1, 1, 1, 1]]))
+      end,
+      [],
+      Nx.tensor(
+        [
+          [
+            Complex.new(6.0, 0.0),
+            Complex.new(0.0, 0.0),
+            Complex.new(2.0, 0.0),
+            Complex.new(0.0, 0.0)
+          ],
+          [
+            Complex.new(-2.0, 0.0),
+            Complex.new(0.0, 0.0),
+            Complex.new(2.0, 0.0),
+            Complex.new(0.0, 0.0)
+          ]
+        ],
+        type: :c64
+      )
+    )
+  end
+
+  @tag :c64
+  conformance_test "Nx.fft2(tensor, axes: [0, -1])" do
+    tensor = Nx.tensor([[[1, 0, 1, 0]], [[1, 1, 1, 1]]])
+
+    assert_conforms(
+      fn ->
+        Nx.fft2(tensor, axes: [0, -1])
+      end,
+      [],
+      Nx.tensor(
+        [
+          [
+            [
+              Complex.new(6.0, 0.0),
+              Complex.new(0.0, 0.0),
+              Complex.new(2.0, 0.0),
+              Complex.new(0.0, 0.0)
+            ]
+          ],
+          [
+            [
+              Complex.new(-2.0, 0.0),
+              Complex.new(0.0, 0.0),
+              Complex.new(2.0, 0.0),
+              Complex.new(0.0, 0.0)
+            ]
+          ]
+        ],
+        type: :c64
+      )
+    )
+  end
+
+  @tag :c64
+  conformance_test "Nx.fft2(tensor, axes: [-2, -1])" do
+    tensor = Nx.tensor([[[1, 0, 1, 0]], [[1, 1, 1, 1]]])
+
+    assert_conforms(
+      fn ->
+        Nx.fft2(tensor, axes: [-2, -1])
+      end,
+      [],
+      Nx.tensor(
+        [
+          [
+            [
+              Complex.new(2.0, 0.0),
+              Complex.new(0.0, 0.0),
+              Complex.new(2.0, 0.0),
+              Complex.new(0.0, 0.0)
+            ]
+          ],
+          [
+            [
+              Complex.new(4.0, 0.0),
+              Complex.new(0.0, 0.0),
+              Complex.new(0.0, 0.0),
+              Complex.new(0.0, 0.0)
+            ]
+          ]
+        ],
+        type: :c64
+      )
+    )
+  end
+
+  @tag :c64
+  conformance_test "Nx.fft2(tensor, lengths: [2, 4])" do
+    tensor = Nx.tensor([[1, 1], [1, 0]])
+
+    assert_conforms(
+      fn ->
+        Nx.fft2(tensor, lengths: [2, 4])
+      end,
+      [],
+      Nx.tensor(
+        [
+          [
+            Complex.new(3.0, 0.0),
+            Complex.new(2.0, -1.0),
+            Complex.new(1.0, 0.0),
+            Complex.new(2.0, 1.0)
+          ],
+          [
+            Complex.new(1.0, 0.0),
+            Complex.new(0.0, -1.0),
+            Complex.new(-1.0, 0.0),
+            Complex.new(0.0, 1.0)
+          ]
+        ],
+        type: :c64
+      )
+    )
+  end
+
+  @tag :c64
+  conformance_test "Nx.fft2(tensor, lengths: [4, 2])" do
+    tensor = Nx.tensor([[1, 1], [1, 0]])
+
+    assert_conforms(
+      fn ->
+        Nx.fft2(tensor, lengths: [4, 2])
+      end,
+      [],
+      Nx.tensor(
+        [
+          [Complex.new(3.0, 0.0), Complex.new(1.0, 0.0)],
+          [Complex.new(2.0, -1.0), Complex.new(0.0, -1.0)],
+          [Complex.new(1.0, 0.0), Complex.new(-1.0, 0.0)],
+          [Complex.new(2.0, 1.0), Complex.new(0.0, 1.0)]
+        ],
+        type: :c64
+      )
+    )
+  end
+
+  @tag :c64
+  conformance_test "Nx.fft2(Nx.tensor([[1, 1, 0], [1, 1, 0], [1, 1, -1]]), lengths: [:power_of_tw..." do
+    assert_conforms(
+      fn ->
+        Nx.fft2(Nx.tensor([[1, 1, 0], [1, 1, 0], [1, 1, -1]]),
+          lengths: [:power_of_two, :power_of_two]
+        )
+      end,
+      [],
+      Nx.tensor(
+        [
+          [
+            Complex.new(5.0, 0.0),
+            Complex.new(4.0, -3.0),
+            Complex.new(-1.0, 0.0),
+            Complex.new(4.0, 3.0)
+          ],
+          [
+            Complex.new(1.0, -2.0),
+            Complex.new(-2.0, -1.0),
+            Complex.new(1.0, 0.0),
+            Complex.new(0.0, -1.0)
+          ],
+          [
+            Complex.new(1.0, 0.0),
+            Complex.new(2.0, -1.0),
+            Complex.new(-1.0, 0.0),
+            Complex.new(2.0, 1.0)
+          ],
+          [
+            Complex.new(1.0, 2.0),
+            Complex.new(0.0, 1.0),
+            Complex.new(1.0, 0.0),
+            Complex.new(-2.0, 1.0)
+          ]
+        ],
+        type: :c64
+      )
+    )
+  end
+
+  @tag :c64
+  conformance_test "Nx.fft2(Nx.tensor([[[1, 1, 0, 0, 2, 3]]]), axes: [0, 2], lengths: [2, 4])" do
+    assert_conforms(
+      fn ->
+        Nx.fft2(Nx.tensor([[[1, 1, 0, 0, 2, 3]]]), axes: [0, 2], lengths: [2, 4])
+      end,
+      [],
+      Nx.tensor(
+        [
+          [
+            [
+              Complex.new(2.0, 0.0),
+              Complex.new(1.0, -1.0),
+              Complex.new(0.0, 0.0),
+              Complex.new(1.0, 1.0)
+            ]
+          ],
+          [
+            [
+              Complex.new(2.0, 0.0),
+              Complex.new(1.0, -1.0),
+              Complex.new(0.0, 0.0),
+              Complex.new(1.0, 1.0)
+            ]
+          ]
+        ],
+        type: :c64
+      )
+    )
+  end
+
+  @tag :c64
+  conformance_test "Nx.fft2(tensor, lengths: [2, 4]) (2)" do
+    tensor =
+      Nx.tensor([
+        [[[1, 0, 1, 0, 10, 10], [1, 1, 1, 1, 10, 10]]],
+        [[[-2, -2, -2, -2, 20, 20], [0, 0, 0, 1, -20, -20]]]
+      ])
+
+    assert_conforms(
+      fn ->
+        Nx.fft2(tensor, lengths: [2, 4])
+      end,
+      [],
+      Nx.tensor(
+        [
+          [
+            [
+              [
+                Complex.new(6.0, 0.0),
+                Complex.new(0.0, 0.0),
+                Complex.new(2.0, 0.0),
+                Complex.new(0.0, 0.0)
+              ],
+              [
+                Complex.new(-2.0, 0.0),
+                Complex.new(0.0, 0.0),
+                Complex.new(2.0, 0.0),
+                Complex.new(0.0, 0.0)
+              ]
+            ]
+          ],
+          [
+            [
+              [
+                Complex.new(-7.0, 0.0),
+                Complex.new(0.0, 1.0),
+                Complex.new(-1.0, 0.0),
+                Complex.new(0.0, -1.0)
+              ],
+              [
+                Complex.new(-9.0, 0.0),
+                Complex.new(0.0, -1.0),
+                Complex.new(1.0, 0.0),
+                Complex.new(0.0, 1.0)
+              ]
+            ]
+          ]
+        ],
+        type: :c64
+      )
+    )
+  end
+
+  @tag :c64
+  conformance_test "Nx.fft2(tensor, lengths: [2, 4]) (3)" do
+    tensor =
+      Nx.tensor([
+        [[[1, 0, 1, 0, 10, 10], [1, 1, 1, 1, 10, 10]]],
+        [[[-2, -2, -2, -2, 20, 20], [0, 0, 0, 1, -20, -20]]]
+      ])
+      |> Nx.vectorize(:x)
+
+    assert_conforms(
+      fn ->
+        Nx.fft2(tensor, lengths: [2, 4])
+      end,
+      [],
+      Nx.tensor(
+        [
+          [
+            [
+              [
+                Complex.new(6.0, 0.0),
+                Complex.new(0.0, 0.0),
+                Complex.new(2.0, 0.0),
+                Complex.new(0.0, 0.0)
+              ],
+              [
+                Complex.new(-2.0, 0.0),
+                Complex.new(0.0, 0.0),
+                Complex.new(2.0, 0.0),
+                Complex.new(0.0, 0.0)
+              ]
+            ]
+          ],
+          [
+            [
+              [
+                Complex.new(-7.0, 0.0),
+                Complex.new(0.0, 1.0),
+                Complex.new(-1.0, 0.0),
+                Complex.new(0.0, -1.0)
+              ],
+              [
+                Complex.new(-9.0, 0.0),
+                Complex.new(0.0, -1.0),
+                Complex.new(1.0, 0.0),
+                Complex.new(0.0, 1.0)
+              ]
+            ]
+          ]
+        ],
+        type: :c64,
+        names: [:x, nil, nil, nil]
+      )
+      |> Nx.vectorize([:x])
+    )
+  end
+end
+
+conformance_describe "ifft/2 examples", {Nx, :ifft, 2} do
+  @tag :c64
+  conformance_test "Nx.ifft(Nx.tensor([2, Complex.new(1, -1), 0, Complex.new(1, 1)]))" do
+    assert_conforms(
+      fn ->
+        Nx.ifft(Nx.tensor([2, Complex.new(1, -1), 0, Complex.new(1, 1)]))
+      end,
+      [],
+      Nx.tensor(
+        [
+          Complex.new(1.0, 0.0),
+          Complex.new(1.0, 0.0),
+          Complex.new(0.0, 0.0),
+          Complex.new(0.0, 0.0)
+        ],
+        type: :c64
+      )
+    )
+  end
+
+  @tag :c64
+  conformance_test "Nx.ifft(Nx.tensor([5, 1, -1, 1, -1, 1]))" do
+    assert_conforms(
+      fn ->
+        Nx.ifft(Nx.tensor([5, 1, -1, 1, -1, 1]))
+      end,
+      [],
+      Nx.tensor(
+        [
+          Complex.new(1.0, 0.0),
+          Complex.new(1.0, 0.0),
+          Complex.new(1.0, 0.0),
+          Complex.new(0.0, 0.0),
+          Complex.new(1.0, 0.0),
+          Complex.new(1.0, 0.0)
+        ],
+        type: :c64
+      )
+    )
+  end
+
+  @tag :c64
+  conformance_test "Nx.ifft(tensor, axis: -1)" do
+    tensor = Nx.tensor([[5, 1, -1, 1, -1, 1], [5, 1, -1, 1, -1, 1]])
+
+    assert_conforms(
+      fn ->
+        Nx.ifft(tensor, axis: -1)
+      end,
+      [],
+      Nx.tensor(
+        [
+          [
+            Complex.new(1.0, 0.0),
+            Complex.new(1.0, 0.0),
+            Complex.new(1.0, 0.0),
+            Complex.new(0.0, 0.0),
+            Complex.new(1.0, 0.0),
+            Complex.new(1.0, 0.0)
+          ],
+          [
+            Complex.new(1.0, 0.0),
+            Complex.new(1.0, 0.0),
+            Complex.new(1.0, 0.0),
+            Complex.new(0.0, 0.0),
+            Complex.new(1.0, 0.0),
+            Complex.new(1.0, 0.0)
+          ]
+        ],
+        type: :c64
+      )
+    )
+  end
+
+  @tag :c64
+  conformance_test "Nx.ifft(tensor, axis: -2)" do
+    tensor = Nx.tensor([[5, 1, -1, 1, -1, 1], [5, 1, -1, 1, -1, 1]])
+
+    assert_conforms(
+      fn ->
+        Nx.ifft(tensor, axis: -2)
+      end,
+      [],
+      Nx.tensor(
+        [
+          [
+            Complex.new(5.0, 0.0),
+            Complex.new(1.0, 0.0),
+            Complex.new(-1.0, 0.0),
+            Complex.new(1.0, 0.0),
+            Complex.new(-1.0, 0.0),
+            Complex.new(1.0, 0.0)
+          ],
+          [
+            Complex.new(0.0, 0.0),
+            Complex.new(0.0, 0.0),
+            Complex.new(0.0, 0.0),
+            Complex.new(0.0, 0.0),
+            Complex.new(0.0, 0.0),
+            Complex.new(0.0, 0.0)
+          ]
+        ],
+        type: :c64
+      )
+    )
+  end
+
+  @tag :c64
+  conformance_test "Nx.ifft(Nx.tensor([1, 1]), length: 4)" do
+    assert_conforms(
+      fn ->
+        Nx.ifft(Nx.tensor([1, 1]), length: 4)
+      end,
+      [],
+      Nx.tensor(
+        [
+          Complex.new(0.5, 0.0),
+          Complex.new(0.25, 0.25),
+          Complex.new(0.0, 0.0),
+          Complex.new(0.25, -0.25)
+        ],
+        type: :c64
+      )
+    )
+  end
+
+  @tag :c64
+  conformance_test "Nx.ifft(Nx.tensor([1, 1, 0]), length: :power_of_two)" do
+    assert_conforms(
+      fn ->
+        Nx.ifft(Nx.tensor([1, 1, 0]), length: :power_of_two)
+      end,
+      [],
+      Nx.tensor(
+        [
+          Complex.new(0.5, 0.0),
+          Complex.new(0.25, 0.25),
+          Complex.new(0.0, 0.0),
+          Complex.new(0.25, -0.25)
+        ],
+        type: :c64
+      )
+    )
+  end
+
+  @tag :c64
+  conformance_test "Nx.ifft(Nx.tensor([1, 1, 0, 0, 2, 3]), length: 4)" do
+    assert_conforms(
+      fn ->
+        Nx.ifft(Nx.tensor([1, 1, 0, 0, 2, 3]), length: 4)
+      end,
+      [],
+      Nx.tensor(
+        [
+          Complex.new(0.5, 0.0),
+          Complex.new(0.25, 0.25),
+          Complex.new(0.0, 0.0),
+          Complex.new(0.25, -0.25)
+        ],
+        type: :c64
+      )
+    )
+  end
+
+  @tag :c64
+  conformance_test "Nx.ifft(Nx.tensor([[1, 1, 0, 0, 2, 3], [1, 0, 0, 0, 2, 3]]), length: 4)" do
+    assert_conforms(
+      fn ->
+        Nx.ifft(Nx.tensor([[1, 1, 0, 0, 2, 3], [1, 0, 0, 0, 2, 3]]), length: 4)
+      end,
+      [],
+      Nx.tensor(
+        [
+          [
+            Complex.new(0.5, 0.0),
+            Complex.new(0.25, 0.25),
+            Complex.new(0.0, 0.0),
+            Complex.new(0.25, -0.25)
+          ],
+          [
+            Complex.new(0.25, 0.0),
+            Complex.new(0.25, 0.0),
+            Complex.new(0.25, 0.0),
+            Complex.new(0.25, 0.0)
+          ]
+        ],
+        type: :c64
+      )
+    )
+  end
+
+  @tag :c64
+  conformance_test "Nx.ifft(tensor, length: 4)" do
+    tensor = Nx.tensor([[1, 1, 0, 0, 2, 3], [1, 0, 0, 0, 2, 3]]) |> Nx.vectorize(:x)
+
+    assert_conforms(
+      fn ->
+        Nx.ifft(tensor, length: 4)
+      end,
+      [],
+      Nx.tensor(
+        [
+          [
+            Complex.new(0.5, 0.0),
+            Complex.new(0.25, 0.25),
+            Complex.new(0.0, 0.0),
+            Complex.new(0.25, -0.25)
+          ],
+          [
+            Complex.new(0.25, 0.0),
+            Complex.new(0.25, 0.0),
+            Complex.new(0.25, 0.0),
+            Complex.new(0.25, 0.0)
+          ]
+        ],
+        type: :c64,
+        names: [:x, nil]
+      )
+      |> Nx.vectorize([:x])
+    )
+  end
+end
+
+conformance_describe "ifft2/2 examples", {Nx, :ifft2, 2} do
+  @tag :c64
+  conformance_test "Nx.ifft2(Nx.tensor([[6, 0, 2, 0], [-2, 0, 2, 0]]))" do
+    assert_conforms(
+      fn ->
+        Nx.ifft2(Nx.tensor([[6, 0, 2, 0], [-2, 0, 2, 0]]))
+      end,
+      [],
+      Nx.tensor(
+        [
+          [
+            Complex.new(1.0, 0.0),
+            Complex.new(0.0, 0.0),
+            Complex.new(1.0, 0.0),
+            Complex.new(0.0, 0.0)
+          ],
+          [
+            Complex.new(1.0, 0.0),
+            Complex.new(1.0, 0.0),
+            Complex.new(1.0, 0.0),
+            Complex.new(1.0, 0.0)
+          ]
+        ],
+        type: :c64
+      )
+    )
+  end
+
+  @tag :c64
+  conformance_test "Nx.ifft2(tensor, axes: [0, -1])" do
+    tensor = Nx.tensor([[[6, 0, 2, 0]], [[-2, 0, 2, 0]]])
+
+    assert_conforms(
+      fn ->
+        Nx.ifft2(tensor, axes: [0, -1])
+      end,
+      [],
+      Nx.tensor(
+        [
+          [
+            [
+              Complex.new(1.0, 0.0),
+              Complex.new(0.0, 0.0),
+              Complex.new(1.0, 0.0),
+              Complex.new(0.0, 0.0)
+            ]
+          ],
+          [
+            [
+              Complex.new(1.0, 0.0),
+              Complex.new(1.0, 0.0),
+              Complex.new(1.0, 0.0),
+              Complex.new(1.0, 0.0)
+            ]
+          ]
+        ],
+        type: :c64
+      )
+    )
+  end
+
+  @tag :c64
+  conformance_test "Nx.ifft2(tensor, axes: [-2, -1])" do
+    tensor = Nx.tensor([[[6, 0, 2, 0]], [[-2, 0, 2, 0]]])
+
+    assert_conforms(
+      fn ->
+        Nx.ifft2(tensor, axes: [-2, -1])
+      end,
+      [],
+      Nx.tensor(
+        [
+          [
+            [
+              Complex.new(2.0, 0.0),
+              Complex.new(1.0, 0.0),
+              Complex.new(2.0, 0.0),
+              Complex.new(1.0, 0.0)
+            ]
+          ],
+          [
+            [
+              Complex.new(0.0, 0.0),
+              Complex.new(-1.0, 0.0),
+              Complex.new(0.0, 0.0),
+              Complex.new(-1.0, 0.0)
+            ]
+          ]
+        ],
+        type: :c64
+      )
+    )
+  end
+
+  @tag :c64
+  conformance_test "Nx.ifft2(tensor, lengths: [2, 4])" do
+    tensor = Nx.tensor([[8, 8], [8, 0]])
+
+    assert_conforms(
+      fn ->
+        Nx.ifft2(tensor, lengths: [2, 4])
+      end,
+      [],
+      Nx.tensor(
+        [
+          [
+            Complex.new(3.0, 0.0),
+            Complex.new(2.0, 1.0),
+            Complex.new(1.0, 0.0),
+            Complex.new(2.0, -1.0)
+          ],
+          [
+            Complex.new(1.0, 0.0),
+            Complex.new(0.0, 1.0),
+            Complex.new(-1.0, 0.0),
+            Complex.new(0.0, -1.0)
+          ]
+        ],
+        type: :c64
+      )
+    )
+  end
+
+  @tag :c64
+  conformance_test "Nx.ifft2(tensor, lengths: [4, 2])" do
+    tensor = Nx.tensor([[8, 8], [8, 0]])
+
+    assert_conforms(
+      fn ->
+        Nx.ifft2(tensor, lengths: [4, 2])
+      end,
+      [],
+      Nx.tensor(
+        [
+          [Complex.new(3.0, 0.0), Complex.new(1.0, 0.0)],
+          [Complex.new(2.0, 1.0), Complex.new(0.0, 1.0)],
+          [Complex.new(1.0, 0.0), Complex.new(-1.0, 0.0)],
+          [Complex.new(2.0, -1.0), Complex.new(0.0, -1.0)]
+        ],
+        type: :c64
+      )
+    )
+  end
+
+  @tag :c64
+  conformance_test "Nx.ifft2(Nx.tensor([[16, 16, 0], [16, 16, 0], [16, 16, -16]]), lengths: [:pow..." do
+    assert_conforms(
+      fn ->
+        Nx.ifft2(Nx.tensor([[16, 16, 0], [16, 16, 0], [16, 16, -16]]),
+          lengths: [:power_of_two, :power_of_two]
+        )
+      end,
+      [],
+      Nx.tensor(
+        [
+          [
+            Complex.new(5.0, 0.0),
+            Complex.new(4.0, 3.0),
+            Complex.new(-1.0, 0.0),
+            Complex.new(4.0, -3.0)
+          ],
+          [
+            Complex.new(1.0, 2.0),
+            Complex.new(-2.0, 1.0),
+            Complex.new(1.0, 0.0),
+            Complex.new(0.0, 1.0)
+          ],
+          [
+            Complex.new(1.0, 0.0),
+            Complex.new(2.0, 1.0),
+            Complex.new(-1.0, 0.0),
+            Complex.new(2.0, -1.0)
+          ],
+          [
+            Complex.new(1.0, -2.0),
+            Complex.new(0.0, -1.0),
+            Complex.new(1.0, 0.0),
+            Complex.new(-2.0, -1.0)
+          ]
+        ],
+        type: :c64
+      )
+    )
+  end
+
+  @tag :c64
+  conformance_test "Nx.ifft2(Nx.tensor([[[8, 8, 0, 0, 2, 3]]]), axes: [0, 2], lengths: [2, 4])" do
+    assert_conforms(
+      fn ->
+        Nx.ifft2(Nx.tensor([[[8, 8, 0, 0, 2, 3]]]), axes: [0, 2], lengths: [2, 4])
+      end,
+      [],
+      Nx.tensor(
+        [
+          [
+            [
+              Complex.new(2.0, 0.0),
+              Complex.new(1.0, 1.0),
+              Complex.new(0.0, 0.0),
+              Complex.new(1.0, -1.0)
+            ]
+          ],
+          [
+            [
+              Complex.new(2.0, 0.0),
+              Complex.new(1.0, 1.0),
+              Complex.new(0.0, 0.0),
+              Complex.new(1.0, -1.0)
+            ]
+          ]
+        ],
+        type: :c64
+      )
+    )
+  end
+
+  @tag :c64
+  conformance_test "Nx.ifft2(tensor, lengths: [2, 4]) (2)" do
+    tensor =
+      Nx.tensor([
+        [[[8, 0, 8, 0, 10, 10], [8, 8, 8, 8, 10, 10]]],
+        [[[-16, -16, -16, -16, 20, 20], [0, 0, 0, 8, -20, -20]]]
+      ])
+
+    assert_conforms(
+      fn ->
+        Nx.ifft2(tensor, lengths: [2, 4])
+      end,
+      [],
+      Nx.tensor(
+        [
+          [
+            [
+              [
+                Complex.new(6.0, 0.0),
+                Complex.new(0.0, 0.0),
+                Complex.new(2.0, 0.0),
+                Complex.new(0.0, 0.0)
+              ],
+              [
+                Complex.new(-2.0, 0.0),
+                Complex.new(0.0, 0.0),
+                Complex.new(2.0, 0.0),
+                Complex.new(0.0, 0.0)
+              ]
+            ]
+          ],
+          [
+            [
+              [
+                Complex.new(-7.0, 0.0),
+                Complex.new(0.0, -1.0),
+                Complex.new(-1.0, 0.0),
+                Complex.new(0.0, 1.0)
+              ],
+              [
+                Complex.new(-9.0, 0.0),
+                Complex.new(0.0, 1.0),
+                Complex.new(1.0, 0.0),
+                Complex.new(0.0, -1.0)
+              ]
+            ]
+          ]
+        ],
+        type: :c64
+      )
+    )
+  end
+
+  @tag :c64
+  conformance_test "Nx.ifft2(tensor, lengths: [2, 4]) (3)" do
+    tensor =
+      Nx.tensor([
+        [[[8, 0, 8, 0, 10, 10], [8, 8, 8, 8, 10, 10]]],
+        [[[-16, -16, -16, -16, 20, 20], [0, 0, 0, 8, -20, -20]]]
+      ])
+      |> Nx.vectorize(:x)
+
+    assert_conforms(
+      fn ->
+        Nx.ifft2(tensor, lengths: [2, 4])
+      end,
+      [],
+      Nx.tensor(
+        [
+          [
+            [
+              [
+                Complex.new(6.0, 0.0),
+                Complex.new(0.0, 0.0),
+                Complex.new(2.0, 0.0),
+                Complex.new(0.0, 0.0)
+              ],
+              [
+                Complex.new(-2.0, 0.0),
+                Complex.new(0.0, 0.0),
+                Complex.new(2.0, 0.0),
+                Complex.new(0.0, 0.0)
+              ]
+            ]
+          ],
+          [
+            [
+              [
+                Complex.new(-7.0, 0.0),
+                Complex.new(0.0, -1.0),
+                Complex.new(-1.0, 0.0),
+                Complex.new(0.0, 1.0)
+              ],
+              [
+                Complex.new(-9.0, 0.0),
+                Complex.new(0.0, 1.0),
+                Complex.new(1.0, 0.0),
+                Complex.new(0.0, -1.0)
+              ]
+            ]
+          ]
+        ],
+        type: :c64,
+        names: [:x, nil, nil, nil]
+      )
+      |> Nx.vectorize([:x])
+    )
+  end
+end
+
+conformance_describe "irfft/2 examples", {Nx, :irfft, 2} do
+  conformance_test "Nx.irfft(Nx.tensor([2.0, Complex.new(1.0, -1.0), 0.0]))" do
+    assert_conforms(
+      fn ->
+        Nx.irfft(Nx.tensor([2.0, Complex.new(1.0, -1.0), 0.0]))
+      end,
+      [],
+      Nx.tensor([1.0, 1.0, 0.0, 0.0], type: :f32)
+    )
+  end
+
+  conformance_test "Nx.irfft(Nx.tensor([5.0, 1.0, -1.0, 1.0]))" do
+    assert_conforms(
+      fn ->
+        Nx.irfft(Nx.tensor([5.0, 1.0, -1.0, 1.0]))
+      end,
+      [],
+      Nx.tensor([1.0, 1.0, 1.0, 0.0, 1.0, 1.0], type: :f32)
+    )
+  end
+
+  @tag :c64
+  conformance_test "Nx.irfft(tensor, axis: -1)" do
+    tensor = Nx.tensor([[2.0, Complex.new(1.0, -1.0), 0.0], [4.0, 0.0, 0.0]])
+
+    assert_conforms(
+      fn ->
+        Nx.irfft(tensor, axis: -1)
+      end,
+      [],
+      Nx.tensor([[1.0, 1.0, 0.0, 0.0], [1.0, 1.0, 1.0, 1.0]], type: :f32)
+    )
+  end
+
+  conformance_test "Nx.irfft(Nx.tensor([2.0, Complex.new(1.0, -1.0), 0.0]), length: 4)" do
+    assert_conforms(
+      fn ->
+        Nx.irfft(Nx.tensor([2.0, Complex.new(1.0, -1.0), 0.0]), length: 4)
+      end,
+      [],
+      Nx.tensor([1.0, 1.0, 0.0, 0.0], type: :f32)
+    )
+  end
+
+  @tag :c64
+  conformance_test "Nx.irfft(tensor)" do
+    tensor =
+      Nx.tensor([[2.0, Complex.new(1.0, -1.0), 0.0], [4.0, 0.0, 0.0]]) |> Nx.vectorize(:x)
+
+    assert_conforms(
+      fn ->
+        Nx.irfft(tensor)
+      end,
+      [],
+      Nx.tensor([[1.0, 1.0, 0.0, 0.0], [1.0, 1.0, 1.0, 1.0]], type: :f32, names: [:x, nil])
+      |> Nx.vectorize([:x])
+    )
+  end
+end
+
+conformance_describe "rfft/2 examples", {Nx, :rfft, 2} do
+  @tag :c64
+  conformance_test "Nx.rfft(Nx.tensor([1.0, 1.0, 0.0, 0.0]))" do
+    assert_conforms(
+      fn ->
+        Nx.rfft(Nx.tensor([1.0, 1.0, 0.0, 0.0]))
+      end,
+      [],
+      Nx.tensor([Complex.new(2.0, 0.0), Complex.new(1.0, -1.0), Complex.new(0.0, 0.0)],
+        type: :c64
+      )
+    )
+  end
+
+  @tag :c64
+  conformance_test "Nx.rfft(Nx.tensor([1.0, 1.0, 1.0, 0.0, 1.0, 1.0]))" do
+    assert_conforms(
+      fn ->
+        Nx.rfft(Nx.tensor([1.0, 1.0, 1.0, 0.0, 1.0, 1.0]))
+      end,
+      [],
+      Nx.tensor(
+        [
+          Complex.new(5.0, 0.0),
+          Complex.new(1.0, 0.0),
+          Complex.new(-1.0, 0.0),
+          Complex.new(1.0, 0.0)
+        ],
+        type: :c64
+      )
+    )
+  end
+
+  @tag :c64
+  conformance_test "Nx.rfft(tensor, axis: -1)" do
+    tensor = Nx.tensor([[1.0, 1.0, 0.0, 0.0], [1.0, 0.0, 0.0, 0.0]])
+
+    assert_conforms(
+      fn ->
+        Nx.rfft(tensor, axis: -1)
+      end,
+      [],
+      Nx.tensor(
+        [
+          [Complex.new(2.0, 0.0), Complex.new(1.0, -1.0), Complex.new(0.0, 0.0)],
+          [Complex.new(1.0, 0.0), Complex.new(1.0, 0.0), Complex.new(1.0, 0.0)]
+        ],
+        type: :c64
+      )
+    )
+  end
+
+  @tag :c64
+  conformance_test "Nx.rfft(tensor, axis: -2)" do
+    tensor = Nx.tensor([[1.0, 1.0, 0.0, 0.0], [1.0, 0.0, 0.0, 0.0]])
+
+    assert_conforms(
+      fn ->
+        Nx.rfft(tensor, axis: -2)
+      end,
+      [],
+      Nx.tensor(
+        [
+          [
+            Complex.new(2.0, 0.0),
+            Complex.new(1.0, 0.0),
+            Complex.new(0.0, 0.0),
+            Complex.new(0.0, 0.0)
+          ],
+          [
+            Complex.new(0.0, 0.0),
+            Complex.new(1.0, 0.0),
+            Complex.new(0.0, 0.0),
+            Complex.new(0.0, 0.0)
+          ]
+        ],
+        type: :c64
+      )
+    )
+  end
+
+  @tag :c64
+  conformance_test "Nx.rfft(Nx.tensor([1.0, 1.0]), length: 4)" do
+    assert_conforms(
+      fn ->
+        Nx.rfft(Nx.tensor([1.0, 1.0]), length: 4)
+      end,
+      [],
+      Nx.tensor([Complex.new(2.0, 0.0), Complex.new(1.0, -1.0), Complex.new(0.0, 0.0)],
+        type: :c64
+      )
+    )
+  end
+
+  @tag :c64
+  conformance_test "Nx.rfft(Nx.tensor([1.0, 1.0, 0.0]), length: :power_of_two)" do
+    assert_conforms(
+      fn ->
+        Nx.rfft(Nx.tensor([1.0, 1.0, 0.0]), length: :power_of_two)
+      end,
+      [],
+      Nx.tensor([Complex.new(2.0, 0.0), Complex.new(1.0, -1.0), Complex.new(0.0, 0.0)],
+        type: :c64
+      )
+    )
+  end
+
+  @tag :c64
+  conformance_test "Nx.rfft(tensor)" do
+    tensor = Nx.tensor([[1.0, 1.0, 0.0, 0.0], [1.0, 0.0, 0.0, 0.0]]) |> Nx.vectorize(:x)
+
+    assert_conforms(
+      fn ->
+        Nx.rfft(tensor)
+      end,
+      [],
+      Nx.tensor(
+        [
+          [Complex.new(2.0, 0.0), Complex.new(1.0, -1.0), Complex.new(0.0, 0.0)],
+          [Complex.new(1.0, 0.0), Complex.new(1.0, 0.0), Complex.new(1.0, 0.0)]
+        ],
+        type: :c64,
+        names: [:x, nil]
+      )
+      |> Nx.vectorize([:x])
+    )
+  end
+end
+
+conformance_describe "sign/1 examples", {Nx, :sign, 1} do
+  conformance_test "Nx.sign(Nx.tensor([-2, -1, 0, 1, 2], names: [:x]))" do
+    assert_conforms(
+      fn ->
+        Nx.sign(Nx.tensor([-2, -1, 0, 1, 2], names: [:x]))
+      end,
+      [],
+      Nx.tensor([-1, -1, 0, 1, 1], type: :s32, names: [:x])
+    )
+  end
+
+  conformance_test "Nx.sign(Nx.tensor([:neg_infinity, :infinity]))" do
+    assert_conforms(
+      fn ->
+        Nx.sign(Nx.tensor([:neg_infinity, :infinity]))
+      end,
+      [],
+      Nx.tensor([-1.0, 1.0], type: :f32)
     )
   end
 end
