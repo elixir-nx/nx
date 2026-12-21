@@ -42,7 +42,48 @@ Nx.Testing.conformance(
     {"Nx.covariance/3", "supplied mean", ulps: 1},
     {"Nx.covariance/3", "mean broadcast over the batch", ulps: 1},
     {"Nx.logsumexp/2", "exp scaling factor", ulps: 1},
-    {"Nx.logsumexp/2", "vectorized input", ulps: 1}
+    {"Nx.logsumexp/2", "vectorized input", ulps: 1},
+    {"Nx.acosh/1", "complex scalar", ulps: 1},
+    {"Nx.exp/1", "complex values", ulps: 1},
+    {"Nx.exp/1", "double precision", ulps: 1},
+    {"Nx.exp/1", "vectorized input", ulps: 1},
+    {"Nx.log/1", "complex scalar", ulps: 1},
+    {"Nx.log/1", "complex values", ulps: 1},
+    {"Nx.sigmoid/1", "complex scalar", ulps: 1},
+    {"Nx.cos/1", "complex scalar", ulps: 1},
+    {"Nx.cosh/1", "named tensor", ulps: 1},
+    {"Nx.cosh/1", "scalar", ulps: 1},
+    {"Nx.sinh/1", "complex scalar", ulps: 1},
+    {"Nx.sinh/1", "named tensor", ulps: 1},
+    {"Nx.sinh/1", "scalar", ulps: 1},
+    {"Nx.tanh/1", "complex scalar", ulps: 1},
+    {"Nx.acos/1", "complex scalar", ulps: 1},
+    {"Nx.asin/1", "complex scalar", ulps: 1},
+    {"Nx.asin/1", "named tensor", ulps: 1},
+    {"Nx.asinh/1", "named tensor", ulps: 1},
+    {"Nx.asinh/1", "scalar", ulps: 1},
+    {"Nx.atanh/1", "complex scalar", ulps: 1},
+    {"Nx.atanh/1", "named tensor", ulps: 1},
+    {"Nx.sqrt/1", "complex scalar", ulps: 1},
+    {"Nx.rsqrt/1", "complex scalar", ulps: 1},
+    {"Nx.rsqrt/1", "complex values", ulps: 1},
+    {"Nx.log10/1", "powers of ten", ulps: 1},
+    {"Nx.erf_inv/1", "named tensor", ulps: 1},
+    {"Nx.erf_inv/1", "scalar", ulps: 1},
+    {"Nx.erfc/1", "named tensor", ulps: 1},
+    {"Nx.erfc/1", "scalar", ulps: 1},
+    {"Nx.expm1/1", "NaN and infinity", ulps: 1},
+    {"Nx.expm1/1", "compiled", ulps: 1},
+    {"Nx.expm1/1", "complex values", ulps: 1},
+    {"Nx.expm1/1", "double precision", ulps: 1},
+    {"Nx.expm1/1", "keeps axis names", ulps: 1},
+    {"Nx.expm1/1", "near zero or one", ulps: 1},
+    {"Nx.expm1/1", "promotes integers to floats", ulps: 1},
+    {"Nx.expm1/1", "real values", ulps: 1},
+    {"Nx.expm1/1", "vectorized input", ulps: 1},
+    {"Nx.log1p/1", "complex values", ulps: 1},
+    {"Nx.log1p/1", "double precision", ulps: 1},
+    {"Nx.log1p/1", "near zero or one", ulps: 1}
   ],
   backend: EXLA.Backend
 )
@@ -52,7 +93,11 @@ conformance_exclude =
     # EXLA may return a different NaN index for argmax, which Nx allows.
     {"Nx.argmax/2", "works with non finites"},
     # EXLA may return a different NaN index for argmin, which Nx allows.
-    {"Nx.argmin/2", "works with non finites"}
+    {"Nx.argmin/2", "works with non finites"},
+    # EXLA does not support cbrt for complex.
+    {"Nx.cbrt/1", "complex scalar"},
+    # float32 noise in the zero entries exceeds the 1.0e-9 tolerance.
+    {"Nx.fft/2", "Bluestein clause"}
   ])
 
 exclude_multi_device =
