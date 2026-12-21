@@ -56,7 +56,12 @@ conformance_ulps =
       {"Nx.expm1/1", "real values", ulps: 1},
       {"Nx.expm1/1", "vectorized input", ulps: 1},
       {"Nx.log1p/1", "vectorized input", ulps: 1},
-      {"Nx.LinAlg.norm/2", ":axes and :keep_axes options", ulps: 1}
+      {"Nx.LinAlg.norm/2", ":axes and :keep_axes options", ulps: 1},
+      {"Nx.LinAlg.least_squares/3", "overdetermined system", ulps: 1},
+      {"Nx.LinAlg.least_squares/3", "underdetermined system", ulps: 1},
+      {"Nx.LinAlg.solve/2", "batched matrix right-hand sides", ulps: 1},
+      {"Nx.LinAlg.triangular_solve/3", "integer upper matrix", ulps: 1},
+      {"Nx.LinAlg.pinv/2", "vector", ulps: 1}
     ]
   else
     [
@@ -111,7 +116,18 @@ conformance_ulps =
       {"Nx.expm1/1", "double precision", ulps: 1},
       {"Nx.expm1/1", "near zero or one", ulps: 1},
       {"Nx.log1p/1", "double precision", ulps: 1},
-      {"Nx.log1p/1", "near zero or one", ulps: 1}
+      {"Nx.log1p/1", "near zero or one", ulps: 1},
+      {"Nx.LinAlg.determinant/1", "5x5 integer matrix", ulps: 1},
+      {"Nx.LinAlg.determinant/1", "batched matrices", ulps: 1},
+      {"Nx.LinAlg.least_squares/3", "overdetermined system", ulps: 1},
+      {"Nx.LinAlg.least_squares/3", "underdetermined system", ulps: 1},
+      {"Nx.LinAlg.lu/1", "u of a 3x3 matrix", ulps: 2},
+      {"Nx.LinAlg.lu/1", "u of batched matrices", ulps: 1},
+      {"Nx.LinAlg.lu/1", "u of vectorized matrices", ulps: 1},
+      {"Nx.LinAlg.lu/1", "factors of batched matrices multiply back", ulps: 2},
+      {"Nx.LinAlg.matrix_power/2", "inverse", ulps: 1},
+      {"Nx.LinAlg.solve/2", "batched matrix right-hand sides", ulps: 1},
+      {"Nx.LinAlg.triangular_solve/3", "integer upper matrix", ulps: 1}
     ]
   end
 
@@ -130,6 +146,29 @@ mps_all_close_f64 =
 
 # MPS does not support conjugate for complex.
 mps_conjugate = if device_is_mps, do: [{"Nx.conjugate/1", "integer"}], else: []
+
+# MPS does not support conjugate for complex, which these linear algebra tests need.
+mps_linalg_conjugate =
+  if device_is_mps do
+    [
+      {"Nx.LinAlg.cholesky/1", "random positive definite matrices reconstruct"},
+      {"Nx.LinAlg.determinant/1", "complex anti-diagonal matrix"},
+      {"Nx.LinAlg.invert/1", "complex matrix"},
+      {"Nx.LinAlg.lu/1", "random factorizable matrices reconstruct"},
+      {"Nx.LinAlg.matrix_power/2", "complex matrix with negative exponent"},
+      {"Nx.LinAlg.solve/2", "complex matrix"}
+    ]
+  else
+    []
+  end
+
+# On MPS, eigh of close eigenvalues raises "Tensor has been deallocated".
+mps_eigh =
+  if device_is_mps do
+    [{"Nx.LinAlg.eigh/2", "orthonormal eigenvectors when eigenvalues are close"}]
+  else
+    []
+  end
 
 # MPS index_put does not support complex or s64.
 mps_index_put =
@@ -188,10 +227,54 @@ conformance_exclude =
       # Torchx does not support :batch_group_size, which vectorized conv needs.
       {"Nx.conv/2", "vectorized inputs"},
       # Torchx to_binary pads sub-byte tensors to whole bytes.
-      {"Nx.from_binary/2", "round-trips sub-byte tensors whose binary is not byte-aligned"}
+      {"Nx.from_binary/2", "round-trips sub-byte tensors whose binary is not byte-aligned"},
+      # Torchx lu returns the permutation matrix as f32.
+      {"Nx.LinAlg.lu/1", "p of a 3x3 matrix"},
+      {"Nx.LinAlg.lu/1", "p of a singular matrix"},
+      {"Nx.LinAlg.lu/1", "p of batched matrices"},
+      {"Nx.LinAlg.lu/1", "p of vectorized matrices"},
+      # Torchx eigh orders eigenvalues differently.
+      {"Nx.LinAlg.eigh/2", "eigenvalues of vectorized matrices"},
+      {"Nx.LinAlg.eigh/2", "eigenvectors of vectorized matrices"},
+      {"Nx.LinAlg.eigh/2", "Hermitian matrix"},
+      {"Nx.LinAlg.eigh/2", "random matrices with different eigenvalues"},
+      {"Nx.LinAlg.eigh/2", "random matrices with close eigenvalues"},
+      {"Nx.LinAlg.eigh/2", "converges to f64 precision"},
+      {"Nx.LinAlg.eigh/2", "default eps reaches the precision of the input type"},
+      # Torchx eigh returns different small eigenvalues.
+      {"Nx.LinAlg.eigh/2", "keeps eigenvalues that are small only in absolute terms"},
+      # Torchx eigh orthogonality error is about 1.0e-6 on 32x32 float32 matrices.
+      {"Nx.LinAlg.eigh/2", "orthonormal eigenvectors for larger matrices"},
+      # Torchx pinv returns large values for zero singular values.
+      {"Nx.LinAlg.pinv/2", "zero singular values"},
+      # Torchx svd returns singular vectors with different signs.
+      {"Nx.LinAlg.svd/2", "u of a diagonal matrix"},
+      {"Nx.LinAlg.svd/2", "vt of a diagonal matrix"},
+      # Torchx qr does not support integer input.
+      {"Nx.LinAlg.qr/2", "q of vectorized integer matrices"},
+      {"Nx.LinAlg.qr/2", "r of vectorized integer matrices"},
+      # Torchx qr returns different signs for complex input.
+      {"Nx.LinAlg.qr/2", "complex matrix"},
+      # Torchx qr does not support f16.
+      {"Nx.LinAlg.qr/2", "wide and rank deficient f16 matrices"},
+      # Torchx determinant does not support f16.
+      {"Nx.LinAlg.determinant/1", "linearly dependent rows give 0"},
+      {"Nx.LinAlg.invert/1", "keeps the input type"},
+      # Torchx does not support left_side: false.
+      {"Nx.LinAlg.triangular_solve/3",
+       "lower, upper, right side and transposed solutions reconstruct"},
+      {"Nx.LinAlg.triangular_solve/3", "conjugate transform of real matrices"},
+      {"Nx.LinAlg.triangular_solve/3", "right side"},
+      # Torchx triangular_solve rejects these batched inputs.
+      {"Nx.LinAlg.triangular_solve/3", "batched input"},
+      {"Nx.LinAlg.triangular_solve/3", "distinct vectorized axes"},
+      # Torchx triangular_solve does not support f16.
+      {"Nx.LinAlg.triangular_solve/3", "f16 matrices"}
     ] ++
       mps_all_close_f64 ++
-      mps_conjugate ++ mps_index_put ++ cpu_round ++ x86_non_finite_to_integer
+      mps_conjugate ++
+      mps_linalg_conjugate ++
+      mps_eigh ++ mps_index_put ++ cpu_round ++ x86_non_finite_to_integer
   )
 
 ExUnit.start(
