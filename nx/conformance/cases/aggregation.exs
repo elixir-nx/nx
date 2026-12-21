@@ -526,6 +526,266 @@ conformance_describe "all/1 compiled examples", {Nx, :all, 1} do
   end
 end
 
+conformance_describe "variance/1", {Nx, :variance, 1} do
+  conformance_test "calculates variance of a tensor" do
+    t = Nx.tensor([[4, 5], [2, 3], [1, 0]])
+    assert_conforms(fn -> Nx.variance(t) end, [], Nx.tensor(2.9166667461395264))
+  end
+
+  conformance_test "uses optional ddof" do
+    t = Nx.tensor([[4, 5], [2, 3], [1, 0]])
+    assert_conforms(fn -> Nx.variance(t, ddof: 1) end, [], Nx.tensor(3.5))
+  end
+
+  conformance_test "uses optional axes" do
+    t = Nx.tensor([[4, 5], [2, 3], [1, 0]], names: [:x, :y])
+
+    assert_conforms(
+      fn -> Nx.variance(t, axes: [:x]) end,
+      [],
+      Nx.tensor([1.5555557012557983, 4.222222328186035], names: [:y])
+    )
+
+    t = Nx.tensor([[4, 5], [2, 3], [1, 0]], names: [:x, :y])
+
+    assert_conforms(
+      fn -> Nx.variance(t, axes: [:y]) end,
+      [],
+      Nx.tensor([0.25, 0.25, 0.25], names: [:x])
+    )
+  end
+
+  conformance_test "uses optional keep axes" do
+    t = Nx.tensor([[4, 5], [2, 3], [1, 0]])
+
+    assert_conforms(
+      fn -> Nx.variance(t, keep_axes: true) end,
+      [],
+      Nx.tensor([[2.9166667461395264]])
+    )
+  end
+end
+
+conformance_describe "standard_deviation/1", {Nx, :standard_deviation, 1} do
+  conformance_test "calculates the standard deviation of a tensor" do
+    t = Nx.tensor([[4, 5], [2, 3], [1, 0]])
+    assert_conforms(fn -> Nx.standard_deviation(t) end, [], Nx.tensor(1.707825127659933))
+  end
+
+  conformance_test "uses optional ddof" do
+    t = Nx.tensor([[4, 5], [2, 3], [1, 0]])
+
+    assert_conforms(
+      fn -> Nx.standard_deviation(t, ddof: 1) end,
+      [],
+      Nx.tensor(1.8708287477493286)
+    )
+  end
+
+  conformance_test "uses optional axes" do
+    t = Nx.tensor([[4, 5], [2, 3], [1, 0]])
+
+    assert_conforms(
+      fn -> Nx.standard_deviation(t, axes: [0]) end,
+      [],
+      Nx.tensor([1.247219204902649, 2.054804801940918])
+    )
+  end
+
+  conformance_test "uses optional keep axes" do
+    t = Nx.tensor([[4, 5], [2, 3], [1, 0]])
+
+    assert_conforms(
+      fn -> Nx.standard_deviation(t, keep_axes: true) end,
+      [],
+      Nx.tensor([[1.7078251838684082]])
+    )
+  end
+end
+
+conformance_describe "covariance/1", {Nx, :covariance, 1} do
+  conformance_test "calculates the covariance of a tensor" do
+    t = Nx.tensor([[4, 5], [2, 3], [1, 0]])
+
+    assert_conforms(
+      fn -> Nx.covariance(t) end,
+      [],
+      Nx.tensor([
+        [1.5555554628372192, 2.444444417953491],
+        [2.444444417953491, 4.222222328186035]
+      ])
+    )
+  end
+
+  conformance_test "with tensor batch" do
+    t = Nx.tensor([[[4, 5], [2, 3], [1, 0]], [[10, 11], [8, 9], [7, 6]]])
+
+    assert_conforms(
+      fn -> Nx.covariance(t) end,
+      [],
+      Nx.tensor([
+        [
+          [1.5555554628372192, 2.444444417953491],
+          [2.444444417953491, 4.222222328186035]
+        ],
+        [
+          [1.5555554628372192, 2.444444417953491],
+          [2.444444417953491, 4.222222328186035]
+        ]
+      ])
+    )
+  end
+
+  conformance_test "with mean" do
+    t = Nx.tensor([[4, 5], [2, 3], [1, 0]])
+    mean = Nx.tensor([3, 2])
+
+    assert_conforms(
+      fn -> Nx.covariance(t, mean) end,
+      [],
+      Nx.tensor([
+        [2.0, 2.0],
+        [2.0, 4.666666507720947]
+      ])
+    )
+  end
+
+  conformance_test "with mean batch" do
+    t = Nx.tensor([[4, 5], [2, 3], [1, 0]])
+    mean = Nx.tensor([[3, 2], [2, 3]])
+
+    assert_conforms(
+      fn -> Nx.covariance(t, mean) end,
+      [],
+      Nx.tensor([
+        [
+          [2.0, 2.0],
+          [2.0, 4.666666507720947]
+        ],
+        [
+          [1.6666666269302368, 2.3333332538604736],
+          [2.3333332538604736, 4.333333492279053]
+        ]
+      ])
+    )
+  end
+
+  conformance_test "uses optional ddof" do
+    t = Nx.tensor([[4, 5], [2, 3], [1, 0]])
+
+    assert_conforms(
+      fn -> Nx.covariance(t, ddof: 1) end,
+      [],
+      Nx.tensor([
+        [2.3333332538604736, 3.6666667461395264],
+        [3.6666667461395264, 6.333333492279053]
+      ])
+    )
+  end
+end
+
+conformance_describe "weighted_mean/3", {Nx, :weighted_mean, 3} do
+  conformance_test "shape of input differs from shape of weights" do
+    t = Nx.iota({4, 6})
+    weights = Nx.tensor([1, 2, 3, 4])
+
+    assert_conforms(
+      fn -> Nx.weighted_mean(t, weights, axes: [0]) end,
+      [],
+      Nx.tensor([12.0, 13.0, 14.0, 15.0, 16.0, 17.0])
+    )
+  end
+end
+
+conformance_describe "logsumexp", {Nx, :logsumexp, 2} do
+  conformance_test "removes the right axes" do
+    tensor = Nx.tensor([[[11.0], [12.0], [13.0]]])
+
+    assert_conforms(
+      fn -> Nx.logsumexp(tensor, axes: [0]) end,
+      [],
+      Nx.tensor([
+        [11.0],
+        [12.0],
+        [13.0]
+      ])
+    )
+
+    assert_conforms(
+      fn -> Nx.logsumexp(tensor, axes: [2]) end,
+      [],
+      Nx.tensor([
+        [11.0, 12.0, 13.0]
+      ])
+    )
+  end
+
+  conformance_test "works with infinities" do
+    tensor =
+      Nx.tensor([
+        [:infinity, :infinity, :infinity],
+        [:infinity, :infinity, :neg_infinity],
+        [:infinity, :infinity, 0.0],
+        [:infinity, :neg_infinity, :infinity],
+        [:infinity, :neg_infinity, :neg_infinity],
+        [:infinity, :neg_infinity, 0.0],
+        [:infinity, 0.0, :infinity],
+        [:infinity, 0.0, :neg_infinity],
+        [:infinity, 0.0, 0.0],
+        [:neg_infinity, :infinity, :infinity],
+        [:neg_infinity, :infinity, :neg_infinity],
+        [:neg_infinity, :infinity, 0.0],
+        [:neg_infinity, :neg_infinity, :infinity],
+        [:neg_infinity, :neg_infinity, :neg_infinity],
+        [:neg_infinity, :neg_infinity, 0.0],
+        [:neg_infinity, 0.0, :infinity],
+        [:neg_infinity, 0.0, :neg_infinity],
+        [:neg_infinity, 0.0, 0.0],
+        [0.0, :infinity, :infinity],
+        [0.0, :infinity, :neg_infinity],
+        [0.0, :infinity, 0.0],
+        [0.0, :neg_infinity, :infinity],
+        [0.0, :neg_infinity, :neg_infinity],
+        [0.0, :neg_infinity, 0.0],
+        [0.0, 0.0, :infinity],
+        [0.0, 0.0, :neg_infinity]
+      ])
+
+    assert_conforms(
+      fn -> Nx.logsumexp(tensor, axes: [1]) end,
+      [],
+      Nx.tensor([
+        :infinity,
+        :infinity,
+        :infinity,
+        :infinity,
+        :infinity,
+        :infinity,
+        :infinity,
+        :infinity,
+        :infinity,
+        :infinity,
+        :infinity,
+        :infinity,
+        :infinity,
+        :neg_infinity,
+        0.0,
+        :infinity,
+        0.0,
+        0.6931471824645996,
+        :infinity,
+        :infinity,
+        :infinity,
+        :infinity,
+        0.0,
+        0.6931471824645996,
+        :infinity,
+        0.6931471824645996
+      ])
+    )
+  end
+end
+
 conformance_describe "reduce_min/2", {Nx, :reduce_min, 2} do
   conformance_test "works with non finites" do
     t =

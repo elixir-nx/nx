@@ -7,6 +7,12 @@ defmodule EXLA.ConformanceTest do
       {{{Nx, :reduce_max, 2}, "works with non finites"}, "EXLA reduce_max ignores NaN"}
     ],
     overrides: [
+      {{{Nx, :standard_deviation, 1}, "uses optional axes"}, [ulps: 1]},
+      {{{Nx, :variance, 1}, "uses optional axes"}, [ulps: 1]},
+      {{{Nx, :covariance, 1}, "calculates the covariance of a tensor"}, [ulps: 1]},
+      {{{Nx, :covariance, 1}, "with tensor batch"}, [ulps: 1]},
+      {{{Nx, :covariance, 1}, "with mean"}, [ulps: 1]},
+      {{{Nx, :covariance, 1}, "with mean batch"}, [ulps: 1]},
       {{{Nx, :acosh, 1}, "complex values"}, [ulps: 1]},
       {{{Nx, :atan2, 2}, "broadcasts a scalar over named axes"}, [ulps: 1]},
       {{{Nx, :standard_deviation, 2}, "keeps the reduced axis"}, [ulps: 1]},

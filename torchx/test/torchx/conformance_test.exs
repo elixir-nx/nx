@@ -24,7 +24,11 @@ defmodule Torchx.ConformanceTest do
           {{{Nx, :covariance, 2}, "sample covariance"}, [ulps: 1]},
           {{{Nx, :covariance, 2}, "promotes integers to floats"}, [ulps: 1]},
           {{{Nx, :covariance, 2}, "batched input"}, [ulps: 2]},
-          {{{Nx, :covariance, 2}, "complex values"}, [ulps: 1]}
+          {{{Nx, :covariance, 2}, "complex values"}, [ulps: 1]},
+          {{{Nx, :covariance, 1}, "calculates the covariance of a tensor"}, [ulps: 1]},
+          {{{Nx, :covariance, 1}, "uses optional ddof"}, [ulps: 2]},
+          {{{Nx, :covariance, 1}, "with tensor batch"}, [ulps: 1]},
+          {{{Nx, :standard_deviation, 1}, "uses optional axes"}, [ulps: 2]}
         ]
 
       :mps ->
@@ -39,7 +43,11 @@ defmodule Torchx.ConformanceTest do
           {{{Nx, :logsumexp, 2}, "promotes integers to floats"}, [ulps: 1]},
           {{{Nx, :logsumexp, 2}, "exp scaling factor"}, [ulps: 1]},
           {{{Nx, :logsumexp, 2}, "keeps the reduced axes"}, [ulps: 1]},
-          {{{Nx, :logsumexp, 2}, "vectorized input"}, [ulps: 1]}
+          {{{Nx, :logsumexp, 2}, "vectorized input"}, [ulps: 1]},
+          {{{Nx, :logsumexp, 2}, "each axis of a named tensor"}, [ulps: 1]},
+          {{{Nx, :covariance, 1}, "calculates the covariance of a tensor"}, [ulps: 1]},
+          {{{Nx, :covariance, 1}, "uses optional ddof"}, [ulps: 2]},
+          {{{Nx, :covariance, 1}, "with tensor batch"}, [ulps: 4]}
         ]
 
       _ ->
