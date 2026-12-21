@@ -63,6 +63,8 @@ defmodule Torchx.ConformanceTest do
        "Torchx copies u32 results incorrectly"},
       {{{Nx, :sum, 1}, "does not overflow"}, "Torchx copies u32 results incorrectly"},
       {{{Nx, :sum, 1}, "computes the sum across types"}, "Torchx copies u32 results incorrectly"},
+      {{{Nx, :argmin, 2}, "works with non finites"}, "Torchx argmin ignores NaN"},
+      {{{Nx, :argmax, 2}, "works with non finites"}, "Torchx argmax ignores NaN"},
       {{Nx, :population_count, 1}, "Torchx does not support population_count"},
       {{Nx, :reduce, 4}, "Torchx does not support custom reductions"},
       {{{Nx, :sum, 2}, "widens unsigned integers"}, "Torchx copies u32 sums incorrectly"}

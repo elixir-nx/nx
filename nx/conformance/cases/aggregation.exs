@@ -795,6 +795,102 @@ conformance_describe "standard_deviation/2 more examples", {Nx, :standard_deviat
   end
 end
 
+conformance_describe "argmin/2", {Nx, :argmin, 2} do
+  conformance_test "works with non finites" do
+    t =
+      Nx.tensor([
+        [:neg_infinity, :infinity, 1],
+        [:neg_infinity, :nan, 1],
+        [:neg_infinity, :neg_infinity, 1],
+        [:neg_infinity, 0, 1],
+        [:infinity, :infinity, 1],
+        [:infinity, :nan, 1],
+        [:infinity, :neg_infinity, 1],
+        [:infinity, 0, 1],
+        [:nan, :infinity, 1],
+        [:nan, :nan, 1],
+        [:nan, :neg_infinity, 1],
+        [:nan, 0, 1]
+      ])
+
+    assert_conforms(
+      fn -> Nx.argmin(t, axis: 1) end,
+      [],
+      Nx.tensor([0, 1, 0, 0, 2, 1, 1, 1, 0, 1, 0, 0])
+    )
+  end
+end
+
+conformance_describe "argmax", {Nx, :argmax, 2} do
+  conformance_test "works with non finites" do
+    t =
+      Nx.tensor([
+        [:neg_infinity, :infinity, 1],
+        [:neg_infinity, :nan, 1],
+        [:neg_infinity, :neg_infinity, 1],
+        [:neg_infinity, 0, 1],
+        [:infinity, :infinity, 1],
+        [:infinity, :nan, 1],
+        [:infinity, :neg_infinity, 1],
+        [:infinity, 0, 1],
+        [:nan, :infinity, 1],
+        [:nan, :nan, 1],
+        [:nan, :neg_infinity, 1],
+        [:nan, 0, 1]
+      ])
+
+    assert_conforms(
+      fn -> Nx.argmax(t, axis: 1) end,
+      [],
+      Nx.tensor([1, 1, 2, 2, 0, 1, 0, 0, 0, 1, 0, 0])
+    )
+  end
+end
+
+conformance_describe "median/2", {Nx, :median, 2} do
+  conformance_test "uses optional keep axis with unsorted tensor" do
+    t = Nx.tensor([[[4, 5, 8], [1, 6, 7]], [[3, 9, 2], [7, 5, 6]]])
+
+    assert_conforms(
+      fn -> Nx.median(t, axis: -1, keep_axis: true) end,
+      [],
+      Nx.tensor([[[5], [6]], [[3], [6]]])
+    )
+  end
+end
+
+conformance_describe "mode", {Nx, :mode, 2} do
+  conformance_test "axis" do
+    assert_conforms(
+      fn -> Nx.tensor([[1, 2, 3]]) |> Nx.mode(axis: 0) end,
+      [],
+      Nx.tensor([1, 2, 3])
+    )
+
+    assert_conforms(
+      fn -> Nx.tensor([[1, 2, 3]]) |> Nx.mode(axis: 0, keep_axis: true) end,
+      [],
+      Nx.tensor([[1, 2, 3]])
+    )
+
+    assert_conforms(
+      fn -> Nx.mode(Nx.tensor([[1], [2], [1], [3]]), axis: 1) end,
+      [],
+      Nx.tensor([1, 2, 1, 3])
+    )
+  end
+
+  conformance_test "keep_axis" do
+    assert_conforms(fn -> Nx.mode(Nx.tensor(1), keep_axis: true) end, [], Nx.tensor([1]))
+
+    assert_conforms(
+      fn -> Nx.mode(Nx.tensor([[[1]]]), keep_axis: true) end,
+      [],
+      Nx.tensor([[[1]]])
+    )
+  end
+end
+
 conformance_describe "variance/1", {Nx, :variance, 1} do
   conformance_test "calculates variance of a tensor" do
     t = Nx.tensor([[4, 5], [2, 3], [1, 0]])

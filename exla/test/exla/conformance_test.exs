@@ -3,6 +3,8 @@ defmodule EXLA.ConformanceTest do
     backend: EXLA.Backend,
     compiler: EXLA,
     exclude: [
+      {{{Nx, :argmin, 2}, "works with non finites"}, "EXLA argmin ignores NaN"},
+      {{{Nx, :argmax, 2}, "works with non finites"}, "EXLA argmax ignores NaN"},
       {{{Nx, :reduce_min, 2}, "works with non finites"}, "EXLA reduce_min ignores NaN"},
       {{{Nx, :reduce_max, 2}, "works with non finites"}, "EXLA reduce_max ignores NaN"}
     ],
