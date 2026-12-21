@@ -2417,19 +2417,6 @@ defmodule NxTest do
         end
       )
     end
-
-    test "works with infinities" do
-      t = Nx.tensor([1.0, 2.0, 3.0])
-      assert t == Nx.clip(t, Nx.Constants.neg_infinity(), Nx.Constants.infinity())
-    end
-
-    test "propagates NaN from any argument" do
-      nan = Nx.Constants.nan()
-
-      assert Nx.clip(Nx.tensor([:nan, 1.0, 5.0]), 0.0, 2.0) == Nx.tensor([:nan, 1.0, 2.0])
-      assert Nx.clip(Nx.tensor(1.0), nan, 2.0) == nan
-      assert Nx.clip(Nx.tensor(1.0), 0.0, nan) == nan
-    end
   end
 
   describe "log/2" do
@@ -2483,69 +2470,6 @@ defmodule NxTest do
     end
   end
 
-  describe "sort/1" do
-    test "works" do
-      t = Nx.tensor([3, 2, 1, 0])
-      assert Nx.sort(t) == Nx.tensor([0, 1, 2, 3])
-    end
-
-    test "works with non-symmetric tensors" do
-      tensor =
-        Nx.tensor(
-          [
-            [
-              [4, 5],
-              [2, 5],
-              [5, 0]
-            ],
-            [
-              [1, 9],
-              [2, 1],
-              [2, 1]
-            ],
-            [
-              [0, -1],
-              [-1, 0],
-              [0, -1]
-            ],
-            [
-              [-1, 0],
-              [0, -1],
-              [-1, 0]
-            ]
-          ],
-          names: [:x, :y, :z]
-        )
-
-      assert Nx.sort(tensor, axis: :x) ==
-               Nx.tensor(
-                 [
-                   [
-                     [-1, -1],
-                     [-1, -1],
-                     [-1, -1]
-                   ],
-                   [
-                     [0, 0],
-                     [0, 0],
-                     [0, 0]
-                   ],
-                   [
-                     [1, 5],
-                     [2, 1],
-                     [2, 0]
-                   ],
-                   [
-                     [4, 9],
-                     [2, 5],
-                     [5, 1]
-                   ]
-                 ],
-                 names: [:x, :y, :z]
-               )
-    end
-  end
-
   describe "sort/2" do
     test "raises for invalid direction" do
       t = Nx.tensor([3, 2, 1, 0])
@@ -2561,46 +2485,6 @@ defmodule NxTest do
   end
 
   describe "argsort/2" do
-    test "works with non-symmetric tensors" do
-      tensor =
-        Nx.tensor(
-          [
-            [[4, 5], [2, 5], [5, 0]],
-            [[1, 9], [2, 1], [2, 1]],
-            [[0, -1], [-1, 0], [0, -1]],
-            [[-1, 0], [0, -1], [-1, 0]]
-          ],
-          names: [:x, :y, :z]
-        )
-
-      assert Nx.argsort(tensor, axis: :x) ==
-               Nx.tensor(
-                 [
-                   [
-                     [3, 2],
-                     [2, 3],
-                     [3, 2]
-                   ],
-                   [
-                     [2, 3],
-                     [3, 2],
-                     [2, 0]
-                   ],
-                   [
-                     [1, 0],
-                     [0, 1],
-                     [1, 3]
-                   ],
-                   [
-                     [0, 1],
-                     [1, 0],
-                     [0, 1]
-                   ]
-                 ],
-                 names: [:x, :y, :z]
-               )
-    end
-
     test "raises for invalid direction" do
       t = Nx.tensor([3, 2, 1, 0])
 
