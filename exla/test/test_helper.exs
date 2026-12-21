@@ -17,6 +17,20 @@ end
 
 Nx.Defn.global_default_options(compiler: EXLA)
 
+# XLA and the expected values differ in the last bits for these tests.
+# Other EXLA tests build tensors at compile time, so EXLA.Backend is the
+# default backend of the conformance tests only.
+Nx.Testing.conformance(
+  [
+    {"Nx.acosh/1", "complex values", ulps: 1},
+    {"Nx.atan2/2", "broadcasts a scalar over named axes", ulps: 1},
+    {"Nx.standard_deviation/2", "keeps the reduced axis", ulps: 1},
+    {"Nx.standard_deviation/2", "small spread around a large mean", ulps: 6},
+    {"Nx.reduce/4", "sums repeated tenths", ulps: 12}
+  ],
+  backend: EXLA.Backend
+)
+
 exclude_multi_device =
   if client.device_count > 1 and client.platform == :host, do: [], else: [:multi_device]
 
