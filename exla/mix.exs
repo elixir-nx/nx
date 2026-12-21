@@ -13,6 +13,7 @@ defmodule EXLA.MixProject do
       version: @version,
       elixir: "~> 1.17",
       elixirc_paths: elixirc_paths(Mix.env()),
+      test_paths: ["test", "../nx/conformance"],
       deps: deps(),
       docs: docs(),
 

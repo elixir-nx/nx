@@ -188,4 +188,34 @@ defmodule Nx.Testing do
       flunk_not_close(left_t, right_t, atol, rtol, input)
     end
   end
+
+  @doc """
+  Configures the options given to `assert_all_close/3` in the conformance suite.
+
+  Backends call this in their `test_helper.exs` to adjust specific
+  conformance tests, such as loosening the tolerance of a test where
+  the backend is less precise. It receives a list of
+  `{describe, test, opts}` triplets:
+
+      Nx.Testing.conformance([
+        {"Nx.acosh/1", "near one", atol: 1.0e-3}
+      ])
+
+  Calling it again replaces the previous configuration.
+  """
+  def conformance(triplets) when is_list(triplets) do
+    config =
+      Enum.reduce(triplets, %{}, fn {describe, test, opts}, acc ->
+        Map.update(acc, describe, %{test => opts}, &Map.put(&1, test, opts))
+      end)
+
+    :persistent_term.put({__MODULE__, :conformance}, config)
+  end
+
+  @doc false
+  def __conformance__(%{describe: describe, test: test}) do
+    name = String.replace_prefix(Atom.to_string(test), "test #{describe} ", "")
+    config = :persistent_term.get({__MODULE__, :conformance}, %{})
+    [conformance: get_in(config, [describe, name]) || []]
+  end
 end
