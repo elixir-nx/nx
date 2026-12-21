@@ -114,6 +114,610 @@ conformance_describe "dot/2 compiled examples", {Nx, :dot, 2} do
   end
 end
 
+conformance_describe "convolution", {Nx, :conv, 3} do
+  @tag :f32
+  conformance_test "valid padding, no stride" do
+    t1 = Nx.iota({2, 2, 4, 4}, type: {:f, 32})
+    k1 = Nx.iota({1, 2, 2, 2}, type: {:f, 32})
+    k2 = Nx.iota({8, 2, 4, 4}, type: {:f, 32})
+    k3 = Nx.iota({2, 2, 3, 3}, type: {:f, 32})
+
+    assert_conforms(
+      fn -> Nx.conv(t1, k1, strides: [1, 1], padding: :valid) end,
+      [],
+      Nx.tensor(
+        [
+          [
+            [
+              [440.0, 468.0, 496.0],
+              [552.0, 580.0, 608.0],
+              [664.0, 692.0, 720.0]
+            ]
+          ],
+          [
+            [
+              [1336.0, 1364.0, 1392.0],
+              [1448.0, 1476.0, 1504.0],
+              [1560.0, 1588.0, 1616.0]
+            ]
+          ]
+        ],
+        type: {:f, 32}
+      )
+    )
+
+    assert_conforms(
+      fn -> Nx.conv(t1, k2, strides: [1, 1], padding: :valid) end,
+      [],
+      Nx.tensor(
+        [
+          [
+            [[10416.0]],
+            [[26288.0]],
+            [[42160.0]],
+            [[58032.0]],
+            [[73904.0]],
+            [[89776.0]],
+            [[105_648.0]],
+            [[121_520.0]]
+          ],
+          [
+            [[26288.0]],
+            [[74928.0]],
+            [[123_568.0]],
+            [[172_208.0]],
+            [[220_848.0]],
+            [[269_488.0]],
+            [[318_128.0]],
+            [[366_768.0]]
+          ]
+        ],
+        type: {:f, 32}
+      )
+    )
+
+    assert_conforms(
+      fn -> Nx.conv(t1, k3, strides: [1, 1], padding: :valid) end,
+      [],
+      Nx.tensor(
+        [
+          [
+            [
+              [2793.0, 2946.0],
+              [3405.0, 3558.0]
+            ],
+            [
+              [7005.0, 7482.0],
+              [8913.0, 9390.0]
+            ]
+          ],
+          [
+            [
+              [7689.0, 7842.0],
+              [8301.0, 8454.0]
+            ],
+            [
+              [22269.0, 22746.0],
+              [24177.0, 24654.0]
+            ]
+          ]
+        ],
+        type: {:f, 32}
+      )
+    )
+  end
+
+  @tag :f32
+  conformance_test "valid padding, stride" do
+    t1 = Nx.iota({2, 2, 4, 4}, type: {:f, 32})
+    k1 = Nx.iota({1, 2, 2, 2}, type: {:f, 32})
+
+    assert_conforms(
+      fn -> Nx.conv(t1, k1, strides: [2, 1], padding: :valid) end,
+      [],
+      Nx.tensor(
+        [
+          [
+            [
+              [440.0, 468.0, 496.0],
+              [664.0, 692.0, 720.0]
+            ]
+          ],
+          [
+            [
+              [1336.0, 1364.0, 1392.0],
+              [1560.0, 1588.0, 1616.0]
+            ]
+          ]
+        ],
+        type: {:f, 32}
+      )
+    )
+  end
+
+  @tag :f32
+  conformance_test "same padding, no stride" do
+    t1 = Nx.iota({2, 2, 4, 4}, type: {:f, 32})
+    k1 = Nx.iota({1, 2, 3, 3}, type: {:f, 32})
+
+    assert_conforms(
+      fn -> Nx.conv(t1, k1, strides: [1, 1], padding: :same) end,
+      [],
+      Nx.tensor(
+        [
+          [
+            [
+              [1196.0, 1796.0, 1916.0, 1264.0],
+              [1881.0, 2793.0, 2946.0, 1923.0],
+              [2313.0, 3405.0, 3558.0, 2307.0],
+              [1424.0, 2072.0, 2156.0, 1380.0]
+            ]
+          ],
+          [
+            [
+              [3884.0, 5636.0, 5756.0, 3696.0],
+              [5337.0, 7689.0, 7842.0, 4995.0],
+              [5769.0, 8301.0, 8454.0, 5379.0],
+              [3344.0, 4760.0, 4844.0, 3044.0]
+            ]
+          ]
+        ],
+        type: {:f, 32}
+      )
+    )
+  end
+
+  @tag :f32
+  conformance_test "3d conv" do
+    t1 = Nx.iota({1, 3, 2, 2, 2}, type: {:f, 32})
+    k1 = Nx.iota({3, 3, 2, 2, 2}, type: {:f, 32})
+
+    assert_conforms(
+      fn -> Nx.conv(t1, k1, strides: [1, 1, 1], padding: :same) end,
+      [],
+      Nx.tensor(
+        [
+          [
+            [
+              [
+                [4324.0, 2156.0],
+                [2138.0, 1060.0]
+              ],
+              [
+                [2066.0, 1018.0],
+                [997.0, 488.0]
+              ]
+            ],
+            [
+              [
+                [10948.0, 5612.0],
+                [5738.0, 2932.0]
+              ],
+              [
+                [5954.0, 3034.0],
+                [3085.0, 1568.0]
+              ]
+            ],
+            [
+              [
+                [17572.0, 9068.0],
+                [9338.0, 4804.0]
+              ],
+              [
+                [9842.0, 5050.0],
+                [5173.0, 2648.0]
+              ]
+            ]
+          ]
+        ],
+        type: {:f, 32}
+      )
+    )
+  end
+
+  @tag :f32
+  conformance_test "grouped convolutions" do
+    lhs = Nx.iota({2, 4, 2, 2}, type: {:f, 32})
+    rhs = Nx.iota({6, 2, 2, 2}, type: {:f, 32})
+
+    assert_conforms(
+      fn -> Nx.conv(lhs, rhs, strides: 1, padding: :valid, feature_group_size: 2) end,
+      [],
+      Nx.tensor(
+        [
+          [[[140.0]], [[364.0]], [[588.0]], [[2572.0]], [[3308.0]], [[4044.0]]],
+          [[[588.0]], [[1836.0]], [[3084.0]], [[6092.0]], [[7852.0]], [[9612.0]]]
+        ],
+        type: {:f, 32}
+      )
+    )
+  end
+
+  conformance_test "vectorization" do
+    t =
+      Nx.tensor([
+        [
+          [
+            [0, 1, 2]
+          ]
+        ],
+        [
+          [
+            [3, 4, 5]
+          ]
+        ]
+      ])
+      |> Nx.vectorize(x: 2)
+
+    k =
+      Nx.tensor([
+        [
+          [
+            [2]
+          ]
+        ],
+        [
+          [
+            [10]
+          ]
+        ]
+      ])
+
+    # same vectorized axis case
+    assert_conforms(
+      fn -> Nx.conv(t, Nx.vectorize(k, x: 2)) end,
+      [],
+      Nx.tensor([
+        [
+          [
+            [0.0, 2.0, 4.0]
+          ]
+        ],
+        [
+          [
+            [30.0, 40.0, 50.0]
+          ]
+        ]
+      ])
+      |> Nx.vectorize(x: 2)
+    )
+
+    # cross-product case
+    assert_conforms(
+      fn -> Nx.conv(t, Nx.vectorize(Nx.reshape(k, {1, 2, 1, 1, 1}), z: 1, y: 2)) end,
+      [],
+      Nx.tensor([
+        [
+          [
+            [
+              [
+                [0.0, 2.0, 4.0]
+              ]
+            ],
+            [
+              [
+                [0.0, 10.0, 20.0]
+              ]
+            ]
+          ]
+        ],
+        [
+          [
+            [
+              [
+                [6.0, 8.0, 10.0]
+              ]
+            ],
+            [
+              [
+                [30.0, 40.0, 50.0]
+              ]
+            ]
+          ]
+        ]
+      ])
+      |> Nx.vectorize(x: 2, z: 1, y: 2)
+    )
+
+    # vectorized tensor and devec kernel
+    assert_conforms(
+      fn -> Nx.conv(t, k[0]) end,
+      [],
+      Nx.tensor([
+        [
+          [
+            [0.0, 2.0, 4.0]
+          ]
+        ],
+        [
+          [
+            [6.0, 8.0, 10.0]
+          ]
+        ]
+      ])
+      |> Nx.vectorize(x: 2)
+    )
+
+    # devec tensor and vectorized kernel
+    assert_conforms(
+      fn -> Nx.conv(Nx.devectorize(t)[0], Nx.vectorize(k, x: 2)) end,
+      [],
+      Nx.tensor([
+        [
+          [
+            [0.0, 2.0, 4.0]
+          ]
+        ],
+        [
+          [
+            [0.0, 10.0, 20.0]
+          ]
+        ]
+      ])
+      |> Nx.vectorize(x: 2)
+    )
+  end
+end
+
+conformance_describe "dot/2", {Nx, :dot, 2} do
+  conformance_test "second arg call be a scalar" do
+    t = Nx.tensor([[1, 2, 3]])
+    assert Nx.shape(t) == {1, 3}
+    out = Nx.dot(t, 3)
+    assert Nx.shape(out) == {1, 3}
+    assert_conforms(fn -> out end, [], Nx.tensor([[3, 6, 9]]))
+  end
+end
+
+conformance_describe "dot/4", {Nx, :dot, 4} do
+  conformance_test "does not re-sort the contracting axes" do
+    left = Nx.iota({2, 7, 8, 3, 1})
+    right = Nx.iota({1, 8, 3, 7, 3})
+
+    result = Nx.dot(left, [3, 1, 2], right, [2, 3, 1])
+
+    assert {2, 1, 1, 3} == result.shape
+
+    # Expected result obtained from pytorch
+    assert_conforms(
+      fn -> result end,
+      [],
+      Nx.tensor([
+        [
+          [
+            [3_731_448, 3_745_476, 3_759_504]
+          ]
+        ],
+        [
+          [
+            [10_801_560, 10_843_812, 10_886_064]
+          ]
+        ]
+      ])
+    )
+  end
+end
+
+conformance_describe "dot/6", {Nx, :dot, 6} do
+  conformance_test "works with batched dot and different size non-batch dims" do
+    t1 = Nx.iota({3, 2, 4, 1})
+    t2 = Nx.iota({3, 4, 2, 2})
+
+    assert_conforms(
+      fn -> Nx.dot(t1, [1, 2], [0], t2, [2, 1], [0]) end,
+      [],
+      Nx.tensor([[[252, 280]], [[2172, 2264]], [[6140, 6296]]])
+    )
+  end
+
+  conformance_test "works with multiple batch dimensions" do
+    t1 = Nx.iota({3, 2, 1, 3, 2})
+    t2 = Nx.iota({3, 2, 1, 1, 4})
+
+    assert_conforms(
+      fn -> Nx.dot(t1, [2], [0, 1], t2, [3], [0, 1]) end,
+      [],
+      Nx.tensor([
+        [
+          [
+            [[[0, 0, 0, 0]], [[0, 1, 2, 3]]],
+            [[[0, 2, 4, 6]], [[0, 3, 6, 9]]],
+            [[[0, 4, 8, 12]], [[0, 5, 10, 15]]]
+          ],
+          [
+            [[[24, 30, 36, 42]], [[28, 35, 42, 49]]],
+            [[[32, 40, 48, 56]], [[36, 45, 54, 63]]],
+            [[[40, 50, 60, 70]], [[44, 55, 66, 77]]]
+          ]
+        ],
+        [
+          [
+            [[[96, 108, 120, 132]], [[104, 117, 130, 143]]],
+            [[[112, 126, 140, 154]], [[120, 135, 150, 165]]],
+            [[[128, 144, 160, 176]], [[136, 153, 170, 187]]]
+          ],
+          [
+            [[[216, 234, 252, 270]], [[228, 247, 266, 285]]],
+            [[[240, 260, 280, 300]], [[252, 273, 294, 315]]],
+            [[[264, 286, 308, 330]], [[276, 299, 322, 345]]]
+          ]
+        ],
+        [
+          [
+            [[[384, 408, 432, 456]], [[400, 425, 450, 475]]],
+            [[[416, 442, 468, 494]], [[432, 459, 486, 513]]],
+            [[[448, 476, 504, 532]], [[464, 493, 522, 551]]]
+          ],
+          [
+            [[[600, 630, 660, 690]], [[620, 651, 682, 713]]],
+            [[[640, 672, 704, 736]], [[660, 693, 726, 759]]],
+            [[[680, 714, 748, 782]], [[700, 735, 770, 805]]]
+          ]
+        ]
+      ])
+    )
+  end
+
+  conformance_test "works with batch dimension of size 1" do
+    t = Nx.tensor([[[1, 2, 3], [4, 5, 6]]])
+
+    assert_conforms(
+      fn -> Nx.dot(t, [2], [0], t, [2], [0]) end,
+      [],
+      Nx.tensor([[[14, 32], [32, 77]]])
+    )
+  end
+
+  conformance_test "vectorization regression" do
+    l =
+      Nx.tensor([[[[0, 1, 2], [0, -1, -2]]]]) |> Nx.tile([5, 1, 1, 1]) |> Nx.vectorize(x: 5)
+
+    assert l.shape == {1, 2, 3}
+
+    r =
+      Nx.tensor([
+        [1, 1, 1, 1],
+        [2, 2, 2, 2],
+        [3, 3, 3, 3]
+      ])
+
+    assert_conforms(
+      fn -> Nx.dot(l, r) end,
+      [],
+      Nx.tensor([
+        [
+          [8, 8, 8, 8],
+          [-8, -8, -8, -8]
+        ],
+        [
+          [8, 8, 8, 8],
+          [-8, -8, -8, -8]
+        ],
+        [
+          [8, 8, 8, 8],
+          [-8, -8, -8, -8]
+        ],
+        [
+          [8, 8, 8, 8],
+          [-8, -8, -8, -8]
+        ],
+        [
+          [8, 8, 8, 8],
+          [-8, -8, -8, -8]
+        ]
+      ])
+      |> Nx.vectorize(x: 5)
+      |> Nx.reshape({1, 2, 4})
+    )
+  end
+end
+
+conformance_describe "conv/3", {Nx, :conv, 3} do
+  conformance_test "works when :input_dilation is valid length list with valid positive integers" do
+    kernel = Nx.broadcast(Nx.tensor(1.0), {1, 2, 1})
+    t = Nx.iota({2, 2, 2})
+    out = Nx.conv(t, kernel, input_dilation: [1])
+    assert Nx.shape(out) == {2, 1, 2}
+    assert_conforms(fn -> out end, [], Nx.tensor([[[2.0, 4.0]], [[10.0, 12.0]]]))
+  end
+
+  conformance_test "works when :padding is a valid config-list" do
+    kernel = Nx.broadcast(Nx.tensor(1.0), {1, 2, 1})
+    t = Nx.iota({2, 2, 2})
+    out = Nx.conv(t, kernel, padding: [{0, 0}])
+    assert Nx.shape(out) == {2, 1, 2}
+    assert_conforms(fn -> out end, [], Nx.tensor([[[2.0, 4.0]], [[10.0, 12.0]]]))
+  end
+
+  @tag :f32
+  @tag :c64
+  conformance_test "supports complex values" do
+    # These are basically the doctest but with combinations
+    # where either the tensor or the kernel (or both)
+    # are complex-typed
+
+    types = [f: 32, c: 64]
+
+    for tensor_type <- types,
+        kernel_type <- types,
+        tensor_type != {:f, 32} or kernel_type != {:f, 32} do
+      # first doctest
+      tensor = Nx.iota({1, 1, 3, 3}, type: tensor_type)
+      kernel = Nx.iota({4, 1, 1, 1}, type: kernel_type)
+
+      expected_output =
+        Nx.tensor(
+          [
+            [
+              [
+                [0.0, 0.0, 0.0],
+                [0.0, 0.0, 0.0],
+                [0.0, 0.0, 0.0]
+              ],
+              [
+                [0.0, 1.0, 2.0],
+                [3.0, 4.0, 5.0],
+                [6.0, 7.0, 8.0]
+              ],
+              [
+                [0.0, 2.0, 4.0],
+                [6.0, 8.0, 10.0],
+                [12.0, 14.0, 16.0]
+              ],
+              [
+                [0.0, 3.0, 6.0],
+                [9.0, 12.0, 15.0],
+                [18.0, 21.0, 24.0]
+              ]
+            ]
+          ],
+          type: Nx.Type.merge(tensor_type, kernel_type)
+        )
+
+      assert_all_close(expected_output, Nx.conv(tensor, kernel, strides: [1, 1]),
+        atol: 1.0e-4,
+        rtol: 1.0e-4
+      )
+
+      # second doctest
+      tensor = Nx.iota({1, 1, 3, 3}, type: tensor_type)
+      kernel = Nx.iota({4, 1, 2, 1}, type: kernel_type)
+
+      expected_output =
+        Nx.tensor(
+          [
+            [
+              [
+                [3.0, 5.0],
+                [0.0, 0.0]
+              ],
+              [
+                [9.0, 15.0],
+                [6.0, 10.0]
+              ],
+              [
+                [15.0, 25.0],
+                [12.0, 20.0]
+              ],
+              [
+                [21.0, 35.0],
+                [18.0, 30.0]
+              ]
+            ]
+          ],
+          type: Nx.Type.merge(tensor_type, kernel_type)
+        )
+
+      assert_all_close(
+        expected_output,
+        Nx.conv(tensor, kernel, strides: 2, padding: :same, kernel_dilation: [2, 1]),
+        atol: 1.0e-4,
+        rtol: 1.0e-4
+      )
+    end
+  end
+end
+
 conformance_describe {Nx, :dot, 2} do
   @tag :f32
   conformance_test "float scalars" do
@@ -218,6 +822,26 @@ conformance_describe {Nx.LinAlg, :norm, 2} do
       &Nx.LinAlg.norm(&1, ord: :frobenius),
       [input],
       Nx.tensor(5.0, type: :f32)
+    )
+  end
+end
+
+conformance_describe "norm/2", {Nx.LinAlg, :norm, 2} do
+  conformance_test "correctly support axes option" do
+    t =
+      Nx.tensor([
+        [-1.0, -1.0],
+        [0.0, 0.0],
+        [1.0, 1.0]
+      ])
+
+    result = Nx.tensor([1.4142135381698608, 0.0, 1.4142135381698608])
+    assert_conforms(fn -> Nx.LinAlg.norm(t, axes: [1]) end, [], result)
+
+    assert_conforms(
+      fn -> Nx.LinAlg.norm(t, axes: [1], keep_axes: true) end,
+      [],
+      Nx.reshape(result, {3, 1})
     )
   end
 end

@@ -101,6 +101,117 @@ conformance_describe "sort/2 compiled examples", {Nx, :sort, 2} do
   end
 end
 
+conformance_describe "sort/1", {Nx, :sort, 1} do
+  conformance_test "works" do
+    t = Nx.tensor([3, 2, 1, 0])
+    assert_conforms(fn -> Nx.sort(t) end, [], Nx.tensor([0, 1, 2, 3]))
+  end
+
+  conformance_test "works with non-symmetric tensors" do
+    tensor =
+      Nx.tensor(
+        [
+          [
+            [4, 5],
+            [2, 5],
+            [5, 0]
+          ],
+          [
+            [1, 9],
+            [2, 1],
+            [2, 1]
+          ],
+          [
+            [0, -1],
+            [-1, 0],
+            [0, -1]
+          ],
+          [
+            [-1, 0],
+            [0, -1],
+            [-1, 0]
+          ]
+        ],
+        names: [:x, :y, :z]
+      )
+
+    assert_conforms(
+      fn -> Nx.sort(tensor, axis: :x) end,
+      [],
+      Nx.tensor(
+        [
+          [
+            [-1, -1],
+            [-1, -1],
+            [-1, -1]
+          ],
+          [
+            [0, 0],
+            [0, 0],
+            [0, 0]
+          ],
+          [
+            [1, 5],
+            [2, 1],
+            [2, 0]
+          ],
+          [
+            [4, 9],
+            [2, 5],
+            [5, 1]
+          ]
+        ],
+        names: [:x, :y, :z]
+      )
+    )
+  end
+end
+
+conformance_describe "argsort/2", {Nx, :argsort, 2} do
+  conformance_test "works with non-symmetric tensors" do
+    tensor =
+      Nx.tensor(
+        [
+          [[4, 5], [2, 5], [5, 0]],
+          [[1, 9], [2, 1], [2, 1]],
+          [[0, -1], [-1, 0], [0, -1]],
+          [[-1, 0], [0, -1], [-1, 0]]
+        ],
+        names: [:x, :y, :z]
+      )
+
+    assert_conforms(
+      fn -> Nx.argsort(tensor, axis: :x) end,
+      [],
+      Nx.tensor(
+        [
+          [
+            [3, 2],
+            [2, 3],
+            [3, 2]
+          ],
+          [
+            [2, 3],
+            [3, 2],
+            [2, 0]
+          ],
+          [
+            [1, 0],
+            [0, 1],
+            [1, 3]
+          ],
+          [
+            [0, 1],
+            [1, 0],
+            [0, 1]
+          ]
+        ],
+        names: [:x, :y, :z]
+      )
+    )
+  end
+end
+
 conformance_describe {Nx, :cumulative_sum, 2} do
   @tag :s32
   conformance_test "sums each row in both directions" do

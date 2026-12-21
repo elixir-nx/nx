@@ -185,6 +185,449 @@ conformance_describe "window_sum/2 compiled examples", {Nx, :window_sum, 2} do
   end
 end
 
+conformance_describe "window aggregates", {Nx, :window_sum, 3} do
+  conformance_test "computes a window sum" do
+    assert_conforms(
+      fn ->
+        Nx.window_sum(
+          Nx.tensor([[[4, 2, 1, 3], [4, 2, 1, 7]], [[1, 2, 5, 7], [1, 8, 9, 2]]]),
+          {2, 1, 2},
+          strides: [2, 1, 1],
+          padding: [{2, 1}, {3, 1}, {1, 0}],
+          window_dilations: [1, 2, 2]
+        )
+      end,
+      [],
+      Nx.tensor([
+        [
+          [0, 0, 0],
+          [0, 0, 0],
+          [0, 0, 0],
+          [0, 0, 0],
+          [0, 0, 0],
+          [0, 0, 0]
+        ],
+        [
+          [0, 0, 0],
+          [0, 0, 0],
+          [0, 0, 0],
+          [4, 11, 14],
+          [10, 15, 19],
+          [0, 0, 0]
+        ]
+      ])
+    )
+  end
+
+  @tag :f64
+  conformance_test "computes a same padding window sum f64" do
+    t = Nx.iota({3, 3}, type: {:f, 64})
+
+    assert_conforms(
+      fn -> Nx.window_sum(t, {2, 1}, padding: :same) end,
+      [],
+      Nx.tensor([[3.0, 5.0, 7.0], [9.0, 11.0, 13.0], [6.0, 7.0, 8.0]], type: {:f, 64})
+    )
+  end
+
+  @tag :f64
+  conformance_test "computes a same padding window product f64" do
+    t = Nx.iota({3, 3}, type: {:f, 64})
+
+    assert_conforms(
+      fn -> Nx.window_product(t, {2, 1}, padding: :same) end,
+      [],
+      Nx.tensor([[0.0, 4.0, 10.0], [18.0, 28.0, 40.0], [6.0, 7.0, 8.0]], type: {:f, 64})
+    )
+  end
+
+  @tag :f64
+  conformance_test "computes a same padding window max f64" do
+    t = Nx.iota({3, 3}, type: {:f, 64})
+
+    assert_conforms(
+      fn -> Nx.window_max(t, {2, 1}, padding: :same) end,
+      [],
+      Nx.tensor([[3, 4, 5], [6, 7, 8], [6, 7, 8]], type: {:f, 64})
+    )
+  end
+
+  @tag :f32
+  conformance_test "computes a same padding window max with large kernel and strides" do
+    t = Nx.iota({1, 4, 4, 1}, type: {:f, 32})
+
+    assert_conforms(
+      fn -> Nx.window_max(t, {1, 3, 3, 1}, padding: :same, strides: [1, 2, 2, 1]) end,
+      [],
+      Nx.tensor([
+        [
+          [[5.0], [7.0]],
+          [[13.0], [15.0]]
+        ]
+      ])
+    )
+  end
+
+  @tag :f32
+  conformance_test "computes a same padding window max with asymmetric kernel" do
+    t = Nx.iota({1, 4, 6, 1}, type: {:f, 32})
+
+    assert_conforms(
+      fn -> Nx.window_max(t, {1, 2, 3, 1}, padding: :same, strides: [1, 2, 2, 1]) end,
+      [],
+      Nx.tensor([
+        [
+          [[7.0], [9.0], [11.0]],
+          [[19.0], [21.0], [23.0]]
+        ]
+      ])
+    )
+  end
+
+  @tag :f32
+  conformance_test "computes a same padding window max with kernel larger than input" do
+    t = Nx.iota({1, 2, 2, 1}, type: {:f, 32})
+
+    assert_conforms(
+      fn -> Nx.window_max(t, {1, 3, 3, 1}, padding: :same, strides: [1, 1, 1, 1]) end,
+      [],
+      Nx.tensor([[[[3.0], [3.0]], [[3.0], [3.0]]]])
+    )
+  end
+
+  @tag :f32
+  conformance_test "computes a same padding window max with kernel equal to input" do
+    t = Nx.iota({4, 4}, type: {:f, 32})
+
+    assert_conforms(
+      fn -> Nx.window_max(t, {4, 4}, padding: :same, strides: [2, 2]) end,
+      [],
+      Nx.tensor([[10.0, 11.0], [14.0, 15.0]])
+    )
+  end
+
+  @tag :f32
+  conformance_test "computes a same padding window max 1D" do
+    t = Nx.iota({8}, type: {:f, 32})
+
+    assert_conforms(
+      fn -> Nx.window_max(t, {3}, padding: :same, strides: [2]) end,
+      [],
+      Nx.tensor([1.0, 3.0, 5.0, 7.0])
+    )
+  end
+
+  @tag :f32
+  conformance_test "computes a same padding window max 2D" do
+    t = Nx.iota({4, 4}, type: {:f, 32})
+
+    assert_conforms(
+      fn -> Nx.window_max(t, {3, 3}, padding: :same, strides: [2, 2]) end,
+      [],
+      Nx.tensor([[5.0, 7.0], [13.0, 15.0]])
+    )
+  end
+
+  @tag :f32
+  conformance_test "computes a same padding window max with stride larger than kernel" do
+    t = Nx.iota({1, 6, 6, 1}, type: {:f, 32})
+
+    assert_conforms(
+      fn -> Nx.window_max(t, {1, 2, 2, 1}, padding: :same, strides: [1, 3, 3, 1]) end,
+      [],
+      Nx.tensor([[[[7.0], [10.0]], [[25.0], [28.0]]]])
+    )
+  end
+
+  @tag :f32
+  conformance_test "computes window min with same padding and large kernel" do
+    t = Nx.iota({1, 4, 4, 1}, type: {:f, 32})
+
+    assert_conforms(
+      fn -> Nx.window_min(t, {1, 3, 3, 1}, padding: :same, strides: [1, 2, 2, 1]) end,
+      [],
+      Nx.tensor([[[[0.0], [1.0]], [[4.0], [5.0]]]])
+    )
+  end
+
+  @tag :f64
+  conformance_test "computes a same padding window min f64" do
+    t = Nx.iota({3, 3}, type: {:f, 64})
+
+    assert_conforms(
+      fn -> Nx.window_min(t, {2, 1}, padding: :same) end,
+      [],
+      Nx.tensor([[0.0, 1.0, 2.0], [3.0, 4.0, 5.0], [6.0, 7.0, 8.0]], type: {:f, 64})
+    )
+  end
+
+  @tag :f32
+  conformance_test "computes window max with dilations + strides + same padding" do
+    t = Nx.iota({1, 4, 4, 1}, type: {:f, 32})
+
+    assert_conforms(
+      fn ->
+        Nx.window_max(t, {1, 2, 2, 1},
+          padding: :same,
+          strides: [1, 2, 2, 1],
+          window_dilations: [1, 2, 2, 1]
+        )
+      end,
+      [],
+      Nx.tensor([[[[5.0], [7.0]], [[13.0], [15.0]]]])
+    )
+  end
+
+  @tag :f32
+  conformance_test "computes window min with dilations + strides + same padding" do
+    t = Nx.iota({1, 4, 4, 1}, type: {:f, 32})
+
+    assert_conforms(
+      fn ->
+        Nx.window_min(t, {1, 2, 2, 1},
+          padding: :same,
+          strides: [1, 2, 2, 1],
+          window_dilations: [1, 2, 2, 1]
+        )
+      end,
+      [],
+      Nx.tensor([[[[5.0], [5.0]], [[5.0], [5.0]]]])
+    )
+  end
+
+  @tag :f32
+  conformance_test "computes window sum with dilations + strides + same padding" do
+    t = Nx.iota({1, 4, 4, 1}, type: {:f, 32})
+
+    assert_conforms(
+      fn ->
+        Nx.window_sum(t, {1, 2, 2, 1},
+          padding: :same,
+          strides: [1, 2, 2, 1],
+          window_dilations: [1, 2, 2, 1]
+        )
+      end,
+      [],
+      Nx.tensor([[[[5.0], [12.0]], [[18.0], [40.0]]]])
+    )
+  end
+
+  @tag :f32
+  conformance_test "computes window max with dilations + explicit asymmetric padding" do
+    t = Nx.iota({1, 4, 4, 1}, type: {:f, 32})
+
+    assert_conforms(
+      fn ->
+        Nx.window_max(t, {1, 2, 2, 1},
+          padding: [{0, 0}, {1, 0}, {0, 1}, {0, 0}],
+          strides: [1, 2, 2, 1],
+          window_dilations: [1, 2, 2, 1]
+        )
+      end,
+      [],
+      Nx.tensor([[[[6.0], [6.0]], [[14.0], [14.0]]]])
+    )
+  end
+
+  @tag :f32
+  conformance_test "computes window product with same padding and large kernel" do
+    t = Nx.iota({1, 4, 4, 1}, type: {:f, 32}) |> Nx.add(1)
+
+    assert_conforms(
+      fn -> Nx.window_product(t, {1, 3, 3, 1}, padding: :same, strides: [1, 2, 2, 1]) end,
+      [],
+      Nx.tensor([[[[60.0], [8064.0]], [[4.914e5], [1.4902272e9]]]])
+    )
+  end
+
+  @tag :f32
+  conformance_test "computes window product 2D with same padding" do
+    t = Nx.iota({4, 4}, type: {:f, 32}) |> Nx.add(1)
+
+    assert_conforms(
+      fn -> Nx.window_product(t, {3, 3}, padding: :same, strides: [2, 2]) end,
+      [],
+      Nx.tensor([[60.0, 8064.0], [4.914e5, 1.4902272e9]])
+    )
+  end
+
+  @tag :f32
+  conformance_test "computes window product 1D with same padding" do
+    t = Nx.iota({8}, type: {:f, 32}) |> Nx.add(1)
+
+    assert_conforms(
+      fn -> Nx.window_product(t, {3}, padding: :same, strides: [2]) end,
+      [],
+      Nx.tensor([2.0, 24.0, 120.0, 336.0])
+    )
+  end
+
+  @tag :f32
+  conformance_test "computes 1D window max with dilations" do
+    t = Nx.iota({8}, type: {:f, 32})
+
+    assert_conforms(
+      fn -> Nx.window_max(t, {3}, padding: :same, window_dilations: [2]) end,
+      [],
+      Nx.tensor([2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 6.0, 7.0])
+    )
+  end
+
+  @tag :f32
+  conformance_test "computes 1D window sum with dilations" do
+    t = Nx.iota({8}, type: {:f, 32})
+
+    assert_conforms(
+      fn -> Nx.window_sum(t, {3}, padding: :same, window_dilations: [2]) end,
+      [],
+      Nx.tensor([2.0, 4.0, 6.0, 9.0, 12.0, 15.0, 10.0, 12.0])
+    )
+  end
+
+  conformance_test "computes window scatter max with same padding" do
+    t =
+      Nx.tensor([
+        [1, 2, 3, 4, 5],
+        [6, 7, 8, 9, 10],
+        [11, 12, 13, 14, 15]
+      ])
+
+    source = Nx.tensor([[1, 2], [3, 4]])
+
+    assert_conforms(
+      fn ->
+        Nx.window_scatter_max(t, source, 0, {2, 3}, padding: :same, strides: [2, 3])
+      end,
+      [],
+      Nx.tensor([
+        [0, 0, 0, 0, 0],
+        [0, 1, 0, 0, 2],
+        [0, 3, 0, 0, 4]
+      ])
+    )
+  end
+
+  conformance_test "computes window scatter min with same padding" do
+    t =
+      Nx.tensor([
+        [1, 2, 3, 4, 5],
+        [6, 7, 8, 9, 10],
+        [11, 12, 13, 14, 15]
+      ])
+
+    source = Nx.tensor([[1, 2], [3, 4]])
+
+    assert_conforms(
+      fn ->
+        Nx.window_scatter_min(t, source, 0, {2, 3}, padding: :same, strides: [2, 3])
+      end,
+      [],
+      Nx.tensor([
+        [0, 0, 2, 0, 0],
+        [0, 0, 0, 0, 0],
+        [0, 0, 0, 0, 0]
+      ])
+    )
+  end
+
+  conformance_test "computes window scatter max with explicit padding" do
+    t =
+      Nx.tensor([
+        [1, 2, 3, 4, 5],
+        [6, 7, 8, 9, 10],
+        [11, 12, 13, 14, 15]
+      ])
+
+    source = Nx.tensor([[1, 2, 3], [4, 5, 6]])
+
+    assert_conforms(
+      fn ->
+        Nx.window_scatter_max(t, source, 0, {2, 3},
+          padding: [{1, 1}, {1, 1}],
+          strides: [2, 2]
+        )
+      end,
+      [],
+      Nx.tensor([
+        [0, 1, 0, 2, 3],
+        [0, 0, 0, 0, 0],
+        [0, 4, 0, 5, 6]
+      ])
+    )
+  end
+
+  @tag :f32
+  conformance_test "computes window reduce (sum of squares) with same padding" do
+    t = Nx.iota({4, 4}, type: {:f, 32})
+
+    result =
+      Nx.window_reduce(t, 0.0, {3, 3}, [padding: :same, strides: [2, 2]], fn elem, acc ->
+        Nx.add(acc, Nx.multiply(elem, elem))
+      end)
+
+    assert_conforms(fn -> result end, [], Nx.tensor([[42.0, 124.0], [499.0, 1002.0]]))
+  end
+
+  @tag :f32
+  conformance_test "computes window reduce (custom sum) matches window_sum with same padding" do
+    t = Nx.iota({4, 4}, type: {:f, 32})
+
+    reduce_sum =
+      Nx.window_reduce(t, 0.0, {3, 3}, [padding: :same, strides: [2, 2]], fn elem, acc ->
+        Nx.add(acc, elem)
+      end)
+
+    window_sum = Nx.window_sum(t, {3, 3}, padding: :same, strides: [2, 2])
+    assert_conforms(fn -> reduce_sum end, [], window_sum)
+  end
+end
+
+conformance_describe "aggregate_window_op", {Nx, :window_sum, 3} do
+  conformance_test "option :window_dilations can be an integer" do
+    t = Nx.tensor([1, 2, 3, 4, 5, 6, 7])
+    out = Nx.window_max(t, {2}, window_dilations: 4)
+    assert_conforms(fn -> out end, [], Nx.tensor([5, 6, 7]))
+  end
+
+  conformance_test "option :padding can be :same" do
+    t = Nx.tensor([1, 2, 3])
+    out = Nx.window_max(t, {2}, padding: :same)
+    assert_conforms(fn -> out end, [], Nx.tensor([2, 3, 3]))
+  end
+end
+
+conformance_describe "window_reduce/5", {Nx, :window_reduce, 5} do
+  conformance_test "works with :window_dilations option as an integer" do
+    t = Nx.tensor([[1, 2, 3], [4, 5, 6], [7, 8, 9]])
+    opts = [window_dilations: 2]
+    out = Nx.window_reduce(t, 0, {2, 2}, opts, fn x, acc -> Nx.max(x, acc) end)
+    assert_conforms(fn -> out end, [], Nx.tensor([[9]]))
+  end
+
+  conformance_test "works with :strides option as an integer" do
+    t = Nx.tensor([[1, 2, 3], [4, 5, 6], [7, 8, 9]])
+    opts = [strides: 1]
+    out = Nx.window_reduce(t, 0, {2, 2}, opts, fn x, acc -> Nx.max(x, acc) end)
+    assert_conforms(fn -> out end, [], Nx.tensor([[5, 6], [8, 9]]))
+  end
+
+  conformance_test "works with :padding option as a list of shape-matching integer tuples" do
+    t = Nx.tensor([[1, 2, 3], [4, 5, 6], [7, 8, 9]])
+    opts = [padding: [{0, 0}, {0, 1}]]
+    out = Nx.window_reduce(t, 0, {2, 2}, opts, fn x, acc -> Nx.max(x, acc) end)
+    assert Nx.shape(out) == {2, 3}
+
+    assert_conforms(
+      fn -> out end,
+      [],
+      Nx.tensor([
+        [5, 6, 6],
+        [8, 9, 9]
+      ])
+    )
+  end
+end
+
 conformance_describe {Nx, :window_sum, 3} do
   @tag :f32
   conformance_test "strided windows with zero padding" do

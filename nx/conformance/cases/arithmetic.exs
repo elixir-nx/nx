@@ -405,6 +405,31 @@ conformance_describe "divide/2 complex input", {Nx, :divide, 2} do
   end
 end
 
+conformance_describe "clip/3", {Nx, :clip, 3} do
+  conformance_test "works with infinities" do
+    t = Nx.tensor([1.0, 2.0, 3.0])
+
+    assert_conforms(
+      fn -> t end,
+      [],
+      Nx.clip(t, Nx.Constants.neg_infinity(), Nx.Constants.infinity())
+    )
+  end
+
+  conformance_test "propagates NaN from any argument" do
+    nan = Nx.Constants.nan()
+
+    assert_conforms(
+      fn -> Nx.clip(Nx.tensor([:nan, 1.0, 5.0]), 0.0, 2.0) end,
+      [],
+      Nx.tensor([:nan, 1.0, 2.0])
+    )
+
+    assert_conforms(fn -> Nx.clip(Nx.tensor(1.0), nan, 2.0) end, [], nan)
+    assert_conforms(fn -> Nx.clip(Nx.tensor(1.0), 0.0, nan) end, [], nan)
+  end
+end
+
 conformance_describe {Nx, :add, 2} do
   @tag :s32
   @tag :named_axes

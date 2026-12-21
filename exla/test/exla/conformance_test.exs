@@ -4,6 +4,11 @@ defmodule EXLA.ConformanceTest do
     compiler: EXLA,
     exclude: [
       {{{Nx, :cbrt, 1}, "complex scalar"}, "EXLA does not support cbrt for complex"},
+      {{{Nx, :clip, 3}, "propagates NaN from any argument"}, "EXLA clip does not propagate NaN"},
+      {{{Nx, :window_sum, 3}, "computes window scatter min with same padding"},
+       "EXLA returns a different window_scatter_min result with same padding"},
+      {{{Nx, :window_sum, 3}, "computes window reduce (sum of squares) with same padding"},
+       "XLA reduces a window in an unspecified order, which breaks a reducer that is not associative"},
       {{{Nx, :argmin, 2}, "works with non finites"}, "EXLA argmin ignores NaN"},
       {{{Nx, :argmax, 2}, "works with non finites"}, "EXLA argmax ignores NaN"},
       {{{Nx, :reduce_min, 2}, "works with non finites"}, "EXLA reduce_min ignores NaN"},
