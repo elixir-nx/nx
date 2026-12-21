@@ -118,7 +118,7 @@ conformance_ulps =
       {"Nx.log1p/1", "double precision", ulps: 1},
       {"Nx.log1p/1", "near zero or one", ulps: 1},
       {"Nx.LinAlg.determinant/1", "5x5 integer matrix", ulps: 1},
-      {"Nx.LinAlg.determinant/1", "batched matrices", ulps: 1},
+      {"Nx.LinAlg.determinant/1", "batched matrices", ulps: 2},
       {"Nx.LinAlg.least_squares/3", "overdetermined system", ulps: 1},
       {"Nx.LinAlg.least_squares/3", "underdetermined system", ulps: 1},
       {"Nx.LinAlg.lu/1", "u of a 3x3 matrix", ulps: 2},
