@@ -343,6 +343,31 @@ defmodule Nx.FloatingTest do
       assert Nx.Floating.load_f8_e4m3fn(<<0x7F>>) == :nan
       assert Nx.Floating.load_f8_e4m3fn(<<0xFF>>) == :nan
     end
+
+    test "rounds to the nearest value" do
+      round_trip = &(&1 |> Nx.Floating.dump_f8_e4m3fn() |> Nx.Floating.load_f8_e4m3fn())
+
+      # Between 1.0 and 2.0 consecutive values are 0.125 apart.
+      assert round_trip.(1.03) == 1.0
+      assert round_trip.(1.1) == 1.125
+      assert round_trip.(-1.1) == -1.125
+
+      # Halfway goes to the value with an even last bit.
+      assert round_trip.(1.0625) == 1.0
+      assert round_trip.(1.1875) == 1.25
+      assert round_trip.(-1.1875) == -1.25
+      assert round_trip.(400.0) == 384.0
+
+      # Rounding up can carry into the next exponent, also from a subnormal.
+      assert round_trip.(1.97) == 2.0
+      assert round_trip.(0.0155) == 0.015625
+
+      # Half of the smallest value goes to zero, and anything above the
+      # largest value stays there.
+      assert round_trip.(0.0009765625) == 0.0
+      assert round_trip.(470.0) == 448.0
+      assert round_trip.(1.0e30) == 448.0
+    end
   end
 
   describe "f8" do
@@ -408,6 +433,30 @@ defmodule Nx.FloatingTest do
           byte not in 0xFD..0xFF do
         assert Nx.Floating.dump_f8(Nx.Floating.load_f8(<<byte>>)) == <<byte>>
       end
+    end
+
+    test "rounds to the nearest value" do
+      round_trip = &(&1 |> Nx.Floating.dump_f8() |> Nx.Floating.load_f8())
+
+      # Between 1.0 and 2.0 consecutive values are 0.25 apart.
+      assert round_trip.(1.1) == 1.0
+      assert round_trip.(1.2) == 1.25
+      assert round_trip.(-1.2) == -1.25
+
+      # Halfway goes to the value with an even last bit.
+      assert round_trip.(1.125) == 1.0
+      assert round_trip.(1.375) == 1.5
+      assert round_trip.(-1.375) == -1.5
+
+      # These are halfway once rounded to f16, but not as f64.
+      assert round_trip.(1.125 + 1.0e-12) == 1.25
+      assert round_trip.(1.375 - 1.0e-12) == 1.25
+
+      # Rounding up can carry into the exponent, and past the largest value.
+      assert round_trip.(1.9) == 2.0
+      assert round_trip.(57344.0) == 57344.0
+      assert round_trip.(61440.0) == :infinity
+      assert round_trip.(-1.0e30) == :neg_infinity
     end
   end
 
@@ -483,6 +532,7 @@ defmodule Nx.FloatingTest do
       assert round_trip.(2.0 - 0.25 * step) == 2.0
       assert round_trip.(3.4e38) == :infinity
       assert round_trip.(-3.4e38) == :neg_infinity
+      assert round_trip.(1.0e300) == :infinity
     end
 
     test "tensors round when created and when cast" do

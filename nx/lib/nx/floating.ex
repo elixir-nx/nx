@@ -65,21 +65,8 @@ defmodule Nx.Floating do
   """
   def dump_bf16(x) when is_number(x) do
     # BF16 is the upper half of an f32, so the lower half decides the rounding.
-    <<kept::16, dropped::16>> = <<x::float-big-32>>
-    <<as_f32::float-big-32>> = <<kept::16, dropped::16>>
-
-    round_up? =
-      cond do
-        dropped > 0x8000 -> true
-        dropped < 0x8000 -> false
-        # The f32 is halfway between two BF16 values. If x was rounded to
-        # get there, the side it came from breaks the tie.
-        abs(x) > abs(as_f32) -> true
-        abs(x) < abs(as_f32) -> false
-        true -> rem(kept, 2) == 1
-      end
-
-    if round_up?, do: <<kept + 1::16-native>>, else: <<kept::16-native>>
+    <<kept::16, dropped::16>> = f32 = <<x::float-big-32>>
+    <<round_upper_half(x, kept, dropped, 0x8000, f32)::16-native>>
   end
 
   def dump_bf16(:infinity), do: unquote(Nx.Type.infinity_binary({:bf, 16}))
@@ -118,6 +105,9 @@ defmodule Nx.Floating do
   @doc """
   Dumps an Elixir value to F8 (E5M2) binary representation.
 
+  A number that F8 cannot represent is rounded to the nearest value
+  it can, and to the one with an even last bit when two are equally near.
+
   ## Examples
 
       iex> Nx.Floating.load_f8(Nx.Floating.dump_f8(1.0))
@@ -126,14 +116,17 @@ defmodule Nx.Floating do
       iex> Nx.Floating.load_f8(Nx.Floating.dump_f8(-2.0))
       -2.0
 
+      iex> Nx.Floating.load_f8(Nx.Floating.dump_f8(1.2))
+      1.25
+
       iex> Nx.Floating.load_f8(Nx.Floating.dump_f8(:nan))
       :nan
 
   """
-  if System.endianness() == :little do
-    def dump_f8(x) when is_number(x), do: binary_part(<<x::float-native-16>>, 1, 1)
-  else
-    def dump_f8(x) when is_number(x), do: binary_part(<<x::float-native-16>>, 0, 1)
+  def dump_f8(x) when is_number(x) do
+    # E5M2 is the upper half of an f16, so the lower half decides the rounding.
+    <<kept::8, dropped::8>> = f16 = <<x::float-big-16>>
+    <<round_upper_half(x, kept, dropped, 0x80, f16)>>
   end
 
   def dump_f8(:infinity), do: unquote(Nx.Type.infinity_binary({:f, 8}))
@@ -197,10 +190,17 @@ defmodule Nx.Floating do
   Since E4M3FN has no infinity, `:infinity` and `:neg_infinity` saturate
   to max/min finite values. Only `:nan` maps to NaN.
 
+  Within that range, a number that E4M3FN cannot represent is rounded to
+  the nearest value it can, and to the one with an even last bit when two
+  are equally near.
+
   ## Examples
 
       iex> Nx.Floating.dump_f8_e4m3fn(1.0)
       <<0x38>>
+
+      iex> Nx.Floating.load_f8_e4m3fn(Nx.Floating.dump_f8_e4m3fn(1.97))
+      2.0
 
       iex> Nx.Floating.dump_f8_e4m3fn(0.0)
       <<0x00>>
@@ -228,42 +228,29 @@ defmodule Nx.Floating do
   def dump_f8_e4m3fn(-0.0), do: <<0b1000_0000>>
 
   def dump_f8_e4m3fn(x) when is_number(x) do
-    # Clamp to E4M3FN range and convert
-    # E4M3FN max is 448.0, min is -448.0
-    clamped = max(-448.0, min(448.0, x * 1.0))
+    sign = if x < 0, do: 1, else: 0
+    magnitude = min(abs(x) * 1.0, 448.0)
 
-    # Extract sign
-    {sign, abs_val} = if clamped < 0, do: {1, -clamped}, else: {0, clamped}
+    # The exponent of the value, or the one subnormals share when it is lower.
+    <<_sign::1, biased_exponent::11, _fraction::52>> = <<magnitude::float-big-64>>
+    exponent = max(biased_exponent - 1023, -6)
 
-    # Calculate exponent and mantissa
-    # E4M3FN: value = (1 + mantissa/8) * 2^(exp - 7) for normalized
-    log2_val = :math.log2(abs_val)
-    exp_unbiased = floor(log2_val)
-    exp = exp_unbiased + 7
+    # Counted in steps of the spacing at this exponent, a normal value is a
+    # whole number from 8 to 15 and a subnormal one from 0 to 7.
+    steps = magnitude * :math.pow(2, 3 - exponent)
+    below = trunc(steps)
 
-    cond do
-      exp <= 0 ->
-        # Denormalized: value = mantissa/8 * 2^(-6)
-        mantissa = round(abs_val / :math.pow(2, -6) * 8)
-        <<sign::1, 0::4, min(7, mantissa)::3>>
+    steps =
+      cond do
+        steps - below > 0.5 -> below + 1
+        steps - below < 0.5 -> below
+        true -> below + rem(below, 2)
+      end
 
-      exp > 15 ->
-        # Overflow to max finite (not NaN, since E4M3FN saturates in our impl)
-        <<sign::1, 15::4, 6::3>>
-
-      true ->
-        # Normalized: value = (1 + mantissa/8) * 2^(exp - 7)
-        significand = abs_val / :math.pow(2, exp_unbiased)
-        mantissa = round((significand - 1.0) * 8)
-        mantissa = max(0, min(7, mantissa))
-
-        # exp=15 with mantissa=7 would be NaN, cap at 6
-        if exp == 15 and mantissa >= 7 do
-          <<sign::1, 15::4, 6::3>>
-        else
-          <<sign::1, exp::4, mantissa::3>>
-        end
-    end
+    # The 7 bits after the sign count these steps across exponents, so a
+    # value that rounds up to 16 steps lands on the next exponent. 0x7E is
+    # the largest finite value.
+    <<sign::1, min((exponent + 6) * 8 + steps, 0x7E)::7>>
   end
 
   # Saturate infinity to max/min finite values (not NaN)
@@ -271,4 +258,27 @@ defmodule Nx.Floating do
   def dump_f8_e4m3fn(:infinity), do: unquote(Nx.Type.infinity_binary({:f8_e4m3fn, 8}))
   def dump_f8_e4m3fn(:neg_infinity), do: unquote(Nx.Type.neg_infinity_binary({:f8_e4m3fn, 8}))
   def dump_f8_e4m3fn(:nan), do: unquote(Nx.Type.nan_binary({:f8_e4m3fn, 8}))
+
+  # Rounds a float to its upper half, where `kept` and `dropped` are the two
+  # halves of `wide` and `tie` is the dropped half of a value halfway between
+  # two results. Adding one to `kept` gives the next value up, also when that
+  # is the next exponent or infinity.
+  defp round_upper_half(_x, kept, dropped, tie, _wide) when dropped < tie, do: kept
+  defp round_upper_half(_x, kept, dropped, tie, _wide) when dropped > tie, do: kept + 1
+
+  defp round_upper_half(x, kept, _dropped, _tie, wide) do
+    nearest =
+      case wide do
+        <<float::float-big-32>> -> float
+        <<float::float-big-16>> -> float
+      end
+
+    # If writing x as `wide` rounded it onto the halfway point, the side it
+    # came from decides. Otherwise the result with an even last bit wins.
+    cond do
+      abs(x) > abs(nearest) -> kept + 1
+      abs(x) < abs(nearest) -> kept
+      true -> kept + rem(kept, 2)
+    end
+  end
 end
