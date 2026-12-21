@@ -27,6 +27,11 @@ conformance_ulps =
     ]
   else
     [
+      # x86 results differ from the expected values in the last bits.
+      {"Nx.covariance/2", "batched input", ulps: 2},
+      {"Nx.covariance/2", "promotes integers to floats", ulps: 1},
+      {"Nx.standard_deviation/2", "integers along one axis", ulps: 1},
+      {"Nx.standard_deviation/2", "uses optional axes", ulps: 1},
       {"Nx.acosh/1", "complex values", ulps: 1},
       {"Nx.atan2/2", "broadcasts a scalar over named axes", ulps: 1},
       {"Nx.variance/2", "promotes integers to floats", ulps: 1},
