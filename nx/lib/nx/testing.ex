@@ -192,7 +192,24 @@ defmodule Nx.Testing do
   @doc """
   Configures the options given to `assert_all_close/3` in the conformance suite.
 
-  Backends call this in their `test_helper.exs` to adjust specific
+  The conformance suite lives in the `conformance` directory of Nx's
+  source. To run it, a backend adds that directory to the `:test_paths`
+  in its `mix.exs`, after its own `test` directory:
+
+      def project do
+        [
+          ...,
+          test_paths: ["test", "path/to/nx/conformance"]
+        ]
+      end
+
+  Mix loads the `test_helper.exs` of each test path in order, so the
+  backend's own `test/test_helper.exs` runs first and is responsible for
+  starting ExUnit and setting the default backend. Tests are tagged by
+  type and feature, such as `:c128` or `:vectorized`, and can be skipped
+  with the `:exclude` option of `ExUnit.start/1`.
+
+  Backends call this function in their `test_helper.exs` to adjust specific
   conformance tests, such as loosening the tolerance of a test where
   the backend is less precise. It receives a list of
   `{describe, test, opts}` triplets:
