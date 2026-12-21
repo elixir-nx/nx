@@ -526,6 +526,134 @@ conformance_describe "all/1 compiled examples", {Nx, :all, 1} do
   end
 end
 
+conformance_describe "reduce_min/2", {Nx, :reduce_min, 2} do
+  conformance_test "works with non finites" do
+    t =
+      Nx.tensor([
+        [:neg_infinity, :infinity, 1],
+        [:neg_infinity, :nan, 1],
+        [:neg_infinity, :neg_infinity, 1],
+        [:neg_infinity, 0, 1],
+        [:infinity, :infinity, 1],
+        [:infinity, :nan, 1],
+        [:infinity, :neg_infinity, 1],
+        [:infinity, 0, 1],
+        [:nan, :infinity, 1],
+        [:nan, :nan, 1],
+        [:nan, :neg_infinity, 1],
+        [:nan, 0, 1]
+      ])
+
+    assert_conforms(
+      fn -> Nx.reduce_min(t, axes: [1]) end,
+      [],
+      Nx.tensor([
+        :neg_infinity,
+        :nan,
+        :neg_infinity,
+        :neg_infinity,
+        1,
+        :nan,
+        :neg_infinity,
+        0,
+        :nan,
+        :nan,
+        :nan,
+        :nan
+      ])
+    )
+  end
+
+  conformance_test "removes all axes (scalar) when no axes are specified" do
+    t = Nx.tensor([[1, 2, 3], [3, 1, 2]])
+    out1 = Nx.reduce_min(t)
+    assert_conforms(fn -> out1 end, [], Nx.tensor(1))
+  end
+
+  conformance_test "by default removes reduced axes" do
+    t = Nx.tensor([[1, 2, 3], [3, 1, 2]])
+    out1 = Nx.reduce_min(t, axes: [0])
+    assert_conforms(fn -> out1 end, [], Nx.tensor([1, 1, 2]))
+    assert out1.shape == {3}
+  end
+
+  conformance_test "preserves and reduces given axes to size 1 with :keep_axes as true" do
+    t = Nx.tensor([[1, 2, 3], [3, 1, 2]])
+    assert t.shape == {2, 3}
+    out1 = Nx.reduce_min(t, axes: [0], keep_axes: true)
+    assert_conforms(fn -> out1 end, [], Nx.tensor([[1, 1, 2]]))
+    assert out1.shape == {1, 3}
+  end
+
+  conformance_test "preserves and reduces all dimensions to size 1 when no axes are specified with :keep_axes as true" do
+    t = Nx.tensor([[1, 2, 3], [3, 1, 2]])
+    assert t.shape == {2, 3}
+    out1 = Nx.reduce_min(t, keep_axes: true)
+    assert_conforms(fn -> out1 end, [], Nx.tensor([[1]]))
+    assert out1.shape == {1, 1}
+  end
+end
+
+conformance_describe "reduce_max/2", {Nx, :reduce_max, 2} do
+  conformance_test "works with non finites" do
+    t =
+      Nx.tensor([
+        [:neg_infinity, :infinity, 1],
+        [:neg_infinity, :nan, 1],
+        [:neg_infinity, :neg_infinity, 1],
+        [:neg_infinity, 0, 1],
+        [:infinity, :infinity, 1],
+        [:infinity, :nan, 1],
+        [:infinity, :neg_infinity, 1],
+        [:infinity, 0, 1],
+        [:nan, :infinity, 1],
+        [:nan, :nan, 1],
+        [:nan, :neg_infinity, 1],
+        [:nan, 0, 1]
+      ])
+
+    assert_conforms(
+      fn -> Nx.reduce_max(t, axes: [1]) end,
+      [],
+      Nx.tensor([
+        :infinity,
+        :nan,
+        1,
+        1,
+        :infinity,
+        :nan,
+        :infinity,
+        :infinity,
+        :nan,
+        :nan,
+        :nan,
+        :nan
+      ])
+    )
+  end
+
+  conformance_test "reduces across trailing contiguous axes" do
+    t = Nx.iota({2, 3, 4})
+
+    assert_conforms(
+      fn -> Nx.reduce_max(t, axes: [2]) end,
+      [],
+      Nx.tensor([[3, 7, 11], [15, 19, 23]])
+    )
+
+    assert_conforms(fn -> Nx.reduce_max(t, axes: [1, 2]) end, [], Nx.tensor([11, 23]))
+  end
+end
+
+conformance_describe "reduce/4", {Nx, :reduce, 4} do
+  conformance_test "reduces dimension to 1 but does not remove it with :keep_axes as true" do
+    t = Nx.tensor([1, 2, 3])
+    out = Nx.reduce(t, 0, [keep_axes: true], fn x, y -> Nx.add(x, y) end)
+    assert Nx.shape(out) == {1}
+    assert_conforms(fn -> out end, [], Nx.tensor([6]))
+  end
+end
+
 conformance_describe {Nx, :standard_deviation, 2} do
   @tag :f64
   conformance_test "sample deviation" do
