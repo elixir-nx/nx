@@ -201,26 +201,6 @@ defmodule EXLA.NxLinAlgDoctestTest do
   end
 
   describe "svd" do
-    test "finds the singular values of tall matrices" do
-      t = Nx.tensor([[1.0, 2.0, 3.0], [4.0, 5.0, 6.0], [7.0, 8.0, 9.0], [10.0, 11.0, 12.0]])
-
-      assert {%{type: output_type} = u, %{type: output_type} = s, %{type: output_type} = v} =
-               Nx.LinAlg.svd(t, max_iter: 1000)
-
-      s_matrix = 0 |> Nx.broadcast({4, 3}) |> Nx.put_diagonal(s)
-
-      assert_all_close(t, u |> Nx.dot(s_matrix) |> Nx.dot(v), atol: 1.0e-2, rtol: 1.0e-2)
-
-      # U and V are orthonormal (exact values are not unique across compute architectures due to differences in convergence and initialization conditions)
-      assert_all_close(Nx.dot(Nx.transpose(u), u), Nx.eye(4), atol: 1.0e-3, rtol: 1.0e-3)
-      assert_all_close(Nx.dot(u, Nx.transpose(u)), Nx.eye(4), atol: 1.0e-3, rtol: 1.0e-3)
-      assert_all_close(Nx.dot(Nx.transpose(v), v), Nx.eye(3), atol: 1.0e-3, rtol: 1.0e-3)
-      assert_all_close(Nx.dot(v, Nx.transpose(v)), Nx.eye(3), atol: 1.0e-3, rtol: 1.0e-3)
-
-      # Singular values are unique
-      assert_all_close(Nx.tensor([25.462, 1.291, 0.0]), s, atol: 1.0e-3, rtol: 1.0e-3)
-    end
-
     test "works with batched matrices" do
       t =
         Nx.tensor([
@@ -407,53 +387,6 @@ defmodule EXLA.NxLinAlgDoctestTest do
         ),
         b
       )
-    end
-
-    test "works with f16" do
-      a =
-        Nx.tensor(
-          [
-            [
-              [2, 0, 0],
-              [1, 4, 0],
-              [-1, 2, 8]
-            ],
-            [
-              [4, 0, 0],
-              [-2, 2, 0],
-              [3, 1, -4]
-            ]
-          ],
-          type: :f16
-        )
-
-      b =
-        Nx.tensor(
-          [
-            [[1.0, 2.0], [-3.0, 0.5], [2.0, 1.0]],
-            [[0.5, -1.0], [2.0, 4.0], [-2.0, 3.0]]
-          ],
-          type: :f16
-        )
-
-      for left_side <- [true, false],
-          lower <- [true, false],
-          transform_a <- [:none, :transpose] do
-        opts = [left_side: left_side, lower: lower, transform_a: transform_a]
-        a = if lower, do: a, else: Nx.transpose(a, axes: [0, 2, 1])
-        b = if left_side, do: b, else: Nx.transpose(b, axes: [0, 2, 1])
-
-        x = Nx.LinAlg.triangular_solve(a, b, opts)
-
-        assert x.type == {:f, 16}
-
-        assert_all_close(
-          x,
-          Nx.LinAlg.triangular_solve(Nx.as_type(a, :f32), Nx.as_type(b, :f32), opts),
-          atol: 1.0e-2,
-          rtol: 1.0e-2
-        )
-      end
     end
   end
 end

@@ -1,3 +1,75 @@
+conformance_describe "svd/2 tall matrices", {Nx.LinAlg, :svd, 2} do
+  conformance_test "finds the singular values of tall matrices" do
+    t = Nx.tensor([[1.0, 2.0, 3.0], [4.0, 5.0, 6.0], [7.0, 8.0, 9.0], [10.0, 11.0, 12.0]])
+
+    assert {%{type: output_type} = u, %{type: output_type} = s, %{type: output_type} = v} =
+             Nx.LinAlg.svd(t, max_iter: 1000)
+
+    s_matrix = 0 |> Nx.broadcast({4, 3}) |> Nx.put_diagonal(s)
+
+    assert_all_close(t, u |> Nx.dot(s_matrix) |> Nx.dot(v), atol: 1.0e-2, rtol: 1.0e-2)
+
+    # U and V are orthonormal (exact values are not unique across compute architectures due to differences in convergence and initialization conditions)
+    assert_all_close(Nx.dot(Nx.transpose(u), u), Nx.eye(4), atol: 1.0e-3, rtol: 1.0e-3)
+    assert_all_close(Nx.dot(u, Nx.transpose(u)), Nx.eye(4), atol: 1.0e-3, rtol: 1.0e-3)
+    assert_all_close(Nx.dot(Nx.transpose(v), v), Nx.eye(3), atol: 1.0e-3, rtol: 1.0e-3)
+    assert_all_close(Nx.dot(v, Nx.transpose(v)), Nx.eye(3), atol: 1.0e-3, rtol: 1.0e-3)
+
+    # Singular values are unique
+    assert_all_close(Nx.tensor([25.462, 1.291, 0.0]), s, atol: 1.0e-3, rtol: 1.0e-3)
+  end
+end
+
+conformance_describe "triangular_solve/3 f16", {Nx.LinAlg, :triangular_solve, 3} do
+  @tag :f16
+  conformance_test "works with f16" do
+    a =
+      Nx.tensor(
+        [
+          [
+            [2, 0, 0],
+            [1, 4, 0],
+            [-1, 2, 8]
+          ],
+          [
+            [4, 0, 0],
+            [-2, 2, 0],
+            [3, 1, -4]
+          ]
+        ],
+        type: :f16
+      )
+
+    b =
+      Nx.tensor(
+        [
+          [[1.0, 2.0], [-3.0, 0.5], [2.0, 1.0]],
+          [[0.5, -1.0], [2.0, 4.0], [-2.0, 3.0]]
+        ],
+        type: :f16
+      )
+
+    for left_side <- [true, false],
+        lower <- [true, false],
+        transform_a <- [:none, :transpose] do
+      opts = [left_side: left_side, lower: lower, transform_a: transform_a]
+      a = if lower, do: a, else: Nx.transpose(a, axes: [0, 2, 1])
+      b = if left_side, do: b, else: Nx.transpose(b, axes: [0, 2, 1])
+
+      x = Nx.LinAlg.triangular_solve(a, b, opts)
+
+      assert x.type == {:f, 16}
+
+      assert_all_close(
+        x,
+        Nx.LinAlg.triangular_solve(Nx.as_type(a, :f32), Nx.as_type(b, :f32), opts),
+        atol: 1.0e-2,
+        rtol: 1.0e-2
+      )
+    end
+  end
+end
+
 conformance_describe "triangular_solve", {Nx.LinAlg, :triangular_solve, 3} do
   conformance_test "works with batched input" do
     a = Nx.tensor([[[-1, 0, 0], [1, 1, 0], [1, 1, 1]], [[2, 0, 0], [4, -2, 0], [-5, 1, 3]]])
@@ -154,6 +226,957 @@ conformance_describe "solve/2", {Nx.LinAlg, :solve, 2} do
     result = ~VEC[i 2 -3i]
 
     assert_all_close(Nx.LinAlg.solve(a, b), result, atol: 1.0e-4, rtol: 1.0e-4)
+  end
+end
+
+conformance_describe "adjoint/1 examples", {Nx.LinAlg, :adjoint, 1} do
+  @tag :c64
+  conformance_test "Nx.LinAlg.adjoint(Nx.tensor([[1, Complex.new(0, 2)], [3, Complex.new(0, -4)]]))" do
+    assert_conforms(
+      fn ->
+        Nx.LinAlg.adjoint(Nx.tensor([[1, Complex.new(0, 2)], [3, Complex.new(0, -4)]]))
+      end,
+      [],
+      Nx.tensor(
+        [
+          [Complex.new(1.0, -0.0), Complex.new(3.0, -0.0)],
+          [Complex.new(0.0, -2.0), Complex.new(0.0, 4.0)]
+        ],
+        type: :c64
+      )
+    )
+  end
+end
+
+conformance_describe "cholesky/1 examples", {Nx.LinAlg, :cholesky, 1} do
+  conformance_test "Nx.LinAlg.cholesky(t)" do
+    t =
+      Nx.tensor([[[4.0, 2.0], [2.0, 10.0]], [[1.0, 0.0], [0.0, 1.0]]]) |> Nx.vectorize(x: 2)
+
+    assert_conforms(
+      fn ->
+        Nx.LinAlg.cholesky(t)
+      end,
+      [],
+      Nx.tensor([[[2.0, 0.0], [1.0, 3.0]], [[1.0, 0.0], [0.0, 1.0]]],
+        type: :f32,
+        names: [:x, nil, nil]
+      )
+      |> Nx.vectorize([:x])
+    )
+  end
+end
+
+conformance_describe "determinant/1 examples", {Nx.LinAlg, :determinant, 1} do
+  conformance_test "Nx.LinAlg.determinant(Nx.tensor([ [0, 0, 0, 0, -1], [0, 1, 2, 3, 0], [0, 1, -..." do
+    assert_conforms(
+      fn ->
+        Nx.LinAlg.determinant(
+          Nx.tensor([
+            [0, 0, 0, 0, -1],
+            [0, 1, 2, 3, 0],
+            [0, 1, -2, 3, 0],
+            [0, 7, 8, 9, 0],
+            [1, 0, 0, 0, 0]
+          ])
+        )
+      end,
+      [],
+      Nx.tensor(47.999996, type: :f32)
+    )
+  end
+
+  conformance_test "Nx.LinAlg.determinant(t)" do
+    t = Nx.tensor([[[1, 0], [0, 2]], [[3, 0], [0, 4]]]) |> Nx.vectorize(x: 2)
+
+    assert_conforms(
+      fn ->
+        Nx.LinAlg.determinant(t)
+      end,
+      [],
+      Nx.tensor([2.0, 12.0], type: :f32, names: [:x]) |> Nx.vectorize([:x])
+    )
+  end
+
+  @tag :c64
+  conformance_test "Nx.LinAlg.determinant(t) (2)" do
+    t = Nx.tensor([[1, 0, 0], [0, Complex.new(0, 2), 0], [0, 0, 3]])
+
+    assert_conforms(
+      fn ->
+        Nx.LinAlg.determinant(t)
+      end,
+      [],
+      Nx.tensor(Complex.new(0.0, 6.0), type: :c64)
+    )
+  end
+
+  @tag :c64
+  conformance_test "Nx.LinAlg.determinant(t) (3)" do
+    t = Nx.tensor([[0, 0, 0, 1], [0, Complex.new(0, 2), 0, 0], [0, 0, 3, 0], [1, 0, 0, 0]])
+
+    assert_conforms(
+      fn ->
+        Nx.LinAlg.determinant(t)
+      end,
+      [],
+      Nx.tensor(Complex.new(-0.0, -6.0), type: :c64)
+    )
+  end
+end
+
+conformance_describe "eigh/2 examples", {Nx.LinAlg, :eigh, 2} do
+  conformance_test "Nx.round(eigenvals)" do
+    t = Nx.tensor([[[2, 5], [5, 6]], [[1, 0], [0, 4]]]) |> Nx.vectorize(x: 2)
+    {eigenvals, _eigenvecs} = Nx.LinAlg.eigh(t)
+
+    assert_conforms(
+      fn ->
+        Nx.round(eigenvals)
+      end,
+      [],
+      Nx.tensor([[9.0, -1.0], [4.0, 1.0]], type: :f32, names: [:x, nil])
+      |> Nx.vectorize([:x])
+    )
+  end
+
+  conformance_test "eigenvecs of Nx.LinAlg.eigh(t)" do
+    t = Nx.tensor([[[2, 5], [5, 6]], [[1, 0], [0, 4]]]) |> Nx.vectorize(x: 2)
+
+    assert_conforms(
+      fn ->
+        {__eigenvals, eigenvecs} = Nx.LinAlg.eigh(t)
+        eigenvecs
+      end,
+      [],
+      Nx.tensor(
+        [[[0.56062883, 0.82806724], [0.82806724, -0.56062883]], [[0.0, 1.0], [1.0, 0.0]]],
+        type: :f32,
+        names: [:x, nil, nil]
+      )
+      |> Nx.vectorize([:x])
+    )
+  end
+end
+
+conformance_describe "invert/1 examples", {Nx.LinAlg, :invert, 1} do
+  conformance_test "Nx.LinAlg.invert(Nx.tensor([[0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [1, 1, ..." do
+    assert_conforms(
+      fn ->
+        Nx.LinAlg.invert(Nx.tensor([[0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [1, 1, 1, 1]]))
+      end,
+      [],
+      Nx.tensor(
+        [
+          [:nan, :nan, :nan, :nan],
+          [:nan, :nan, :nan, :nan],
+          [:nan, :nan, :nan, :nan],
+          [:nan, :nan, :nan, :nan]
+        ],
+        type: :f32
+      )
+    )
+  end
+end
+
+conformance_describe "least_squares/3 examples", {Nx.LinAlg, :least_squares, 3} do
+  conformance_test "Nx.LinAlg.least_squares(Nx.tensor([[0, 1], [1, 1], [2, 1], [3, 1]]), Nx.tenso..." do
+    assert_conforms(
+      fn ->
+        Nx.LinAlg.least_squares(
+          Nx.tensor([[0, 1], [1, 1], [2, 1], [3, 1]]),
+          Nx.tensor([-1, 0.2, 0.9, 2.1])
+        )
+      end,
+      [],
+      Nx.tensor([0.99999994, -0.94999987], type: :f32)
+    )
+  end
+
+  conformance_test "Nx.LinAlg.least_squares(Nx.tensor([[1, 2, 3], [4, 5, 6]]), Nx.tensor([1, 2]))" do
+    assert_conforms(
+      fn ->
+        Nx.LinAlg.least_squares(Nx.tensor([[1, 2, 3], [4, 5, 6]]), Nx.tensor([1, 2]))
+      end,
+      [],
+      Nx.tensor([-0.055555582, 0.111111075, 0.27777782], type: :f32)
+    )
+  end
+end
+
+conformance_describe "lu/1 examples", {Nx.LinAlg, :lu, 1} do
+  conformance_test "p of Nx.LinAlg.lu(Nx.tensor([[1, 2, 3], [4, 5, 6], [7, 8, 9]]))" do
+    assert_conforms(
+      fn ->
+        {p, __l, __u} = Nx.LinAlg.lu(Nx.tensor([[1, 2, 3], [4, 5, 6], [7, 8, 9]]))
+        p
+      end,
+      [],
+      Nx.tensor([[0, 1, 0], [0, 0, 1], [1, 0, 0]], type: :s32)
+    )
+  end
+
+  conformance_test "l of Nx.LinAlg.lu(Nx.tensor([[1, 2, 3], [4, 5, 6], [7, 8, 9]]))" do
+    assert_conforms(
+      fn ->
+        {__p, l, __u} = Nx.LinAlg.lu(Nx.tensor([[1, 2, 3], [4, 5, 6], [7, 8, 9]]))
+        l
+      end,
+      [],
+      Nx.tensor([[1.0, 0.0, 0.0], [0.14285715, 1.0, 0.0], [0.5714286, 0.4999998, 1.0]],
+        type: :f32
+      )
+    )
+  end
+
+  conformance_test "u of Nx.LinAlg.lu(Nx.tensor([[1, 2, 3], [4, 5, 6], [7, 8, 9]]))" do
+    assert_conforms(
+      fn ->
+        {__p, __l, u} = Nx.LinAlg.lu(Nx.tensor([[1, 2, 3], [4, 5, 6], [7, 8, 9]]))
+        u
+      end,
+      [],
+      Nx.tensor([[7.0, 8.0, 9.0], [0.0, 0.8571428, 1.7142856], [0.0, 0.0, 0.0]], type: :f32)
+    )
+  end
+
+  conformance_test "p |> Nx.dot(l) |> Nx.dot(u)" do
+    {p, l, u} = Nx.LinAlg.lu(Nx.tensor([[1, 2, 3], [4, 5, 6], [7, 8, 9]]))
+
+    assert_conforms(
+      fn ->
+        p |> Nx.dot(l) |> Nx.dot(u)
+      end,
+      [],
+      Nx.tensor([[1.0, 2.0, 3.0], [4.0, 5.0, 6.0], [7.0, 8.0, 9.0]], type: :f32)
+    )
+  end
+
+  conformance_test "p of Nx.LinAlg.lu(Nx.tensor([[1, 0, 1], [-1, 0, -1], [1, 1, 1]]))" do
+    assert_conforms(
+      fn ->
+        {p, __l, __u} = Nx.LinAlg.lu(Nx.tensor([[1, 0, 1], [-1, 0, -1], [1, 1, 1]]))
+        p
+      end,
+      [],
+      Nx.tensor([[1, 0, 0], [0, 0, 1], [0, 1, 0]], type: :s32)
+    )
+  end
+
+  conformance_test "l of Nx.LinAlg.lu(Nx.tensor([[1, 0, 1], [-1, 0, -1], [1, 1, 1]]))" do
+    assert_conforms(
+      fn ->
+        {__p, l, __u} = Nx.LinAlg.lu(Nx.tensor([[1, 0, 1], [-1, 0, -1], [1, 1, 1]]))
+        l
+      end,
+      [],
+      Nx.tensor([[1.0, 0.0, 0.0], [1.0, 1.0, 0.0], [-1.0, 0.0, 1.0]], type: :f32)
+    )
+  end
+
+  conformance_test "u of Nx.LinAlg.lu(Nx.tensor([[1, 0, 1], [-1, 0, -1], [1, 1, 1]]))" do
+    assert_conforms(
+      fn ->
+        {__p, __l, u} = Nx.LinAlg.lu(Nx.tensor([[1, 0, 1], [-1, 0, -1], [1, 1, 1]]))
+        u
+      end,
+      [],
+      Nx.tensor([[1.0, 0.0, 1.0], [0.0, 1.0, 0.0], [0.0, 0.0, 0.0]], type: :f32)
+    )
+  end
+
+  conformance_test "p |> Nx.dot(l) |> Nx.dot(u) (2)" do
+    {p, l, u} = Nx.LinAlg.lu(Nx.tensor([[1, 0, 1], [-1, 0, -1], [1, 1, 1]]))
+
+    assert_conforms(
+      fn ->
+        p |> Nx.dot(l) |> Nx.dot(u)
+      end,
+      [],
+      Nx.tensor([[1.0, 0.0, 1.0], [-1.0, 0.0, -1.0], [1.0, 1.0, 1.0]], type: :f32)
+    )
+  end
+
+  conformance_test "p of Nx.LinAlg.lu(Nx.tensor([[[9, 8, 7], [6, 5, 4], [3, 2, 1]], [[-1, 0, -1], [1, 0, 1], [1, 1, 1]]]))" do
+    assert_conforms(
+      fn ->
+        {p, __l, __u} =
+          Nx.LinAlg.lu(
+            Nx.tensor([
+              [[9, 8, 7], [6, 5, 4], [3, 2, 1]],
+              [[-1, 0, -1], [1, 0, 1], [1, 1, 1]]
+            ])
+          )
+
+        p
+      end,
+      [],
+      Nx.tensor([[[1, 0, 0], [0, 0, 1], [0, 1, 0]], [[1, 0, 0], [0, 0, 1], [0, 1, 0]]],
+        type: :s32
+      )
+    )
+  end
+
+  conformance_test "l of Nx.LinAlg.lu(Nx.tensor([[[9, 8, 7], [6, 5, 4], [3, 2, 1]], [[-1, 0, -1], [1, 0, 1], [1, 1, 1]]]))" do
+    assert_conforms(
+      fn ->
+        {__p, l, __u} =
+          Nx.LinAlg.lu(
+            Nx.tensor([
+              [[9, 8, 7], [6, 5, 4], [3, 2, 1]],
+              [[-1, 0, -1], [1, 0, 1], [1, 1, 1]]
+            ])
+          )
+
+        l
+      end,
+      [],
+      Nx.tensor(
+        [
+          [[1.0, 0.0, 0.0], [0.33333334, 1.0, 0.0], [0.6666667, 0.5000002, 1.0]],
+          [[1.0, 0.0, 0.0], [-1.0, 1.0, 0.0], [-1.0, 0.0, 1.0]]
+        ],
+        type: :f32
+      )
+    )
+  end
+
+  conformance_test "u of Nx.LinAlg.lu(Nx.tensor([[[9, 8, 7], [6, 5, 4], [3, 2, 1]], [[-1, 0, -1], [1, 0, 1], [1, 1, 1]]]))" do
+    assert_conforms(
+      fn ->
+        {__p, __l, u} =
+          Nx.LinAlg.lu(
+            Nx.tensor([
+              [[9, 8, 7], [6, 5, 4], [3, 2, 1]],
+              [[-1, 0, -1], [1, 0, 1], [1, 1, 1]]
+            ])
+          )
+
+        u
+      end,
+      [],
+      Nx.tensor(
+        [
+          [[9.0, 8.0, 7.0], [0.0, -0.66666675, -1.3333335], [0.0, 0.0, 0.0]],
+          [[-1.0, 0.0, -1.0], [0.0, 1.0, 0.0], [0.0, 0.0, 0.0]]
+        ],
+        type: :f32
+      )
+    )
+  end
+
+  conformance_test "p |> Nx.dot([2], [0], l, [1], [0]) |> Nx.dot([2], [0], u, [1], [0])" do
+    {p, l, u} =
+      Nx.LinAlg.lu(
+        Nx.tensor([[[9, 8, 7], [6, 5, 4], [3, 2, 1]], [[-1, 0, -1], [1, 0, 1], [1, 1, 1]]])
+      )
+
+    assert_conforms(
+      fn ->
+        p |> Nx.dot([2], [0], l, [1], [0]) |> Nx.dot([2], [0], u, [1], [0])
+      end,
+      [],
+      Nx.tensor(
+        [
+          [[9.0, 8.0, 7.0], [6.0, 5.0, 3.9999998], [3.0, 2.0, 0.9999999]],
+          [[-1.0, 0.0, -1.0], [1.0, 0.0, 1.0], [1.0, 1.0, 1.0]]
+        ],
+        type: :f32
+      )
+    )
+  end
+
+  conformance_test "p of Nx.LinAlg.lu(t)" do
+    t =
+      Nx.tensor([[[9, 8, 7], [6, 5, 4], [3, 2, 1]], [[-1, 0, -1], [1, 0, 1], [1, 1, 1]]])
+      |> Nx.vectorize(x: 2)
+
+    assert_conforms(
+      fn ->
+        {p, __l, __u} = Nx.LinAlg.lu(t)
+        p
+      end,
+      [],
+      Nx.tensor([[[1, 0, 0], [0, 0, 1], [0, 1, 0]], [[1, 0, 0], [0, 0, 1], [0, 1, 0]]],
+        type: :s32,
+        names: [:x, nil, nil]
+      )
+      |> Nx.vectorize([:x])
+    )
+  end
+
+  conformance_test "l of Nx.LinAlg.lu(t)" do
+    t =
+      Nx.tensor([[[9, 8, 7], [6, 5, 4], [3, 2, 1]], [[-1, 0, -1], [1, 0, 1], [1, 1, 1]]])
+      |> Nx.vectorize(x: 2)
+
+    assert_conforms(
+      fn ->
+        {__p, l, __u} = Nx.LinAlg.lu(t)
+        l
+      end,
+      [],
+      Nx.tensor(
+        [
+          [[1.0, 0.0, 0.0], [0.33333334, 1.0, 0.0], [0.6666667, 0.5000002, 1.0]],
+          [[1.0, 0.0, 0.0], [-1.0, 1.0, 0.0], [-1.0, 0.0, 1.0]]
+        ],
+        type: :f32,
+        names: [:x, nil, nil]
+      )
+      |> Nx.vectorize([:x])
+    )
+  end
+
+  conformance_test "u of Nx.LinAlg.lu(t)" do
+    t =
+      Nx.tensor([[[9, 8, 7], [6, 5, 4], [3, 2, 1]], [[-1, 0, -1], [1, 0, 1], [1, 1, 1]]])
+      |> Nx.vectorize(x: 2)
+
+    assert_conforms(
+      fn ->
+        {__p, __l, u} = Nx.LinAlg.lu(t)
+        u
+      end,
+      [],
+      Nx.tensor(
+        [
+          [[9.0, 8.0, 7.0], [0.0, -0.66666675, -1.3333335], [0.0, 0.0, 0.0]],
+          [[-1.0, 0.0, -1.0], [0.0, 1.0, 0.0], [0.0, 0.0, 0.0]]
+        ],
+        type: :f32,
+        names: [:x, nil, nil]
+      )
+      |> Nx.vectorize([:x])
+    )
+  end
+end
+
+conformance_describe "matrix_power/2 examples", {Nx.LinAlg, :matrix_power, 2} do
+  conformance_test "Nx.LinAlg.matrix_power(Nx.tensor([[1, 2], [3, 4]]), 6)" do
+    assert_conforms(
+      fn ->
+        Nx.LinAlg.matrix_power(Nx.tensor([[1, 2], [3, 4]]), 6)
+      end,
+      [],
+      Nx.tensor([[5743, 8370], [12555, 18298]], type: :s32)
+    )
+  end
+
+  conformance_test "Nx.LinAlg.matrix_power(Nx.eye(3), 65535)" do
+    assert_conforms(
+      fn ->
+        Nx.LinAlg.matrix_power(Nx.eye(3), 65535)
+      end,
+      [],
+      Nx.tensor([[1, 0, 0], [0, 1, 0], [0, 0, 1]], type: :s32)
+    )
+  end
+
+  conformance_test "Nx.LinAlg.matrix_power(Nx.tensor([[1, 2], [3, 4]]), -1)" do
+    assert_conforms(
+      fn ->
+        Nx.LinAlg.matrix_power(Nx.tensor([[1, 2], [3, 4]]), -1)
+      end,
+      [],
+      Nx.tensor([[-2.0000002, 1.0000001], [1.5000001, -0.50000006]], type: :f32)
+    )
+  end
+
+  conformance_test "Nx.LinAlg.matrix_power(t, -3) with exactly invertible matrices" do
+    t = Nx.tensor([[[2, 0], [1, 1]], [[2, 1], [0, 4]]])
+
+    assert_conforms(
+      fn ->
+        Nx.LinAlg.matrix_power(t, -3)
+      end,
+      [],
+      Nx.tensor([[[0.125, 0.0], [-0.875, 1.0]], [[0.125, -0.0546875], [0.0, 0.015625]]],
+        type: :f32
+      )
+    )
+  end
+end
+
+conformance_describe "matrix_rank/2 examples", {Nx.LinAlg, :matrix_rank, 2} do
+  @tag :u32
+  conformance_test "Nx.LinAlg.matrix_rank(Nx.tensor([[1, 2], [3, 4]]))" do
+    assert_conforms(
+      fn ->
+        Nx.LinAlg.matrix_rank(Nx.tensor([[1, 2], [3, 4]]))
+      end,
+      [],
+      Nx.tensor(2, type: :u32)
+    )
+  end
+
+  @tag :u32
+  conformance_test "Nx.LinAlg.matrix_rank(Nx.tensor([[1, 1, 1, 1], [1, 1, 1, 1], [1, 2, 3, 4]]))" do
+    assert_conforms(
+      fn ->
+        Nx.LinAlg.matrix_rank(Nx.tensor([[1, 1, 1, 1], [1, 1, 1, 1], [1, 2, 3, 4]]))
+      end,
+      [],
+      Nx.tensor(2, type: :u32)
+    )
+  end
+
+  @tag :u32
+  conformance_test "Nx.LinAlg.matrix_rank(Nx.tensor([[1, 1, 1], [2, 2, 2], [8, 9, 10], [-2, 1, 5]]))" do
+    assert_conforms(
+      fn ->
+        Nx.LinAlg.matrix_rank(Nx.tensor([[1, 1, 1], [2, 2, 2], [8, 9, 10], [-2, 1, 5]]))
+      end,
+      [],
+      Nx.tensor(3, type: :u32)
+    )
+  end
+end
+
+conformance_describe "norm/2 examples", {Nx.LinAlg, :norm, 2} do
+  conformance_test "Nx.LinAlg.norm(Nx.tensor([3, 4]), ord: 1)" do
+    assert_conforms(
+      fn ->
+        Nx.LinAlg.norm(Nx.tensor([3, 4]), ord: 1)
+      end,
+      [],
+      Nx.tensor(7.0, type: :f32)
+    )
+  end
+
+  conformance_test "Nx.LinAlg.norm(Nx.tensor([3, -4]), ord: :inf)" do
+    assert_conforms(
+      fn ->
+        Nx.LinAlg.norm(Nx.tensor([3, -4]), ord: :inf)
+      end,
+      [],
+      Nx.tensor(4.0, type: :f32)
+    )
+  end
+
+  conformance_test "Nx.LinAlg.norm(Nx.tensor([3, -4, 0, 0]), ord: 0)" do
+    assert_conforms(
+      fn ->
+        Nx.LinAlg.norm(Nx.tensor([3, -4, 0, 0]), ord: 0)
+      end,
+      [],
+      Nx.tensor(2.0, type: :f32)
+    )
+  end
+
+  conformance_test "Nx.LinAlg.norm(Nx.tensor([[3, -2], [2, -4]]), ord: 1)" do
+    assert_conforms(
+      fn ->
+        Nx.LinAlg.norm(Nx.tensor([[3, -2], [2, -4]]), ord: 1)
+      end,
+      [],
+      Nx.tensor(6.0, type: :f32)
+    )
+  end
+
+  conformance_test "Nx.LinAlg.norm(Nx.tensor([[3, -2], [2, -4]]), ord: :inf)" do
+    assert_conforms(
+      fn ->
+        Nx.LinAlg.norm(Nx.tensor([[3, -2], [2, -4]]), ord: :inf)
+      end,
+      [],
+      Nx.tensor(6.0, type: :f32)
+    )
+  end
+
+  conformance_test "Nx.LinAlg.norm(Nx.tensor([[1, 0, 0], [0, -4, 0], [0, 0, 9]]), ord: :nuclear)" do
+    assert_conforms(
+      fn ->
+        Nx.LinAlg.norm(Nx.tensor([[1, 0, 0], [0, -4, 0], [0, 0, 9]]), ord: :nuclear)
+      end,
+      [],
+      Nx.tensor(14.0, type: :f32)
+    )
+  end
+
+  conformance_test "Nx.LinAlg.norm(Nx.tensor([[1, 0, 0], [0, -4, 0], [0, 0, 9]]), ord: -2)" do
+    assert_conforms(
+      fn ->
+        Nx.LinAlg.norm(Nx.tensor([[1, 0, 0], [0, -4, 0], [0, 0, 9]]), ord: -2)
+      end,
+      [],
+      Nx.tensor(1.0, type: :f32)
+    )
+  end
+
+  conformance_test "Nx.LinAlg.norm(Nx.tensor([[Complex.new(0, 3), 4], [4, 0]]), axes: [0])" do
+    assert_conforms(
+      fn ->
+        Nx.LinAlg.norm(Nx.tensor([[Complex.new(0, 3), 4], [4, 0]]), axes: [0])
+      end,
+      [],
+      Nx.tensor([5.0, 4.0], type: :f32)
+    )
+  end
+
+  conformance_test "Nx.LinAlg.norm(Nx.tensor([[Complex.new(0, 3), 0], [4, 0]]), ord: :neg_inf)" do
+    assert_conforms(
+      fn ->
+        Nx.LinAlg.norm(Nx.tensor([[Complex.new(0, 3), 0], [4, 0]]), ord: :neg_inf)
+      end,
+      [],
+      Nx.tensor(3.0, type: :f32)
+    )
+  end
+
+  conformance_test "Nx.LinAlg.norm(Nx.tensor([[0, 0], [0, 0]]))" do
+    assert_conforms(
+      fn ->
+        Nx.LinAlg.norm(Nx.tensor([[0, 0], [0, 0]]))
+      end,
+      [],
+      Nx.tensor(0.0, type: :f32)
+    )
+  end
+end
+
+conformance_describe "pinv/2 examples", {Nx.LinAlg, :pinv, 2} do
+  conformance_test "Nx.LinAlg.pinv(2)" do
+    assert_conforms(
+      fn ->
+        Nx.LinAlg.pinv(2)
+      end,
+      [],
+      Nx.tensor(0.5, type: :f32)
+    )
+  end
+
+  conformance_test "Nx.LinAlg.pinv(0)" do
+    assert_conforms(
+      fn ->
+        Nx.LinAlg.pinv(0)
+      end,
+      [],
+      Nx.tensor(0.0, type: :f32)
+    )
+  end
+
+  conformance_test "Nx.LinAlg.pinv(Nx.tensor([0, 1, 2]))" do
+    assert_conforms(
+      fn ->
+        Nx.LinAlg.pinv(Nx.tensor([0, 1, 2]))
+      end,
+      [],
+      Nx.tensor([0.0, 0.2, 0.4], type: :f32)
+    )
+  end
+
+  conformance_test "Nx.LinAlg.pinv(Nx.tensor([0, 0, 0]))" do
+    assert_conforms(
+      fn ->
+        Nx.LinAlg.pinv(Nx.tensor([0, 0, 0]))
+      end,
+      [],
+      Nx.tensor([0.0, 0.0, 0.0], type: :f32)
+    )
+  end
+end
+
+conformance_describe "qr/2 examples", {Nx.LinAlg, :qr, 2} do
+  @tag :f32
+  conformance_test "q of Nx.LinAlg.qr(t, mode: :complete)" do
+    t = Nx.tensor([[3, 2, 1], [0, 1, 1], [0, 0, 1], [0, 0, 0]], type: :f32)
+
+    assert_conforms(
+      fn ->
+        {q, __r} = Nx.LinAlg.qr(t, mode: :complete)
+        q
+      end,
+      [],
+      Nx.tensor(
+        [
+          [1.0, 0.0, 0.0, 0.0],
+          [0.0, 1.0, 0.0, 0.0],
+          [0.0, 0.0, 1.0, 0.0],
+          [0.0, 0.0, 0.0, 1.0]
+        ],
+        type: :f32
+      )
+    )
+  end
+
+  @tag :f32
+  conformance_test "r of Nx.LinAlg.qr(t, mode: :complete)" do
+    t = Nx.tensor([[3, 2, 1], [0, 1, 1], [0, 0, 1], [0, 0, 0]], type: :f32)
+
+    assert_conforms(
+      fn ->
+        {__q, r} = Nx.LinAlg.qr(t, mode: :complete)
+        r
+      end,
+      [],
+      Nx.tensor([[3.0, 2.0, 1.0], [0.0, 1.0, 1.0], [0.0, 0.0, 1.0], [0.0, 0.0, 0.0]],
+        type: :f32
+      )
+    )
+  end
+
+  conformance_test "qs of Nx.LinAlg.qr(t)" do
+    t =
+      Nx.tensor([[[-3, 2, 1], [0, 1, 1], [0, 0, -1]], [[3, 2, 1], [0, 1, 1], [0, 0, 1]]])
+      |> Nx.vectorize(x: 2)
+
+    assert_conforms(
+      fn ->
+        {qs, __rs} = Nx.LinAlg.qr(t)
+        qs
+      end,
+      [],
+      Nx.tensor(
+        [
+          [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
+          [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]
+        ],
+        type: :f32,
+        names: [:x, nil, nil]
+      )
+      |> Nx.vectorize([:x])
+    )
+  end
+
+  conformance_test "rs of Nx.LinAlg.qr(t)" do
+    t =
+      Nx.tensor([[[-3, 2, 1], [0, 1, 1], [0, 0, -1]], [[3, 2, 1], [0, 1, 1], [0, 0, 1]]])
+      |> Nx.vectorize(x: 2)
+
+    assert_conforms(
+      fn ->
+        {__qs, rs} = Nx.LinAlg.qr(t)
+        rs
+      end,
+      [],
+      Nx.tensor(
+        [
+          [[-3.0, 2.0, 1.0], [0.0, 1.0, 1.0], [0.0, 0.0, -1.0]],
+          [[3.0, 2.0, 1.0], [0.0, 1.0, 1.0], [0.0, 0.0, 1.0]]
+        ],
+        type: :f32,
+        names: [:x, nil, nil]
+      )
+      |> Nx.vectorize([:x])
+    )
+  end
+end
+
+conformance_describe "solve/2 examples", {Nx.LinAlg, :solve, 2} do
+  @tag :f64
+  conformance_test "Nx.LinAlg.solve(a, Nx.tensor([0, 2, 1]))" do
+    a = Nx.tensor([[1, 0, 1], [1, 1, 0], [1, 1, 1]], type: :f64)
+
+    assert_conforms(
+      fn ->
+        Nx.LinAlg.solve(a, Nx.tensor([0, 2, 1]))
+      end,
+      [],
+      Nx.tensor([1.0, 1.0, -1.0], type: :f64)
+    )
+  end
+
+  conformance_test "Nx.LinAlg.solve(a, b)" do
+    a = Nx.tensor([[1, 0, 1], [1, 1, 0], [0, 1, 1]])
+    b = Nx.tensor([[2, 2, 3], [2, 2, 4], [2, 0, 1]])
+
+    assert_conforms(
+      fn ->
+        Nx.LinAlg.solve(a, b)
+      end,
+      [],
+      Nx.tensor([[1.0, 2.0, 3.0], [1.0, 0.0, 1.0], [1.0, 0.0, 0.0]], type: :f32)
+    )
+  end
+
+  conformance_test "Nx.LinAlg.solve(a, b) (2)" do
+    a = Nx.tensor([[[14, 10], [9, 9]], [[4, 11], [2, 3]]])
+    b = Nx.tensor([[[2, 4], [3, 2]], [[1, 5], [-3, -1]]])
+
+    assert_conforms(
+      fn ->
+        Nx.LinAlg.solve(a, b)
+      end,
+      [],
+      Nx.tensor(
+        [[[-0.3333333, 0.44444442], [0.6666666, -0.2222222]], [[-3.6, -2.6], [1.4, 1.4]]],
+        type: :f32
+      )
+    )
+  end
+
+  conformance_test "Nx.LinAlg.solve(a, b) (3)" do
+    a = Nx.tensor([[[1, 1], [0, 1]], [[2, 0], [0, 2]]]) |> Nx.vectorize(x: 2)
+    b = Nx.tensor([[[2, 1], [5, -1]]]) |> Nx.vectorize(x: 1, y: 2)
+
+    assert_conforms(
+      fn ->
+        Nx.LinAlg.solve(a, b)
+      end,
+      [],
+      Nx.tensor([[[1.0, 1.0], [6.0, -1.0]], [[1.0, 0.5], [2.5, -0.5]]],
+        type: :f32,
+        names: [:x, :y, nil]
+      )
+      |> Nx.vectorize([:x, :y])
+    )
+  end
+end
+
+conformance_describe "svd/2 examples", {Nx.LinAlg, :svd, 2} do
+  conformance_test "u of Nx.LinAlg.svd(Nx.tensor([[1, 0, 0], [0, 1, 0], [0, 0, -1]]))" do
+    assert_conforms(
+      fn ->
+        {u, __s, __vt} = Nx.LinAlg.svd(Nx.tensor([[1, 0, 0], [0, 1, 0], [0, 0, -1]]))
+        u
+      end,
+      [],
+      Nx.tensor([[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, -1.0]], type: :f32)
+    )
+  end
+
+  conformance_test "s of Nx.LinAlg.svd(Nx.tensor([[1, 0, 0], [0, 1, 0], [0, 0, -1]]))" do
+    assert_conforms(
+      fn ->
+        {__u, s, __vt} = Nx.LinAlg.svd(Nx.tensor([[1, 0, 0], [0, 1, 0], [0, 0, -1]]))
+        s
+      end,
+      [],
+      Nx.tensor([1.0, 1.0, 1.0], type: :f32)
+    )
+  end
+
+  conformance_test "vt of Nx.LinAlg.svd(Nx.tensor([[1, 0, 0], [0, 1, 0], [0, 0, -1]]))" do
+    assert_conforms(
+      fn ->
+        {__u, __s, vt} = Nx.LinAlg.svd(Nx.tensor([[1, 0, 0], [0, 1, 0], [0, 0, -1]]))
+        vt
+      end,
+      [],
+      Nx.tensor([[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], type: :f32)
+    )
+  end
+end
+
+conformance_describe "triangular_solve/3 examples", {Nx.LinAlg, :triangular_solve, 3} do
+  @tag :f64
+  conformance_test "Nx.LinAlg.triangular_solve(a, Nx.tensor([1, 2, 1]))" do
+    a = Nx.tensor([[1, 0, 0], [1, 1, 0], [1, 1, 1]], type: :f64)
+
+    assert_conforms(
+      fn ->
+        Nx.LinAlg.triangular_solve(a, Nx.tensor([1, 2, 1]))
+      end,
+      [],
+      Nx.tensor([1.0, 1.0, -1.0], type: :f64)
+    )
+  end
+
+  conformance_test "Nx.LinAlg.triangular_solve(a, Nx.tensor([2, 4, 2, 4]), lower: false)" do
+    a = Nx.tensor([[1, 1, 1, 1], [0, 1, 0, 1], [0, 0, 1, 2], [0, 0, 0, 3]])
+
+    assert_conforms(
+      fn ->
+        Nx.LinAlg.triangular_solve(a, Nx.tensor([2, 4, 2, 4]), lower: false)
+      end,
+      [],
+      Nx.tensor([-1.3333334, 2.6666667, -0.6666667, 1.3333334], type: :f32)
+    )
+  end
+
+  @tag :f64
+  conformance_test "Nx.LinAlg.triangular_solve(a, Nx.tensor([1, 2, 1]), transform_a: :transpose, ..." do
+    a = Nx.tensor([[1, 1, 1], [0, 1, 1], [0, 0, 1]], type: :f64)
+
+    assert_conforms(
+      fn ->
+        Nx.LinAlg.triangular_solve(a, Nx.tensor([1, 2, 1]),
+          transform_a: :transpose,
+          lower: false
+        )
+      end,
+      [],
+      Nx.tensor([1.0, 1.0, -1.0], type: :f64)
+    )
+  end
+
+  @tag :f64
+  conformance_test "Nx.LinAlg.triangular_solve(a, Nx.tensor([1, 2, 1]), transform_a: :none)" do
+    a = Nx.tensor([[1, 0, 0], [1, 1, 0], [1, 1, 1]], type: :f64)
+
+    assert_conforms(
+      fn ->
+        Nx.LinAlg.triangular_solve(a, Nx.tensor([1, 2, 1]), transform_a: :none)
+      end,
+      [],
+      Nx.tensor([1.0, 1.0, -1.0], type: :f64)
+    )
+  end
+
+  conformance_test "Nx.LinAlg.triangular_solve(a, b, left_side: false)" do
+    a = Nx.tensor([[1, 0, 0], [1, 1, 0], [1, 2, 1]])
+    b = Nx.tensor([[0, 1, 3], [2, 1, 3]])
+
+    assert_conforms(
+      fn ->
+        Nx.LinAlg.triangular_solve(a, b, left_side: false)
+      end,
+      [],
+      Nx.tensor([[2.0, -5.0, 3.0], [4.0, -5.0, 3.0]], type: :f32)
+    )
+  end
+
+  @tag :c64
+  conformance_test "Nx.LinAlg.triangular_solve(a, b)" do
+    a =
+      Nx.tensor([
+        [1, 0, 0],
+        [1, Complex.new(0, 1), 0],
+        [Complex.new(0, 1), 1, 1]
+      ])
+
+    b = Nx.tensor([1, -1, Complex.new(3, 3)])
+
+    assert_conforms(
+      fn ->
+        Nx.LinAlg.triangular_solve(a, b)
+      end,
+      [],
+      Nx.tensor([Complex.new(1.0, 0.0), Complex.new(0.0, 2.0), Complex.new(3.0, 0.0)],
+        type: :c64
+      )
+    )
+  end
+
+  conformance_test "Nx.LinAlg.triangular_solve(a, b, lower: false)" do
+    a = Nx.tensor([[[1, 1], [0, 1]], [[2, 0], [0, 2]]]) |> Nx.vectorize(x: 2)
+    b = Nx.tensor([[[2, 1], [5, -1]]]) |> Nx.vectorize(x: 1, y: 2)
+
+    assert_conforms(
+      fn ->
+        Nx.LinAlg.triangular_solve(a, b, lower: false)
+      end,
+      [],
+      Nx.tensor([[[1.0, 1.0], [6.0, -1.0]], [[1.0, 0.5], [2.5, -0.5]]],
+        type: :f32,
+        names: [:x, :y, nil]
+      )
+      |> Nx.vectorize([:x, :y])
+    )
+  end
+
+  @tag :f64
+  conformance_test "Nx.LinAlg.triangular_solve(a, Nx.tensor([1, 2, 1]), transform_a: :conjugate)" do
+    a = Nx.tensor([[1, 0, 0], [1, 1, 0], [1, 1, 1]], type: :f64)
+
+    assert_conforms(
+      fn ->
+        Nx.LinAlg.triangular_solve(a, Nx.tensor([1, 2, 1]), transform_a: :conjugate)
+      end,
+      [],
+      Nx.tensor([1.0, 1.0, -1.0], type: :f64)
+    )
   end
 end
 
