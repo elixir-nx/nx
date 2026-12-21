@@ -257,6 +257,51 @@ conformance_describe "cbrt/1 complex input", {Nx, :cbrt, 1} do
   end
 end
 
+conformance_describe "log2/1", {Nx, :log2, 1} do
+  @tag :f16
+  @tag :f64
+  @tag :c64
+  conformance_test "equals log/2 with base 2" do
+    for type <- [f: 16, f: 64, c: 64] do
+      t = Nx.tensor([2, 8, 1024], type: type)
+      assert_conforms(fn -> Nx.log2(t) end, [], Nx.log(t, 2))
+    end
+  end
+end
+
+conformance_describe "log10/1", {Nx, :log10, 1} do
+  @tag :f16
+  @tag :f64
+  @tag :c64
+  conformance_test "equals log/2 with base 10" do
+    for type <- [f: 16, f: 64, c: 64] do
+      t = Nx.tensor([10, 100, 1000], type: type)
+      assert_conforms(fn -> Nx.log10(t) end, [], Nx.log(t, 10))
+    end
+  end
+end
+
+conformance_describe "log/2", {Nx, :log, 2} do
+  @tag :f64
+  conformance_test "keeps the input tensor's f64 precision when given a number base" do
+    t = Nx.tensor([2.0, 8.0, 1024.0], type: :f64)
+
+    assert_all_close(Nx.log(t, 2), Nx.tensor([1.0, 3.0, 10.0], type: :f64),
+      atol: 1.0e-15,
+      rtol: 1.0e-15
+    )
+  end
+
+  @tag :f64
+  conformance_test "merges types with a tensor base" do
+    t = Nx.tensor([4.0, 8.0])
+    result = Nx.log(t, Nx.tensor(2.0, type: :f64))
+
+    assert Nx.type(result) == {:f, 64}
+    assert_all_close(result, Nx.tensor([2.0, 3.0], type: :f64), atol: 1.0e-4, rtol: 1.0e-4)
+  end
+end
+
 conformance_describe {Nx, :acosh, 1} do
   @tag :f64
   conformance_test "near one" do
