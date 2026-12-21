@@ -58,6 +58,24 @@ conformance_ulps =
   else
     [
       # x86 results differ from the expected values in the last bits.
+      {"Nx.log/1", "complex values", ulps: 1},
+      {"Nx.acos/1", "complex scalar", ulps: 1},
+      {"Nx.acosh/1", "named tensor", ulps: 1},
+      {"Nx.asin/1", "named tensor", ulps: 1},
+      {"Nx.atan/1", "named tensor", ulps: 1},
+      {"Nx.atanh/1", "named tensor", ulps: 1},
+      {"Nx.atanh/1", "scalar", ulps: 1},
+      {"Nx.erf/1", "named tensor", ulps: 1},
+      {"Nx.erf/1", "scalar", ulps: 1},
+      {"Nx.erfc/1", "named tensor", ulps: 2},
+      {"Nx.erfc/1", "scalar", ulps: 1},
+      {"Nx.exp/1", "complex scalar", ulps: 1},
+      {"Nx.exp/1", "complex values", ulps: 1},
+      {"Nx.sinh/1", "named tensor", ulps: 1},
+      {"Nx.sqrt/1", "near zero or one", ulps: 1},
+      {"Nx.tan/1", "named tensor", ulps: 1},
+      {"Nx.tan/1", "scalar", ulps: 1},
+      # x86 results differ from the expected values in the last bits.
       {"Nx.covariance/2", "batched input", ulps: 2},
       {"Nx.covariance/2", "promotes integers to floats", ulps: 1},
       {"Nx.standard_deviation/2", "integers along one axis", ulps: 1},

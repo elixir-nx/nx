@@ -22,6 +22,15 @@ Nx.Defn.global_default_options(compiler: EXLA)
 # default backend of the conformance tests only.
 Nx.Testing.conformance(
   [
+    # The expected values come from macOS and differ on Linux in the last digit.
+    {"Nx.atan/1", "named tensor", ulps: 1},
+    {"Nx.cbrt/1", "named tensor", ulps: 1},
+    {"Nx.erf/1", "named tensor", ulps: 1},
+    {"Nx.erf/1", "scalar", ulps: 1},
+    {"Nx.rsqrt/1", "double precision", ulps: 1},
+    {"Nx.rsqrt/1", "near zero or one", ulps: 1},
+    {"Nx.tan/1", "named tensor", ulps: 1},
+    {"Nx.tan/1", "scalar", ulps: 1},
     {"Nx.acosh/1", "complex values", ulps: 1},
     {"Nx.atan2/2", "broadcasts a scalar over named axes", ulps: 1},
     {"Nx.mean/2", "keeps the reduced axis", ulps: 1},
