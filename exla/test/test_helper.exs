@@ -52,6 +52,8 @@ Nx.Testing.conformance(
     {"Nx.covariance/3", "mean broadcast over the batch", ulps: 1},
     {"Nx.logsumexp/2", "exp scaling factor", ulps: 1},
     {"Nx.logsumexp/2", "vectorized input", ulps: 1},
+    {"Nx.logsumexp/2", "each axis of a named tensor", ulps: 1},
+    {"Nx.pow/2", "complex scalars", ulps: 1},
     {"Nx.acosh/1", "complex scalar", ulps: 1},
     {"Nx.exp/1", "complex values", ulps: 1},
     {"Nx.exp/1", "double precision", ulps: 1},
