@@ -2537,4 +2537,655 @@ defmodule Nx.Conformance.AggregationTest do
       assert Nx.shape(result) == {2}
     end
   end
+
+  describe "Nx.argmax/1" do
+    @tag :f32
+    @tag :jit
+    test "compiled across types" do
+      cases = [
+        {Nx.tensor([1, 2, 3]), 2},
+        {Nx.tensor([1, 2, 3], type: :s8), 2},
+        {Nx.tensor([1, 2, 3], type: :u8), 2},
+        {Nx.tensor([1.0, 2.0, 3.0]), 2},
+        {Nx.tensor([1.0, 2.0, 3.0], type: :f32), 2},
+        {Nx.tensor([1.0, 2.0, 3.0], type: :bf16), 2},
+        {Nx.tensor([[1, 2, 3], [4, 5, 6]]), 5}
+      ]
+
+      for {input, expected} <- cases do
+        result = Nx.Defn.jit(fn t -> Nx.argmax(t) end).(input)
+
+        assert_equal(result, Nx.tensor(expected))
+        assert Nx.type(result) == {:s, 32}
+        assert Nx.shape(result) == {}
+      end
+    end
+  end
+
+  describe "Nx.argmax/2" do
+    @tag :jit
+    test "compiled over an axis" do
+      input = Nx.tensor([[[1, 1, 1], [1, 1, 3]], [[6, 2, 3], [2, 8, 3]]])
+
+      result = Nx.Defn.jit(fn t -> Nx.argmax(t, axis: 1) end).(input)
+
+      assert_equal(result, Nx.tensor([[0, 0, 1], [0, 1, 0]]))
+      assert Nx.type(result) == {:s, 32}
+      assert Nx.shape(result) == {2, 3}
+    end
+
+    @tag :jit
+    test "compiled with tie_break: :high" do
+      input = Nx.tensor([[1, 2, 2], [1, 2, 2]])
+
+      result = Nx.Defn.jit(fn t -> Nx.argmax(t, axis: 1) end).(input)
+
+      assert_equal(result, Nx.tensor([1, 1]))
+      assert Nx.type(result) == {:s, 32}
+      assert Nx.shape(result) == {2}
+
+      result = Nx.Defn.jit(fn t -> Nx.argmax(t, axis: 1, tie_break: :high) end).(input)
+
+      assert_equal(result, Nx.tensor([2, 2]))
+      assert Nx.type(result) == {:s, 32}
+      assert Nx.shape(result) == {2}
+    end
+
+    @tag :jit
+    test "compiled with a kept axis" do
+      input = Nx.tensor([[[4, 2, 3], [1, -5, 3]], [[6, 2, 3], [4, 8, 3]]])
+
+      result = Nx.Defn.jit(fn t -> Nx.argmax(t, axis: 1, keep_axis: true) end).(input)
+
+      assert_equal(result, Nx.tensor([[[0, 0, 0]], [[0, 1, 0]]]))
+      assert Nx.type(result) == {:s, 32}
+      assert Nx.shape(result) == {2, 1, 3}
+    end
+
+    @tag :f32
+    @tag :nan_inf
+    test "works with non finites" do
+      input =
+        Nx.tensor([
+          [:neg_infinity, :infinity, 1],
+          [:neg_infinity, :nan, 1],
+          [:neg_infinity, :neg_infinity, 1],
+          [:neg_infinity, 0, 1],
+          [:infinity, :infinity, 1],
+          [:infinity, :nan, 1],
+          [:infinity, :neg_infinity, 1],
+          [:infinity, 0, 1],
+          [:nan, :infinity, 1],
+          [:nan, :nan, 1],
+          [:nan, :neg_infinity, 1],
+          [:nan, 0, 1]
+        ])
+
+      result = Nx.argmax(input, axis: 1)
+
+      assert_equal(result, Nx.tensor([1, 1, 2, 2, 0, 1, 0, 0, 0, 1, 0, 0]))
+      assert Nx.type(result) == {:s, 32}
+      assert Nx.shape(result) == {12}
+    end
+
+    test "reduces over the first axis" do
+      input = Nx.tensor([[[4, 2, 3], [1, -5, 3]], [[6, 2, 3], [4, 8, 3]]])
+
+      result = Nx.argmax(input, axis: 0)
+
+      assert_equal(result, Nx.tensor([[1, 0, 0], [1, 1, 0]]))
+      assert Nx.type(result) == {:s, 32}
+      assert Nx.shape(result) == {2, 3}
+    end
+
+    @tag :vectorized
+    test "keeps the reduced axis of vectorized input" do
+      input = Nx.tensor([[1, 2, 3], [6, 5, 4]]) |> Nx.vectorize(:x)
+
+      result = Nx.argmax(input, keep_axis: true)
+
+      expected = Nx.tensor([[2], [0]], type: :s32, names: [:x, nil]) |> Nx.vectorize([:x])
+      assert_equal(result, expected)
+      assert Nx.type(result) == {:s, 32}
+      assert Nx.shape(result) == {1}
+    end
+
+    @tag :f32
+    test "index in the flattened tensor" do
+      input = Nx.tensor([[1.5, -2.0, 4.25], [0.5, 8.0, -3.0]])
+
+      result = Nx.argmax(input, [])
+
+      assert_equal(result, Nx.tensor(4))
+      assert Nx.type(result) == {:s, 32}
+      assert Nx.shape(result) == {}
+    end
+
+    test "along an axis" do
+      input = Nx.tensor([[4, -1, 3], [2, 8, -6], [4, 8, 0]])
+
+      result = Nx.argmax(input, axis: 1)
+
+      assert_equal(result, Nx.tensor([0, 1, 1]))
+      assert Nx.type(result) == {:s, 32}
+      assert Nx.shape(result) == {3}
+    end
+
+    @tag :f32
+    test "ties prefer the lower index" do
+      input = Nx.tensor([[2.0, 7.0, 7.0, 2.0], [7.0, 7.0, 2.0, 2.0]])
+
+      result = Nx.argmax(input, axis: 1)
+
+      assert_equal(result, Nx.tensor([1, 0]))
+      assert Nx.type(result) == {:s, 32}
+      assert Nx.shape(result) == {2}
+    end
+
+    @tag :f32
+    test "ties prefer the higher index" do
+      input = Nx.tensor([[2.0, 7.0, 7.0, 2.0], [7.0, 7.0, 2.0, 2.0]])
+
+      result = Nx.argmax(input, axis: 1, tie_break: :high)
+
+      assert_equal(result, Nx.tensor([2, 1]))
+      assert Nx.type(result) == {:s, 32}
+      assert Nx.shape(result) == {2}
+    end
+
+    @tag :u8
+    test "unsigned integers with an s64 result" do
+      input = Nx.tensor([[200, 3, 255], [0, 128, 7]], type: :u8)
+
+      result = Nx.argmax(input, axis: 0, type: :s64)
+
+      assert_equal(result, Nx.tensor([0, 1, 0], type: :s64))
+      assert Nx.type(result) == {:s, 64}
+      assert Nx.shape(result) == {3}
+    end
+
+    @tag :f32
+    @tag :nan_inf
+    test "infinite values" do
+      input = Nx.tensor([[:infinity, 2.0, :neg_infinity], [:neg_infinity, 5.0, :infinity]])
+
+      result = Nx.argmax(input, axis: 1)
+
+      assert_equal(result, Nx.tensor([0, 2]))
+      assert Nx.type(result) == {:s, 32}
+      assert Nx.shape(result) == {2}
+    end
+
+    @tag :f32
+    @tag :named_axes
+    test "keeps the reduced axis" do
+      input = Nx.tensor([[1.0, 2.0, 4.0], [2.0, 0.5, 2.0]], names: [:row, :column])
+
+      result = Nx.argmax(input, axis: :column, keep_axis: true)
+
+      assert_equal(result, Nx.tensor([[2], [0]], type: :s32, names: [:row, :column]))
+      assert Nx.type(result) == {:s, 32}
+      assert Nx.shape(result) == {2, 1}
+      assert Nx.names(result) == [:row, :column]
+    end
+
+    @tag :vectorized
+    test "vectorized input" do
+      input = Nx.tensor([[4, -1, 3], [2, 8, -6]]) |> Nx.vectorize(:batch)
+
+      result = Nx.argmax(input, axis: 0)
+
+      assert_equal(result, Nx.tensor([0, 1], type: :s32) |> Nx.vectorize(:batch))
+      assert Nx.type(result) == {:s, 32}
+      assert Nx.shape(result) == {}
+    end
+
+    @tag :f32
+    @tag :jit
+    test "compiled" do
+      input = Nx.tensor([[1.0, 3.0], [4.0, -8.0]])
+
+      result = Nx.Defn.jit(fn t -> Nx.argmax(t, axis: 1) end).(input)
+
+      assert_equal(result, Nx.tensor([1, 0]))
+      assert Nx.type(result) == {:s, 32}
+      assert Nx.shape(result) == {2}
+    end
+  end
+
+  describe "Nx.argmin/1" do
+    @tag :f32
+    @tag :jit
+    test "compiled across types" do
+      cases = [
+        {Nx.tensor([1, 2, 3]), 0},
+        {Nx.tensor([1, 2, 3], type: :s8), 0},
+        {Nx.tensor([1, 2, 3], type: :u8), 0},
+        {Nx.tensor([1.0, 2.0, 3.0]), 0},
+        {Nx.tensor([1.0, 2.0, 3.0], type: :f32), 0},
+        {Nx.tensor([1.0, 2.0, 3.0], type: :bf16), 0},
+        {Nx.tensor([[1, 2, 3], [4, 5, 6]]), 0}
+      ]
+
+      for {input, expected} <- cases do
+        result = Nx.Defn.jit(fn t -> Nx.argmin(t) end).(input)
+
+        assert_equal(result, Nx.tensor(expected))
+        assert Nx.type(result) == {:s, 32}
+        assert Nx.shape(result) == {}
+      end
+    end
+  end
+
+  describe "Nx.argmin/2" do
+    @tag :jit
+    test "compiled over an axis" do
+      input = Nx.tensor([[[4, 2, 3], [1, -5, 3]], [[6, 2, 3], [4, 8, 3]]])
+
+      result = Nx.Defn.jit(fn t -> Nx.argmin(t, axis: 1) end).(input)
+
+      assert_equal(result, Nx.tensor([[1, 1, 0], [1, 0, 0]]))
+      assert Nx.type(result) == {:s, 32}
+      assert Nx.shape(result) == {2, 3}
+    end
+
+    @tag :jit
+    test "compiled with a kept axis" do
+      input = Nx.tensor([[[4, 2, 3], [1, -5, 3]], [[6, 2, 3], [4, 8, 3]]])
+
+      result = Nx.Defn.jit(fn t -> Nx.argmin(t, axis: 1, keep_axis: true) end).(input)
+
+      assert_equal(result, Nx.tensor([[[1, 1, 0]], [[1, 0, 0]]]))
+      assert Nx.type(result) == {:s, 32}
+      assert Nx.shape(result) == {2, 1, 3}
+    end
+
+    @tag :f32
+    @tag :nan_inf
+    test "works with non finites" do
+      input =
+        Nx.tensor([
+          [:neg_infinity, :infinity, 1],
+          [:neg_infinity, :nan, 1],
+          [:neg_infinity, :neg_infinity, 1],
+          [:neg_infinity, 0, 1],
+          [:infinity, :infinity, 1],
+          [:infinity, :nan, 1],
+          [:infinity, :neg_infinity, 1],
+          [:infinity, 0, 1],
+          [:nan, :infinity, 1],
+          [:nan, :nan, 1],
+          [:nan, :neg_infinity, 1],
+          [:nan, 0, 1]
+        ])
+
+      result = Nx.argmin(input, axis: 1)
+
+      assert_equal(result, Nx.tensor([0, 1, 0, 0, 2, 1, 1, 1, 0, 1, 0, 0]))
+      assert Nx.type(result) == {:s, 32}
+      assert Nx.shape(result) == {12}
+    end
+
+    test "reduces over the first axis" do
+      input = Nx.tensor([[[4, 2, 3], [1, -5, 3]], [[6, 2, 3], [4, 8, 3]]])
+
+      result = Nx.argmin(input, axis: 0)
+
+      assert_equal(result, Nx.tensor([[0, 0, 0], [0, 0, 0]]))
+      assert Nx.type(result) == {:s, 32}
+      assert Nx.shape(result) == {2, 3}
+    end
+
+    @tag :vectorized
+    test "keeps the reduced axis of vectorized input" do
+      input = Nx.tensor([[1, 2, 3], [6, 5, 4]]) |> Nx.vectorize(:x)
+
+      result = Nx.argmin(input, keep_axis: true)
+
+      expected = Nx.tensor([[0], [2]], type: :s32, names: [:x, nil]) |> Nx.vectorize([:x])
+      assert_equal(result, expected)
+      assert Nx.type(result) == {:s, 32}
+      assert Nx.shape(result) == {1}
+    end
+
+    @tag :f32
+    test "index in the flattened tensor" do
+      input = Nx.tensor([[1.5, -2.0, 4.25], [0.5, 8.0, -3.0]])
+
+      result = Nx.argmin(input, [])
+
+      assert_equal(result, Nx.tensor(5))
+      assert Nx.type(result) == {:s, 32}
+      assert Nx.shape(result) == {}
+    end
+
+    test "along an axis" do
+      input = Nx.tensor([[4, -1, 3], [2, 8, -6], [4, 8, 0]])
+
+      result = Nx.argmin(input, axis: 1)
+
+      assert_equal(result, Nx.tensor([1, 2, 2]))
+      assert Nx.type(result) == {:s, 32}
+      assert Nx.shape(result) == {3}
+    end
+
+    @tag :f32
+    test "ties prefer the lower index" do
+      input = Nx.tensor([[2.0, 7.0, 7.0, 2.0], [7.0, 7.0, 2.0, 2.0]])
+
+      result = Nx.argmin(input, axis: 1)
+
+      assert_equal(result, Nx.tensor([0, 2]))
+      assert Nx.type(result) == {:s, 32}
+      assert Nx.shape(result) == {2}
+    end
+
+    @tag :f32
+    test "ties prefer the higher index" do
+      input = Nx.tensor([[2.0, 7.0, 7.0, 2.0], [7.0, 7.0, 2.0, 2.0]])
+
+      result = Nx.argmin(input, axis: 1, tie_break: :high)
+
+      assert_equal(result, Nx.tensor([3, 3]))
+      assert Nx.type(result) == {:s, 32}
+      assert Nx.shape(result) == {2}
+    end
+
+    @tag :u8
+    test "unsigned integers with an s64 result" do
+      input = Nx.tensor([[200, 3, 255], [0, 128, 7]], type: :u8)
+
+      result = Nx.argmin(input, axis: 0, type: :s64)
+
+      assert_equal(result, Nx.tensor([1, 0, 1], type: :s64))
+      assert Nx.type(result) == {:s, 64}
+      assert Nx.shape(result) == {3}
+    end
+
+    @tag :f32
+    @tag :nan_inf
+    test "infinite values" do
+      input = Nx.tensor([[:infinity, 2.0, :neg_infinity], [:neg_infinity, 5.0, :infinity]])
+
+      result = Nx.argmin(input, axis: 1)
+
+      assert_equal(result, Nx.tensor([2, 0]))
+      assert Nx.type(result) == {:s, 32}
+      assert Nx.shape(result) == {2}
+    end
+
+    @tag :f32
+    @tag :named_axes
+    test "keeps the reduced axis" do
+      input = Nx.tensor([[1.0, 2.0, 4.0], [2.0, 0.5, 2.0]], names: [:row, :column])
+
+      result = Nx.argmin(input, axis: :column, keep_axis: true)
+
+      assert_equal(result, Nx.tensor([[0], [1]], type: :s32, names: [:row, :column]))
+      assert Nx.type(result) == {:s, 32}
+      assert Nx.shape(result) == {2, 1}
+      assert Nx.names(result) == [:row, :column]
+    end
+
+    @tag :vectorized
+    test "vectorized input" do
+      input = Nx.tensor([[4, -1, 3], [2, 8, -6]]) |> Nx.vectorize(:batch)
+
+      result = Nx.argmin(input, axis: 0)
+
+      assert_equal(result, Nx.tensor([1, 2], type: :s32) |> Nx.vectorize(:batch))
+      assert Nx.type(result) == {:s, 32}
+      assert Nx.shape(result) == {}
+    end
+
+    @tag :f32
+    @tag :jit
+    test "compiled" do
+      input = Nx.tensor([[1.0, 3.0], [4.0, -8.0]])
+
+      result = Nx.Defn.jit(fn t -> Nx.argmin(t, axis: 1) end).(input)
+
+      assert_equal(result, Nx.tensor([0, 1]))
+      assert Nx.type(result) == {:s, 32}
+      assert Nx.shape(result) == {2}
+    end
+  end
+
+  describe "Nx.median/2" do
+    test "uses optional keep axis with unsorted tensor" do
+      input = Nx.tensor([[[4, 5, 8], [1, 6, 7]], [[3, 9, 2], [7, 5, 6]]])
+
+      result = Nx.median(input, axis: -1, keep_axis: true)
+
+      assert_equal(result, Nx.tensor([[[5], [6]], [[3], [6]]]))
+      assert Nx.type(result) == {:s, 32}
+      assert Nx.shape(result) == {2, 2, 1}
+    end
+
+    @tag :f32
+    test "all elements", %{conformance: opts} do
+      input = Nx.tensor([[1.5, -2.0, 4.25], [0.5, 8.0, -3.0], [2.0, 2.0, 7.0]])
+
+      result = Nx.median(input, [])
+
+      assert_all_close(result, Nx.tensor(2.0, type: :f32), opts)
+      assert Nx.type(result) == {:f, 32}
+      assert Nx.shape(result) == {}
+    end
+
+    test "odd length" do
+      input = Nx.tensor([[4, -1, 3], [2, 8, -6], [5, 5, 1]])
+
+      result = Nx.median(input, axis: 0)
+
+      assert_equal(result, Nx.tensor([4, 5, 1], type: :s32))
+      assert Nx.type(result) == {:s, 32}
+      assert Nx.shape(result) == {3}
+    end
+
+    @tag :f32
+    test "even length", %{conformance: opts} do
+      input = Nx.tensor([[4, -1, 3, 9], [2, 8, -6, 1]])
+
+      result = Nx.median(input, axis: 1)
+
+      assert_all_close(result, Nx.tensor([3.5, 1.5], type: :f32), opts)
+      assert Nx.type(result) == {:f, 32}
+      assert Nx.shape(result) == {2}
+    end
+
+    @tag :f64
+    test "even length floats", %{conformance: opts} do
+      input = Nx.tensor([[4.5, -1.25, 3.0, 9.75], [2.0, 8.5, -6.0, 1.0]], type: :f64)
+
+      result = Nx.median(input, axis: 1)
+
+      assert_all_close(result, Nx.tensor([3.75, 1.5], type: :f64), opts)
+      assert Nx.type(result) == {:f, 64}
+      assert Nx.shape(result) == {2}
+    end
+
+    @tag :f32
+    @tag :named_axes
+    test "keeps the reduced axis", %{conformance: opts} do
+      input = Nx.tensor([[1.0, 2.0, 4.0], [2.0, 0.5, 2.0]], names: [:row, :column])
+
+      result = Nx.median(input, axis: :column, keep_axis: true)
+
+      expected = Nx.tensor([[2.0], [2.0]], type: :f32, names: [:row, :column])
+      assert_all_close(result, expected, opts)
+      assert Nx.type(result) == {:f, 32}
+      assert Nx.shape(result) == {2, 1}
+      assert Nx.names(result) == [:row, :column]
+    end
+
+    @tag :vectorized
+    test "vectorized input" do
+      input = Nx.tensor([[4, -1, 3], [2, 8, -6]]) |> Nx.vectorize(:batch)
+
+      result = Nx.median(input, axis: 0)
+
+      assert_equal(result, Nx.tensor([3, 2], type: :s32) |> Nx.vectorize(:batch))
+      assert Nx.type(result) == {:s, 32}
+      assert Nx.shape(result) == {}
+    end
+
+    @tag :f32
+    @tag :jit
+    test "compiled", %{conformance: opts} do
+      input = Nx.tensor([[1.0, 3.0, 2.0], [4.0, -8.0, 0.0]])
+
+      result = Nx.Defn.jit(fn t -> Nx.median(t, axis: 1) end).(input)
+
+      assert_all_close(result, Nx.tensor([2.0, 0.0], type: :f32), opts)
+      assert Nx.type(result) == {:f, 32}
+      assert Nx.shape(result) == {2}
+    end
+  end
+
+  describe "Nx.mode/2" do
+    @tag :vectorized
+    test "vectorized input over the first inner axis" do
+      input =
+        Nx.tensor([[[1, 2, 2, 3, 5], [1, 1, 76, 8, 1]], [[1, 2, 2, 2, 5], [5, 2, 2, 2, 1]]])
+        |> Nx.vectorize(:x)
+
+      result = Nx.mode(input, axis: 0)
+
+      expected =
+        Nx.tensor([[1, 1, 2, 3, 1], [1, 2, 2, 2, 1]], type: :s32, names: [:x, nil])
+        |> Nx.vectorize([:x])
+
+      assert_equal(result, expected)
+      assert Nx.type(result) == {:s, 32}
+      assert Nx.shape(result) == {5}
+    end
+
+    @tag :vectorized
+    test "vectorized input over the second inner axis" do
+      input =
+        Nx.tensor([[[1, 2, 2, 3, 5], [1, 1, 76, 8, 1]], [[1, 2, 2, 2, 5], [5, 2, 2, 2, 1]]])
+        |> Nx.vectorize(:x)
+
+      result = Nx.mode(input, axis: 1)
+
+      expected = Nx.tensor([[2, 1], [2, 2]], type: :s32, names: [:x, nil]) |> Nx.vectorize([:x])
+      assert_equal(result, expected)
+      assert Nx.type(result) == {:s, 32}
+      assert Nx.shape(result) == {2}
+    end
+
+    test "axis" do
+      result = Nx.tensor([[1, 2, 3]]) |> Nx.mode(axis: 0)
+
+      assert_equal(result, Nx.tensor([1, 2, 3]))
+      assert Nx.type(result) == {:s, 32}
+      assert Nx.shape(result) == {3}
+
+      result = Nx.tensor([[1, 2, 3]]) |> Nx.mode(axis: 0, keep_axis: true)
+
+      assert_equal(result, Nx.tensor([[1, 2, 3]]))
+      assert Nx.type(result) == {:s, 32}
+      assert Nx.shape(result) == {1, 3}
+
+      result = Nx.mode(Nx.tensor([[1], [2], [1], [3]]), axis: 1)
+
+      assert_equal(result, Nx.tensor([1, 2, 1, 3]))
+      assert Nx.type(result) == {:s, 32}
+      assert Nx.shape(result) == {4}
+    end
+
+    test "keep_axis" do
+      result = Nx.mode(Nx.tensor(1), keep_axis: true)
+
+      assert_equal(result, Nx.tensor([1]))
+      assert Nx.type(result) == {:s, 32}
+      assert Nx.shape(result) == {1}
+
+      result = Nx.mode(Nx.tensor([[[1]]]), keep_axis: true)
+
+      assert_equal(result, Nx.tensor([[[1]]]))
+      assert Nx.type(result) == {:s, 32}
+      assert Nx.shape(result) == {1, 1, 1}
+    end
+
+    @tag :f32
+    test "all elements", %{conformance: opts} do
+      input = Nx.tensor([[1.5, -2.0, 4.25], [0.5, 8.0, -3.0], [2.0, 2.0, 7.0]])
+
+      result = Nx.mode(input, [])
+
+      assert_all_close(result, Nx.tensor(2.0, type: :f32), opts)
+      assert Nx.type(result) == {:f, 32}
+      assert Nx.shape(result) == {}
+    end
+
+    test "odd length" do
+      input = Nx.tensor([[4, -1, 3], [2, 8, -6], [5, 5, 1]])
+
+      result = Nx.mode(input, axis: 0)
+
+      assert_equal(result, Nx.tensor([2, -1, -6], type: :s32))
+      assert Nx.type(result) == {:s, 32}
+      assert Nx.shape(result) == {3}
+    end
+
+    test "even length" do
+      input = Nx.tensor([[4, -1, 3, 9], [2, 8, -6, 1]])
+
+      result = Nx.mode(input, axis: 1)
+
+      assert_equal(result, Nx.tensor([-1, -6], type: :s32))
+      assert Nx.type(result) == {:s, 32}
+      assert Nx.shape(result) == {2}
+    end
+
+    @tag :f64
+    test "even length floats", %{conformance: opts} do
+      input = Nx.tensor([[4.5, -1.25, 3.0, 9.75], [2.0, 8.5, -6.0, 1.0]], type: :f64)
+
+      result = Nx.mode(input, axis: 1)
+
+      assert_all_close(result, Nx.tensor([-1.25, -6.0], type: :f64), opts)
+      assert Nx.type(result) == {:f, 64}
+      assert Nx.shape(result) == {2}
+    end
+
+    @tag :f32
+    @tag :named_axes
+    test "keeps the reduced axis", %{conformance: opts} do
+      input = Nx.tensor([[1.0, 2.0, 4.0], [2.0, 0.5, 2.0]], names: [:row, :column])
+
+      result = Nx.mode(input, axis: :column, keep_axis: true)
+
+      expected = Nx.tensor([[1.0], [2.0]], type: :f32, names: [:row, :column])
+      assert_all_close(result, expected, opts)
+      assert Nx.type(result) == {:f, 32}
+      assert Nx.shape(result) == {2, 1}
+      assert Nx.names(result) == [:row, :column]
+    end
+
+    @tag :vectorized
+    test "vectorized input" do
+      input = Nx.tensor([[4, -1, 3], [2, 8, -6]]) |> Nx.vectorize(:batch)
+
+      result = Nx.mode(input, axis: 0)
+
+      assert_equal(result, Nx.tensor([-1, -6], type: :s32) |> Nx.vectorize(:batch))
+      assert Nx.type(result) == {:s, 32}
+      assert Nx.shape(result) == {}
+    end
+
+    @tag :f32
+    @tag :jit
+    test "compiled", %{conformance: opts} do
+      input = Nx.tensor([[1.0, 3.0, 2.0], [4.0, -8.0, 0.0]])
+
+      result = Nx.Defn.jit(fn t -> Nx.mode(t, axis: 1) end).(input)
+
+      assert_all_close(result, Nx.tensor([1.0, -8.0], type: :f32), opts)
+      assert Nx.type(result) == {:f, 32}
+      assert Nx.shape(result) == {2}
+    end
+  end
 end
