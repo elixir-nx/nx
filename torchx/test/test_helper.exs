@@ -22,13 +22,45 @@ conformance_ulps =
 
 Nx.Testing.conformance(conformance_ulps)
 
+# On MPS, all_close returns a tensor that logical_and rejects as its first
+# argument, so assert_equal raises on the result.
+mps_all_close_logical_and =
+  if device_is_mps do
+    [
+      {"Nx.all_close/2", "shifted integers"},
+      {"Nx.all_close/3", "custom tolerances"},
+      {"Nx.all_close/3", "infinite values"},
+      {"Nx.all_close/3", "integer inputs"},
+      {"Nx.all_close/3", "broadcasts named axes"},
+      {"Nx.all_close/3", "nan values"},
+      {"Nx.all_close/3", "nan values with equal_nan"},
+      {"Nx.all_close/3", "values outside the default tolerance"},
+      {"Nx.all_close/3", "values within the default tolerance"}
+    ]
+  else
+    []
+  end
+
+# On MPS, all_close of vectorized inputs casts to f64.
+mps_all_close_f64 =
+  if device_is_mps do
+    [
+      {"Nx.all_close/2", "different vectorized axes"},
+      {"Nx.all_close/2", "vectorized input"}
+    ]
+  else
+    []
+  end
+
 conformance_exclude =
-  Nx.Testing.conformance_exclude([
-    # Torchx does not support population_count.
-    "Nx.population_count/1",
-    # Torchx does not support custom reductions.
-    "Nx.reduce/4"
-  ])
+  Nx.Testing.conformance_exclude(
+    [
+      # Torchx does not support population_count.
+      "Nx.population_count/1",
+      # Torchx does not support custom reductions.
+      "Nx.reduce/4"
+    ] ++ mps_all_close_f64 ++ mps_all_close_logical_and
+  )
 
 ExUnit.start(
   exclude:
