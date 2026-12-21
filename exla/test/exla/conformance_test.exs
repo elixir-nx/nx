@@ -4,6 +4,8 @@ defmodule EXLA.ConformanceTest do
     compiler: EXLA,
     exclude: [
       {{{Nx, :cbrt, 1}, "complex scalar"}, "EXLA does not support cbrt for complex"},
+      {{{Nx, :fft, 2}, "Bluestein clause"},
+       "float32 noise in the zero entries exceeds the 1.0e-9 tolerance"},
       {{{Nx, :clip, 3}, "propagates NaN from any argument"}, "EXLA clip does not propagate NaN"},
       {{{Nx, :window_sum, 3}, "computes window scatter min with same padding"},
        "EXLA returns a different window_scatter_min result with same padding"},

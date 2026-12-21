@@ -45,7 +45,8 @@ defmodule Nx.Conformance do
       :arithmetic,
       :window,
       :indexing,
-      :linear
+      :linear,
+      :shape
     ]
   end
 

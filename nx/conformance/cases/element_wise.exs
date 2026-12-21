@@ -1,3 +1,14 @@
+conformance_describe "as_type/2 compiled examples", {Nx, :as_type, 2} do
+  conformance_test "converts tensor type" do
+    assert_conforms(
+      fn t -> Nx.as_type(t, {:f, 32}) end,
+      [Nx.tensor([1, 2, 3])],
+      Nx.tensor([1.0, 2.0, 3.0], type: {:f, 32}),
+      jit: true
+    )
+  end
+end
+
 conformance_describe "exp/1 compiled examples", {Nx, :exp, 1} do
   @tag :s8
   @tag :u8
@@ -341,6 +352,105 @@ conformance_describe "atan2/2 more examples", {Nx, :atan2, 2} do
 
   conformance_test "between scalars" do
     assert_conforms(fn -> Nx.atan2(1, 2) end, [], Nx.tensor(0.4636476))
+  end
+end
+
+conformance_describe "abs/1", {Nx, :abs, 1} do
+  @tag :u8
+  @tag :u16
+  @tag :u32
+  @tag :u64
+  conformance_test "changes nothing for unsigned types" do
+    t = Nx.tensor(10, type: {:u, 8})
+    assert_conforms(fn -> Nx.abs(t) end, [], t)
+
+    t = Nx.tensor(10, type: {:u, 16})
+    assert_conforms(fn -> Nx.abs(t) end, [], t)
+
+    t = Nx.tensor(10, type: {:u, 32})
+    assert_conforms(fn -> Nx.abs(t) end, [], t)
+
+    t = Nx.tensor(10, type: {:u, 64})
+    assert_conforms(fn -> Nx.abs(t) end, [], t)
+  end
+end
+
+conformance_describe "sign/1", {Nx, :sign, 1} do
+  conformance_test "returns NaN for NaN" do
+    assert_conforms(
+      fn -> Nx.sign(Nx.tensor([:nan, -2.0, 0.0, 2.0])) end,
+      [],
+      Nx.tensor([:nan, -1.0, 0.0, 1.0])
+    )
+  end
+end
+
+conformance_describe "as_type/2", {Nx, :as_type, 2} do
+  @tag :c64
+  @tag :c128
+  conformance_test "preserves the imaginary part when casting between :c68 and :c128" do
+    t64 = Nx.tensor(Complex.new(1, 2), type: :c64)
+    t128 = Nx.tensor(Complex.new(1, 2), type: :c128)
+
+    assert_conforms(fn -> Nx.as_type(t128, :c64) end, [], t64)
+    assert_conforms(fn -> Nx.as_type(t64, :c128) end, [], t128)
+  end
+
+  @tag :s8
+  @tag :s16
+  @tag :s32
+  @tag :s64
+  @tag :u8
+  @tag :u16
+  @tag :u32
+  @tag :u64
+  @tag :f32
+  @tag :f64
+  @tag :c64
+  conformance_test "keeps only real part when downcasting complex to real" do
+    z = Complex.new(1, 2)
+    t64 = Nx.tensor(z, type: :c64)
+
+    for type <- [f: 32, f: 64] do
+      assert_conforms(fn -> Nx.as_type(t64, type) end, [], Nx.tensor(z.re, type: type))
+    end
+
+    for type <- [s: 64, s: 32, s: 16, s: 8, u: 64, u: 32, u: 16, u: 8] do
+      assert_conforms(
+        fn -> Nx.as_type(t64, type) end,
+        [],
+        Nx.tensor(trunc(z.re), type: type)
+      )
+    end
+  end
+end
+
+conformance_describe "fft/ifft", {Nx, :fft, 2} do
+  @tag :c64
+  conformance_test "Bluestein clause" do
+    # we need a tensor which isn't a power of 2 and is > than 1024 to actually
+    # validate the bluestein implementation. No doctests check for it.
+    x = Nx.tile(~VEC[1 1 1 0 0 0], [400])
+    x_fft = Nx.fft(x)
+
+    # From numpy we expect the following indices to be the only non-zero values in the tensor
+    non_zero_idx = Nx.tensor([0, 400, 1200, 2000])
+
+    assert_conforms(
+      fn -> Nx.take(x_fft, non_zero_idx) end,
+      [],
+      ~VEC[1200 400-692.820323i 400 400+692.820323i]
+    )
+
+    zeros_check = Nx.indexed_put(x_fft, Nx.new_axis(non_zero_idx, 1), ~VEC[0 0 0 0])
+    zeros = Nx.broadcast(0, x_fft)
+    assert_all_close(Nx.real(zeros_check), zeros, atol: 1.0e-9)
+    assert_all_close(Nx.imag(zeros_check), zeros, atol: 1.0e-9)
+
+    # Because we implement ifft in terms of fft, we'll use the same tensor as validation
+    x_ifft = Nx.ifft(x_fft)
+    assert_all_close(x, Nx.real(x_ifft), atol: 1.0e-8)
+    assert_all_close(zeros, Nx.imag(x_ifft), atol: 1.0e-8)
   end
 end
 
