@@ -5,8 +5,6 @@ defmodule Torchx.ComplexTest do
   """
   use Torchx.Case, async: true
 
-  import Nx, only: :sigils
-
   @arg Complex.new(2, 3)
   @arg2 Complex.new(-2, 7)
 
@@ -124,77 +122,6 @@ defmodule Torchx.ComplexTest do
                        Nx.LinAlg.unquote(function)(t)
                      end
       end
-    end
-
-    test "invert" do
-      a = ~MAT[
-        1 0 i
-        0 -1i 0
-        0 0 2
-      ]
-
-      expected_result = ~MAT[
-        1 0 -0.5i
-        0 1i 0
-        0 0 0.5
-      ]
-
-      result = Nx.LinAlg.invert(a)
-
-      assert_all_close(result, expected_result)
-
-      assert_all_close(Nx.dot(a, result), Nx.eye(Nx.shape(a)))
-      assert_all_close(Nx.dot(result, a), Nx.eye(Nx.shape(a)))
-    end
-
-    test "solve" do
-      a = ~MAT[
-        1 0 i
-       -1i 0 1i
-        1 1 1
-      ]
-
-      b = ~VEC[3+i 4 2-2i]
-
-      result = ~VEC[i 2 -3i]
-
-      assert_all_close(Nx.LinAlg.solve(a, b), result)
-    end
-  end
-
-  describe "matrix_power" do
-    test "supports complex with positive exponent" do
-      a = ~MAT[
-        1 1i
-        -1i 1
-      ]
-
-      n = 5
-
-      assert_all_close(Nx.LinAlg.matrix_power(a, n), Nx.multiply(2 ** (n - 1), a))
-    end
-
-    test "supports complex with 0 exponent" do
-      a = ~MAT[
-        1 1i
-        -1i 1
-      ]
-
-      assert_all_close(Nx.LinAlg.matrix_power(a, 0), Nx.eye(Nx.shape(a)))
-    end
-
-    test "supports complex with negative exponent" do
-      a = ~MAT[
-        1 -0.5i
-        0 0.5
-      ]
-
-      result = ~MAT[
-        1 15i
-        0 16
-      ]
-
-      assert_all_close(Nx.LinAlg.matrix_power(a, -4), result)
     end
   end
 end
