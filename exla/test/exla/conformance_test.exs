@@ -4,6 +4,8 @@ defmodule EXLA.ConformanceTest do
     compiler: EXLA,
     exclude: [
       {{{Nx, :cbrt, 1}, "complex scalar"}, "EXLA does not support cbrt for complex"},
+      {{{Nx.LinAlg, :eigh, 2}, "keeps the eigenvectors orthonormal for larger matrices"},
+       "EXLA eigh leaves an orthogonality error of 2.5e-6 on 32x32 float32 matrices"},
       {{{Nx, :fft, 2}, "Bluestein clause"},
        "float32 noise in the zero entries exceeds the 1.0e-9 tolerance"},
       {{{Nx, :clip, 3}, "propagates NaN from any argument"}, "EXLA clip does not propagate NaN"},
