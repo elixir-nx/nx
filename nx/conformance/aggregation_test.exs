@@ -5,7 +5,114 @@ defmodule Nx.Conformance.AggregationTest do
 
   setup :__conformance__
 
+  describe "Nx.standard_deviation/1" do
+    @tag :f32
+    test "calculates the standard deviation of a tensor", %{conformance: opts} do
+      input = Nx.tensor([[4, 5], [2, 3], [1, 0]])
+
+      result = Nx.standard_deviation(input)
+
+      assert_all_close(result, Nx.tensor(1.707825127659933), opts)
+      assert Nx.type(result) == {:f, 32}
+      assert Nx.shape(result) == {}
+    end
+  end
+
   describe "Nx.standard_deviation/2" do
+    @tag :f32
+    test "uses optional ddof", %{conformance: opts} do
+      input = Nx.tensor([[4, 5], [2, 3], [1, 0]])
+
+      result = Nx.standard_deviation(input, ddof: 1)
+
+      assert_all_close(result, Nx.tensor(1.8708287477493286), opts)
+      assert Nx.type(result) == {:f, 32}
+      assert Nx.shape(result) == {}
+    end
+
+    @tag :f32
+    test "uses optional axes", %{conformance: opts} do
+      input = Nx.tensor([[4, 5], [2, 3], [1, 0]])
+
+      result = Nx.standard_deviation(input, axes: [0])
+
+      assert_all_close(result, Nx.tensor([1.247219204902649, 2.054804801940918]), opts)
+      assert Nx.type(result) == {:f, 32}
+      assert Nx.shape(result) == {2}
+    end
+
+    @tag :f32
+    test "uses optional keep axes", %{conformance: opts} do
+      input = Nx.tensor([[4, 5], [2, 3], [1, 0]])
+
+      result = Nx.standard_deviation(input, keep_axes: true)
+
+      assert_all_close(result, Nx.tensor([[1.7078251838684082]]), opts)
+      assert Nx.type(result) == {:f, 32}
+      assert Nx.shape(result) == {1, 1}
+    end
+
+    @tag :f32
+    test "integers along one axis", %{conformance: opts} do
+      input = Nx.tensor([[1, 2], [10, 20]])
+
+      cases = [
+        {[axes: [0]], Nx.tensor([4.5, 9.0])},
+        {[axes: [1]], Nx.tensor([0.5, 5.0])},
+        {[axes: [1], ddof: 1], Nx.tensor([0.70710677, 7.071068])},
+        {[axes: [0], ddof: 1], Nx.tensor([6.363961, 12.727922])}
+      ]
+
+      for {deviation_opts, expected} <- cases do
+        result = Nx.standard_deviation(input, deviation_opts)
+
+        assert_all_close(result, expected, opts)
+        assert Nx.type(result) == {:f, 32}
+        assert Nx.shape(result) == {2}
+      end
+    end
+
+    @tag :f32
+    test "integers with kept axes", %{conformance: opts} do
+      input = Nx.tensor([[1, 2], [10, 20]])
+
+      result = Nx.standard_deviation(input, keep_axes: true)
+
+      assert_all_close(result, Nx.tensor([[7.628073]]), opts)
+      assert Nx.type(result) == {:f, 32}
+      assert Nx.shape(result) == {1, 1}
+    end
+
+    @tag :f32
+    test "integers over all elements", %{conformance: opts} do
+      input = Nx.tensor([[1, 2], [3, 4]])
+
+      cases = [
+        {[], Nx.tensor(1.118034)},
+        {[ddof: 1], Nx.tensor(1.2909944)}
+      ]
+
+      for {deviation_opts, expected} <- cases do
+        result = Nx.standard_deviation(input, deviation_opts)
+
+        assert_all_close(result, expected, opts)
+        assert Nx.type(result) == {:f, 32}
+        assert Nx.shape(result) == {}
+      end
+    end
+
+    @tag :f32
+    @tag :vectorized
+    test "vectorized integers", %{conformance: opts} do
+      input = Nx.tensor([[1, 2], [0, 4]]) |> Nx.vectorize(:x)
+
+      result = Nx.standard_deviation(input)
+
+      assert_all_close(result, Nx.tensor([0.5, 2.0]) |> Nx.vectorize(:x), opts)
+      assert Nx.type(result) == {:f, 32}
+      assert Nx.shape(result) == {}
+    end
+
     @tag :f64
     test "sample deviation", %{conformance: opts} do
       input = Nx.tensor([1.25, -2.0, 4.5, 6.0], type: :f64)
@@ -1609,6 +1716,825 @@ defmodule Nx.Conformance.AggregationTest do
       assert_all_close(result, Nx.tensor([12.0, 15.0, 18.0, 21.0], type: :f32), opts)
       assert Nx.type(result) == {:f, 32}
       assert Nx.shape(result) == {4}
+    end
+  end
+
+  describe "Nx.variance/1" do
+    @tag :f32
+    test "calculates variance of a tensor", %{conformance: opts} do
+      input = Nx.tensor([[4, 5], [2, 3], [1, 0]])
+
+      result = Nx.variance(input)
+
+      assert_all_close(result, Nx.tensor(2.9166667461395264), opts)
+      assert Nx.type(result) == {:f, 32}
+      assert Nx.shape(result) == {}
+    end
+
+    @tag :f32
+    test "integer matrix", %{conformance: opts} do
+      input = Nx.tensor([[1, 2], [3, 4]])
+
+      result = Nx.variance(input)
+
+      assert_all_close(result, Nx.tensor(1.25), opts)
+      assert Nx.type(result) == {:f, 32}
+      assert Nx.shape(result) == {}
+    end
+  end
+
+  describe "Nx.variance/2" do
+    @tag :f32
+    test "uses optional ddof", %{conformance: opts} do
+      input = Nx.tensor([[4, 5], [2, 3], [1, 0]])
+
+      result = Nx.variance(input, ddof: 1)
+
+      assert_all_close(result, Nx.tensor(3.5), opts)
+      assert Nx.type(result) == {:f, 32}
+      assert Nx.shape(result) == {}
+    end
+
+    @tag :f32
+    @tag :named_axes
+    test "uses optional axes", %{conformance: opts} do
+      input = Nx.tensor([[4, 5], [2, 3], [1, 0]], names: [:x, :y])
+
+      result = Nx.variance(input, axes: [:x])
+
+      assert_all_close(
+        result,
+        Nx.tensor([1.5555557012557983, 4.222222328186035], names: [:y]),
+        opts
+      )
+
+      assert Nx.type(result) == {:f, 32}
+      assert Nx.shape(result) == {2}
+      assert Nx.names(result) == [:y]
+
+      result = Nx.variance(input, axes: [:y])
+
+      assert_all_close(result, Nx.tensor([0.25, 0.25, 0.25], names: [:x]), opts)
+      assert Nx.type(result) == {:f, 32}
+      assert Nx.shape(result) == {3}
+      assert Nx.names(result) == [:x]
+    end
+
+    @tag :f32
+    test "uses optional keep axes", %{conformance: opts} do
+      input = Nx.tensor([[4, 5], [2, 3], [1, 0]])
+
+      result = Nx.variance(input, keep_axes: true)
+
+      assert_all_close(result, Nx.tensor([[2.9166667461395264]]), opts)
+      assert Nx.type(result) == {:f, 32}
+      assert Nx.shape(result) == {1, 1}
+    end
+
+    @tag :f32
+    test "integers along one axis", %{conformance: opts} do
+      input = Nx.tensor([[1, 2], [3, 4]])
+
+      cases = [
+        {[axes: [0]], Nx.tensor([1.0, 1.0])},
+        {[axes: [1]], Nx.tensor([0.25, 0.25])},
+        {[axes: [0], ddof: 1], Nx.tensor([2.0, 2.0])},
+        {[axes: [1], ddof: 1], Nx.tensor([0.5, 0.5])}
+      ]
+
+      for {variance_opts, expected} <- cases do
+        result = Nx.variance(input, variance_opts)
+
+        assert_all_close(result, expected, opts)
+        assert Nx.type(result) == {:f, 32}
+        assert Nx.shape(result) == {2}
+      end
+    end
+
+    @tag :f32
+    test "integers with kept axes", %{conformance: opts} do
+      input = Nx.tensor([[1, 2], [3, 4]])
+
+      result = Nx.variance(input, axes: [1], keep_axes: true)
+
+      assert_all_close(result, Nx.tensor([[0.25], [0.25]]), opts)
+      assert Nx.type(result) == {:f, 32}
+      assert Nx.shape(result) == {2, 1}
+    end
+
+    @tag :f32
+    test "inexact result with ddof", %{conformance: opts} do
+      input = Nx.tensor([[1, 2], [3, 4]])
+
+      result = Nx.variance(input, ddof: 1)
+
+      assert_all_close(result, Nx.tensor(1.6666666), opts)
+      assert Nx.type(result) == {:f, 32}
+      assert Nx.shape(result) == {}
+    end
+
+    @tag :f32
+    @tag :vectorized
+    test "vectorized integers", %{conformance: opts} do
+      input = Nx.tensor([[1, 2], [0, 4]]) |> Nx.vectorize(:x)
+
+      result = Nx.variance(input)
+
+      assert_all_close(result, Nx.tensor([0.25, 4.0]) |> Nx.vectorize(:x), opts)
+      assert Nx.type(result) == {:f, 32}
+      assert Nx.shape(result) == {}
+    end
+
+    @tag :f64
+    test "sample variance", %{conformance: opts} do
+      input = Nx.tensor([1.25, -2.0, 4.5, 6.0], type: :f64)
+
+      result = Nx.variance(input, ddof: 1)
+
+      assert_all_close(result, Nx.tensor(12.682291666666666, type: :f64), opts)
+      assert Nx.type(result) == {:f, 64}
+      assert Nx.shape(result) == {}
+    end
+
+    @tag :f32
+    test "population variance", %{conformance: opts} do
+      input = Nx.tensor([[1.0, 3.0], [4.0, 8.0]])
+
+      result = Nx.variance(input, [])
+
+      assert_all_close(result, Nx.tensor(6.5, type: :f32), opts)
+      assert Nx.type(result) == {:f, 32}
+      assert Nx.shape(result) == {}
+    end
+
+    @tag :f32
+    test "promotes integers to floats", %{conformance: opts} do
+      input = Nx.tensor([[1, 2, 4], [7, 8, 10]])
+
+      result = Nx.variance(input, axes: [1], ddof: 2)
+
+      assert_all_close(result, Nx.tensor([4.666667, 4.6666665], type: :f32), opts)
+      assert Nx.type(result) == {:f, 32}
+      assert Nx.shape(result) == {2}
+    end
+
+    @tag :f32
+    @tag :named_axes
+    test "keeps the reduced axes", %{conformance: opts} do
+      input = Nx.iota({2, 3, 2}, type: :f32, names: [:batch, :row, :column])
+
+      result = Nx.variance(input, axes: [:batch, :column], keep_axes: true)
+
+      expected = Nx.tensor([[[9.25], [9.25], [9.25]]], type: :f32, names: [:batch, :row, :column])
+      assert_all_close(result, expected, opts)
+      assert Nx.type(result) == {:f, 32}
+      assert Nx.shape(result) == {1, 3, 1}
+      assert Nx.names(result) == [:batch, :row, :column]
+    end
+
+    @tag :f32
+    @tag :vectorized
+    test "vectorized input", %{conformance: opts} do
+      input = Nx.tensor([[1.0, 3.0], [4.0, 8.0]]) |> Nx.vectorize(:batch)
+
+      result = Nx.variance(input, ddof: 1)
+
+      assert_all_close(result, Nx.tensor([2.0, 8.0], type: :f32) |> Nx.vectorize(:batch), opts)
+      assert Nx.type(result) == {:f, 32}
+      assert Nx.shape(result) == {}
+    end
+
+    @tag :f32
+    @tag :jit
+    test "small spread around a large mean", %{conformance: opts} do
+      input = Nx.tensor([20_000.0, 20_000.0, 20_000.0, 20_004.0])
+
+      result = Nx.Defn.jit(&Nx.variance(&1, [])).(input)
+
+      assert_all_close(result, Nx.tensor(3.0, type: :f32), opts)
+      assert Nx.type(result) == {:f, 32}
+      assert Nx.shape(result) == {}
+    end
+  end
+
+  describe "Nx.covariance/1" do
+    @tag :f32
+    test "calculates the covariance of a tensor", %{conformance: opts} do
+      input = Nx.tensor([[4, 5], [2, 3], [1, 0]])
+
+      result = Nx.covariance(input)
+
+      expected =
+        Nx.tensor([
+          [1.5555554628372192, 2.444444417953491],
+          [2.444444417953491, 4.222222328186035]
+        ])
+
+      assert_all_close(result, expected, opts)
+      assert Nx.type(result) == {:f, 32}
+      assert Nx.shape(result) == {2, 2}
+    end
+
+    @tag :f32
+    test "with tensor batch", %{conformance: opts} do
+      input = Nx.tensor([[[4, 5], [2, 3], [1, 0]], [[10, 11], [8, 9], [7, 6]]])
+
+      result = Nx.covariance(input)
+
+      matrix = [
+        [1.5555554628372192, 2.444444417953491],
+        [2.444444417953491, 4.222222328186035]
+      ]
+
+      assert_all_close(result, Nx.tensor([matrix, matrix]), opts)
+      assert Nx.type(result) == {:f, 32}
+      assert Nx.shape(result) == {2, 2, 2}
+    end
+  end
+
+  describe "Nx.covariance/2" do
+    @tag :f32
+    test "with mean", %{conformance: opts} do
+      input = Nx.tensor([[4, 5], [2, 3], [1, 0]])
+      mean = Nx.tensor([3, 2])
+
+      result = Nx.covariance(input, mean)
+
+      expected = Nx.tensor([[2.0, 2.0], [2.0, 4.666666507720947]])
+      assert_all_close(result, expected, opts)
+      assert Nx.type(result) == {:f, 32}
+      assert Nx.shape(result) == {2, 2}
+    end
+
+    @tag :f32
+    test "with mean batch", %{conformance: opts} do
+      input = Nx.tensor([[4, 5], [2, 3], [1, 0]])
+      mean = Nx.tensor([[3, 2], [2, 3]])
+
+      result = Nx.covariance(input, mean)
+
+      expected =
+        Nx.tensor([
+          [
+            [2.0, 2.0],
+            [2.0, 4.666666507720947]
+          ],
+          [
+            [1.6666666269302368, 2.3333332538604736],
+            [2.3333332538604736, 4.333333492279053]
+          ]
+        ])
+
+      assert_all_close(result, expected, opts)
+      assert Nx.type(result) == {:f, 32}
+      assert Nx.shape(result) == {2, 2, 2}
+    end
+
+    @tag :f32
+    test "uses optional ddof", %{conformance: opts} do
+      input = Nx.tensor([[4, 5], [2, 3], [1, 0]])
+
+      result = Nx.covariance(input, ddof: 1)
+
+      expected =
+        Nx.tensor([
+          [2.3333332538604736, 3.6666667461395264],
+          [3.6666667461395264, 6.333333492279053]
+        ])
+
+      assert_all_close(result, expected, opts)
+      assert Nx.type(result) == {:f, 32}
+      assert Nx.shape(result) == {2, 2}
+    end
+
+    @tag :f32
+    test "population covariance", %{conformance: opts} do
+      input = Nx.tensor([[1.0, 2.5], [3.0, 4.0], [5.5, 6.0]])
+
+      result = Nx.covariance(input, [])
+
+      expected = Nx.tensor([[3.388889, 2.6388888], [2.6388888, 2.0555556]], type: :f32)
+      assert_all_close(result, expected, opts)
+      assert Nx.type(result) == {:f, 32}
+      assert Nx.shape(result) == {2, 2}
+    end
+
+    @tag :f64
+    test "sample covariance", %{conformance: opts} do
+      input = Nx.tensor([[1.0, 2.5], [3.0, 4.0], [5.5, 6.0]], type: :f64)
+
+      result = Nx.covariance(input, ddof: 1)
+
+      expected =
+        Nx.tensor(
+          [[5.083333333333334, 3.9583333333333335], [3.9583333333333335, 3.083333333333333]],
+          type: :f64
+        )
+
+      assert_all_close(result, expected, opts)
+      assert Nx.type(result) == {:f, 64}
+      assert Nx.shape(result) == {2, 2}
+    end
+
+    @tag :f32
+    test "promotes integers to floats", %{conformance: opts} do
+      input = Nx.tensor([[1, 2], [3, 4], [5, 7]])
+
+      result = Nx.covariance(input, [])
+
+      expected = Nx.tensor([[2.6666667, 3.3333333], [3.3333333, 4.2222223]], type: :f32)
+      assert_all_close(result, expected, opts)
+      assert Nx.type(result) == {:f, 32}
+      assert Nx.shape(result) == {2, 2}
+    end
+
+    @tag :f32
+    test "batched input", %{conformance: opts} do
+      input = Nx.iota({2, 3, 2}, type: :f32) |> Nx.pow(2)
+
+      result = Nx.covariance(input, [])
+
+      expected =
+        Nx.tensor(
+          [
+            [[46.222225, 67.55556], [67.55556, 99.55555]],
+            [[686.2222, 771.5556], [771.5556, 867.5556]]
+          ],
+          type: :f32
+        )
+
+      assert_all_close(result, expected, opts)
+      assert Nx.type(result) == {:f, 32}
+      assert Nx.shape(result) == {2, 2, 2}
+    end
+
+    @tag :complex
+    test "complex values", %{conformance: opts} do
+      input = Nx.tensor([[Complex.new(1, 1), 2], [3, Complex.new(0, -2)], [4, 1]])
+
+      result = Nx.covariance(input, [])
+
+      expected =
+        Nx.tensor(
+          [
+            [Complex.new(1.7777778, 0.0), Complex.new(-0.44444445, -0.5555555)],
+            [Complex.new(-0.44444445, 0.5555555), Complex.new(1.5555555, 0.0)]
+          ],
+          type: :c64
+        )
+
+      assert_all_close(result, expected, opts)
+      assert Nx.type(result) == {:c, 64}
+      assert Nx.shape(result) == {2, 2}
+    end
+  end
+
+  describe "Nx.covariance/3" do
+    @tag :f32
+    test "supplied mean", %{conformance: opts} do
+      input = Nx.tensor([[1.0, 2.5], [3.0, 4.0], [5.5, 6.0]])
+      mean = Nx.tensor([4.0, 3.0])
+
+      result = Nx.covariance(input, mean, [])
+
+      expected = Nx.tensor([[4.0833335, 1.6666666], [1.6666666, 3.4166667]], type: :f32)
+      assert_all_close(result, expected, opts)
+      assert Nx.type(result) == {:f, 32}
+      assert Nx.shape(result) == {2, 2}
+    end
+
+    @tag :f32
+    test "supplied mean with ddof", %{conformance: opts} do
+      input = Nx.tensor([[1.0, 2.5], [3.0, 4.0], [5.5, 6.0]])
+      mean = Nx.tensor([4.0, 3.0])
+
+      result = Nx.covariance(input, mean, ddof: 1)
+
+      assert_all_close(result, Nx.tensor([[6.125, 2.5], [2.5, 5.125]], type: :f32), opts)
+      assert Nx.type(result) == {:f, 32}
+      assert Nx.shape(result) == {2, 2}
+    end
+
+    @tag :f32
+    test "mean broadcast over the batch", %{conformance: opts} do
+      input = Nx.iota({2, 3, 2}, type: :f32) |> Nx.pow(2)
+      mean = Nx.tensor([4.0, 3.0])
+
+      result = Nx.covariance(input, mean, [])
+
+      expected =
+        Nx.tensor(
+          [
+            [[53.333332, 90.666664], [90.666664, 174.66667]],
+            [[4613.3335, 5826.6665], [5826.6665, 7374.6665]]
+          ],
+          type: :f32
+        )
+
+      assert_all_close(result, expected, opts)
+      assert Nx.type(result) == {:f, 32}
+      assert Nx.shape(result) == {2, 2, 2}
+    end
+
+    @tag :f32
+    @tag :jit
+    test "compiled", %{conformance: opts} do
+      input = Nx.tensor([[1.0, 2.5], [3.0, 4.0], [5.5, 6.0]])
+      mean = Nx.tensor([4.0, 3.0])
+
+      result = Nx.Defn.jit(fn t, m -> Nx.covariance(t, m, ddof: 1) end).(input, mean)
+
+      assert_all_close(result, Nx.tensor([[6.125, 2.5], [2.5, 5.125]], type: :f32), opts)
+      assert Nx.type(result) == {:f, 32}
+      assert Nx.shape(result) == {2, 2}
+    end
+  end
+
+  describe "Nx.weighted_mean/2" do
+    @tag :f32
+    test "scalars", %{conformance: opts} do
+      result = Nx.weighted_mean(Nx.tensor(42), Nx.tensor(2))
+
+      assert_all_close(result, Nx.tensor(42.0), opts)
+      assert Nx.type(result) == {:f, 32}
+      assert Nx.shape(result) == {}
+    end
+
+    @tag :f32
+    test "inexact result", %{conformance: opts} do
+      result = Nx.weighted_mean(Nx.tensor([1, 2, 3]), Nx.tensor([3, 2, 1]))
+
+      assert_all_close(result, Nx.tensor(1.6666666), opts)
+      assert Nx.type(result) == {:f, 32}
+      assert Nx.shape(result) == {}
+    end
+
+    @tag :f32
+    @tag :vectorized
+    test "vectorized integer input and weights", %{conformance: opts} do
+      input = Nx.tensor([[1, 2, 3], [1, 1, 1]]) |> Nx.vectorize(:x)
+      weights = Nx.tensor([[1, 1, 1], [0, 0, 1]]) |> Nx.vectorize(:y)
+
+      result = Nx.weighted_mean(input, weights)
+
+      expected = Nx.tensor([[2.0, 3.0], [1.0, 1.0]]) |> Nx.vectorize([:x, :y])
+      assert_all_close(result, expected, opts)
+      assert Nx.type(result) == {:f, 32}
+      assert Nx.shape(result) == {}
+    end
+  end
+
+  describe "Nx.weighted_mean/3" do
+    @tag :f32
+    test "shape of input differs from shape of weights", %{conformance: opts} do
+      input = Nx.iota({4, 6})
+      weights = Nx.tensor([1, 2, 3, 4])
+
+      result = Nx.weighted_mean(input, weights, axes: [0])
+
+      assert_all_close(result, Nx.tensor([12.0, 13.0, 14.0, 15.0, 16.0, 17.0]), opts)
+      assert Nx.type(result) == {:f, 32}
+      assert Nx.shape(result) == {6}
+    end
+
+    @tag :f32
+    @tag :named_axes
+    test "integers along a named axis", %{conformance: opts} do
+      input = Nx.tensor([1, 2, 3], names: [:x])
+
+      result = Nx.weighted_mean(input, Nx.tensor([4, 5, 6]), axes: [0])
+
+      assert_all_close(result, Nx.tensor(2.1333334), opts)
+      assert Nx.type(result) == {:f, 32}
+      assert Nx.shape(result) == {}
+    end
+
+    @tag :u8
+    @tag :named_axes
+    test "unsigned integers", %{conformance: opts} do
+      input = Nx.tensor([1, 2, 3], type: :u8, names: [:x])
+
+      result = Nx.weighted_mean(input, Nx.tensor([1, 3, 5]), axes: [:x])
+
+      assert_all_close(result, Nx.tensor(2.4444444), opts)
+      assert Nx.type(result) == {:f, 32}
+      assert Nx.shape(result) == {}
+    end
+
+    @tag :f32
+    test "integer weights over an axis", %{conformance: opts} do
+      result = Nx.weighted_mean(Nx.iota({3, 4}), Nx.tensor([1, 2, 3, 4]), axes: [1])
+
+      assert_all_close(result, Nx.tensor([2.0, 6.0, 10.0]), opts)
+      assert Nx.type(result) == {:f, 32}
+      assert Nx.shape(result) == {3}
+    end
+
+    @tag :f32
+    test "weights over two axes", %{conformance: opts} do
+      result = Nx.weighted_mean(Nx.iota({2, 4, 4, 1}), Nx.broadcast(2, {4, 4}), axes: [1, 2])
+
+      assert_all_close(result, Nx.tensor([[7.5], [23.5]]), opts)
+      assert Nx.type(result) == {:f, 32}
+      assert Nx.shape(result) == {2, 1}
+    end
+
+    @tag :f32
+    @tag :named_axes
+    test "negative axis with kept axes", %{conformance: opts} do
+      input = Nx.tensor(Nx.iota({2, 2, 3}), names: [:x, :y, :z])
+      weights = Nx.tensor([[[0, 1, 2], [1, 1, 0]], [[-1, 1, -1], [1, 1, -1]]])
+
+      result = Nx.weighted_mean(input, weights, axes: [-1], keep_axes: true)
+
+      expected = Nx.tensor([[[1.6666666], [3.5]], [[7.0], [8.0]]], names: [:x, :y, :z])
+      assert_all_close(result, expected, opts)
+      assert Nx.type(result) == {:f, 32}
+      assert Nx.shape(result) == {2, 2, 1}
+      assert Nx.names(result) == [:x, :y, :z]
+    end
+
+    @tag :f32
+    test "weights with the input shape", %{conformance: opts} do
+      input = Nx.tensor([[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]])
+      weights = Nx.tensor([[0.5, 1.0, 0.0], [2.0, 1.0, 3.0]])
+
+      result = Nx.weighted_mean(input, weights, [])
+
+      assert_all_close(result, Nx.tensor(4.4666667, type: :f32), opts)
+      assert Nx.type(result) == {:f, 32}
+      assert Nx.shape(result) == {}
+    end
+
+    @tag :f32
+    test "promotes integers to floats", %{conformance: opts} do
+      input = Nx.tensor([[1, 2, 3], [4, 5, 6]])
+      weights = Nx.tensor([[1, 1, 0], [2, 1, 3]])
+
+      result = Nx.weighted_mean(input, weights, axes: [1])
+
+      assert_all_close(result, Nx.tensor([1.5, 5.1666665], type: :f32), opts)
+      assert Nx.type(result) == {:f, 32}
+      assert Nx.shape(result) == {2}
+    end
+
+    @tag :f32
+    test "broadcasts weights over the other axes", %{conformance: opts} do
+      input = Nx.iota({2, 3, 2}, type: :f32)
+      weights = Nx.tensor([1.0, 0.5, 3.0])
+
+      result = Nx.weighted_mean(input, weights, axes: [1])
+
+      expected = Nx.tensor([[2.8888888, 3.8888888], [8.888889, 9.888889]], type: :f32)
+      assert_all_close(result, expected, opts)
+      assert Nx.type(result) == {:f, 32}
+      assert Nx.shape(result) == {2, 2}
+    end
+
+    @tag :f32
+    @tag :named_axes
+    test "keeps the reduced axis", %{conformance: opts} do
+      input = Nx.iota({2, 2, 3}, type: :f32, names: [:x, :y, :z])
+      weights = Nx.tensor([[[0, 1, 2], [1, 1, 0]], [[-1, 1, -1], [1, 1, -1]]], type: :f32)
+
+      result = Nx.weighted_mean(input, weights, axes: [:z], keep_axes: true)
+
+      expected =
+        Nx.tensor([[[1.6666666], [3.5]], [[7.0], [8.0]]], type: :f32, names: [:x, :y, :z])
+
+      assert_all_close(result, expected, opts)
+      assert Nx.type(result) == {:f, 32}
+      assert Nx.shape(result) == {2, 2, 1}
+      assert Nx.names(result) == [:x, :y, :z]
+    end
+
+    @tag :f32
+    @tag :vectorized
+    test "vectorized input and weights", %{conformance: opts} do
+      input = Nx.tensor([[1.0, 2.0, 3.0], [1.0, 1.0, 1.0]]) |> Nx.vectorize(:x)
+      weights = Nx.tensor([[1.0, 1.0, 1.0], [0.0, 0.0, 1.0]]) |> Nx.vectorize(:y)
+
+      result = Nx.weighted_mean(input, weights, [])
+
+      expected =
+        Nx.tensor([[2.0, 3.0], [1.0, 1.0]], type: :f32)
+        |> Nx.vectorize(:x)
+        |> Nx.vectorize(:y)
+
+      assert_all_close(result, expected, opts)
+      assert Nx.type(result) == {:f, 32}
+      assert Nx.shape(result) == {}
+    end
+
+    @tag :f32
+    @tag :jit
+    test "compiled", %{conformance: opts} do
+      input = Nx.tensor([[1.0, 2.0], [3.0, 4.0]])
+      weights = Nx.tensor([[1.0, 0.5], [0.25, 2.0]])
+
+      result = Nx.Defn.jit(fn t, w -> Nx.weighted_mean(t, w, axes: [0]) end).(input, weights)
+
+      assert_all_close(result, Nx.tensor([1.4, 3.6], type: :f32), opts)
+      assert Nx.type(result) == {:f, 32}
+      assert Nx.shape(result) == {2}
+    end
+  end
+
+  describe "Nx.logsumexp/2" do
+    @tag :f32
+    test "removes the right axes", %{conformance: opts} do
+      input = Nx.tensor([[[11.0], [12.0], [13.0]]])
+
+      result = Nx.logsumexp(input, axes: [0])
+
+      assert_all_close(result, Nx.tensor([[11.0], [12.0], [13.0]]), opts)
+      assert Nx.type(result) == {:f, 32}
+      assert Nx.shape(result) == {3, 1}
+
+      result = Nx.logsumexp(input, axes: [2])
+
+      assert_all_close(result, Nx.tensor([[11.0, 12.0, 13.0]]), opts)
+      assert Nx.type(result) == {:f, 32}
+      assert Nx.shape(result) == {1, 3}
+    end
+
+    @tag :f32
+    @tag :nan_inf
+    test "works with infinities", %{conformance: opts} do
+      input =
+        Nx.tensor([
+          [:infinity, :infinity, :infinity],
+          [:infinity, :infinity, :neg_infinity],
+          [:infinity, :infinity, 0.0],
+          [:infinity, :neg_infinity, :infinity],
+          [:infinity, :neg_infinity, :neg_infinity],
+          [:infinity, :neg_infinity, 0.0],
+          [:infinity, 0.0, :infinity],
+          [:infinity, 0.0, :neg_infinity],
+          [:infinity, 0.0, 0.0],
+          [:neg_infinity, :infinity, :infinity],
+          [:neg_infinity, :infinity, :neg_infinity],
+          [:neg_infinity, :infinity, 0.0],
+          [:neg_infinity, :neg_infinity, :infinity],
+          [:neg_infinity, :neg_infinity, :neg_infinity],
+          [:neg_infinity, :neg_infinity, 0.0],
+          [:neg_infinity, 0.0, :infinity],
+          [:neg_infinity, 0.0, :neg_infinity],
+          [:neg_infinity, 0.0, 0.0],
+          [0.0, :infinity, :infinity],
+          [0.0, :infinity, :neg_infinity],
+          [0.0, :infinity, 0.0],
+          [0.0, :neg_infinity, :infinity],
+          [0.0, :neg_infinity, :neg_infinity],
+          [0.0, :neg_infinity, 0.0],
+          [0.0, 0.0, :infinity],
+          [0.0, 0.0, :neg_infinity]
+        ])
+
+      result = Nx.logsumexp(input, axes: [1])
+
+      expected =
+        Nx.tensor([
+          :infinity,
+          :infinity,
+          :infinity,
+          :infinity,
+          :infinity,
+          :infinity,
+          :infinity,
+          :infinity,
+          :infinity,
+          :infinity,
+          :infinity,
+          :infinity,
+          :infinity,
+          :neg_infinity,
+          0.0,
+          :infinity,
+          0.0,
+          0.6931471824645996,
+          :infinity,
+          :infinity,
+          :infinity,
+          :infinity,
+          0.0,
+          0.6931471824645996,
+          :infinity,
+          0.6931471824645996
+        ])
+
+      assert_all_close(result, expected, opts)
+      assert Nx.type(result) == {:f, 32}
+      assert Nx.shape(result) == {26}
+    end
+
+    @tag :f32
+    test "exp scaling factor as a tensor", %{conformance: opts} do
+      input = Nx.tensor([1, 2, 3, 4, 5, 6])
+      scaling_factor = Nx.tensor([-1, -1, -1, 1, 1, 1])
+
+      result = Nx.logsumexp(input, exp_scaling_factor: scaling_factor)
+
+      assert_all_close(result, Nx.tensor(6.356537, type: :f32), opts)
+      assert Nx.type(result) == {:f, 32}
+      assert Nx.shape(result) == {}
+    end
+
+    @tag :f32
+    test "all elements", %{conformance: opts} do
+      input = Nx.tensor([[1.0, 2.0], [3.0, 4.0], [5.0, 6.0]])
+
+      result = Nx.logsumexp(input, [])
+
+      assert_all_close(result, Nx.tensor(6.4561934, type: :f32), opts)
+      assert Nx.type(result) == {:f, 32}
+      assert Nx.shape(result) == {}
+    end
+
+    @tag :f32
+    test "promotes integers to floats", %{conformance: opts} do
+      input = Nx.tensor([[1, 2], [3, 4], [5, 6]])
+
+      result = Nx.logsumexp(input, axes: [0])
+
+      assert_all_close(result, Nx.tensor([5.1429315, 6.1429315], type: :f32), opts)
+      assert Nx.type(result) == {:f, 32}
+      assert Nx.shape(result) == {2}
+    end
+
+    @tag :f32
+    test "large inputs", %{conformance: opts} do
+      input = Nx.tensor([[1000.0, 1001.0], [-1000.0, -1001.0]])
+
+      result = Nx.logsumexp(input, axes: [1])
+
+      assert_all_close(result, Nx.tensor([1001.31323, -999.68677], type: :f32), opts)
+      assert Nx.type(result) == {:f, 32}
+      assert Nx.shape(result) == {2}
+    end
+
+    @tag :f32
+    test "exp scaling factor", %{conformance: opts} do
+      input = Nx.tensor([[1.0, 2.0], [3.0, 4.0]])
+
+      result = Nx.logsumexp(input, axes: [1], exp_scaling_factor: 0.5)
+
+      assert_all_close(result, Nx.tensor([1.6201144, 3.6201146], type: :f32), opts)
+      assert Nx.type(result) == {:f, 32}
+      assert Nx.shape(result) == {2}
+    end
+
+    @tag :f32
+    @tag :nan_inf
+    test "negative infinity", %{conformance: opts} do
+      input = Nx.tensor([[:neg_infinity, :neg_infinity], [0.0, :neg_infinity]])
+
+      result = Nx.logsumexp(input, axes: [1])
+
+      assert_all_close(result, Nx.tensor([:neg_infinity, 0.0], type: :f32), opts)
+      assert Nx.type(result) == {:f, 32}
+      assert Nx.shape(result) == {2}
+    end
+
+    @tag :f32
+    @tag :named_axes
+    test "keeps the reduced axes", %{conformance: opts} do
+      input = Nx.iota({2, 2, 2}, type: :f32, names: [:x, :y, :z])
+
+      result = Nx.logsumexp(input, axes: [:x, :z], keep_axes: true)
+
+      expected = Nx.tensor([[[5.3314114], [7.3314114]]], type: :f32, names: [:x, :y, :z])
+      assert_all_close(result, expected, opts)
+      assert Nx.type(result) == {:f, 32}
+      assert Nx.shape(result) == {1, 2, 1}
+      assert Nx.names(result) == [:x, :y, :z]
+    end
+
+    @tag :f32
+    @tag :vectorized
+    test "vectorized input", %{conformance: opts} do
+      input = Nx.tensor([[1.0, 2.0], [3.0, 4.0], [5.0, 6.0]]) |> Nx.vectorize(:x)
+
+      result = Nx.logsumexp(input, axes: [0], keep_axes: true)
+
+      expected =
+        Nx.tensor([[2.3132617], [4.3132615], [6.3132615]], type: :f32) |> Nx.vectorize(:x)
+
+      assert_all_close(result, expected, opts)
+      assert Nx.type(result) == {:f, 32}
+      assert Nx.shape(result) == {1}
+    end
+
+    @tag :f32
+    @tag :jit
+    test "compiled", %{conformance: opts} do
+      input = Nx.tensor([[1.0, 2.0], [3.0, 4.0]])
+
+      result = Nx.Defn.jit(fn t -> Nx.logsumexp(t, axes: [0]) end).(input)
+
+      assert_all_close(result, Nx.tensor([3.126928, 4.126928], type: :f32), opts)
+      assert Nx.type(result) == {:f, 32}
+      assert Nx.shape(result) == {2}
     end
   end
 end
