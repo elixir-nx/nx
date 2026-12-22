@@ -1234,6 +1234,66 @@ defmodule NxTest do
       assert_equal(Nx.window_scatter_min(t, source, 0, {2}, strides: [2]), expected)
     end
 
+    test "window scatter max and min compare and add in the input type" do
+      init = Nx.tensor(0.0, type: :f64)
+      source = Nx.tensor([1.0], type: :f64)
+      first = Nx.tensor([1.0, 0.0], type: :f64)
+
+      t = Nx.tensor([1.0000000001, 1.0], type: :f64)
+      assert_equal(Nx.window_scatter_max(t, source, init, {2}), first)
+
+      t = Nx.tensor([1.0, 1.000000000001], type: :f64)
+      assert_equal(Nx.window_scatter_min(t, source, init, {2}), first)
+
+      t = Nx.tensor([2.0, 1.0], type: :f64)
+      source = Nx.tensor([1.0000000001], type: :f64)
+
+      assert_equal(
+        Nx.window_scatter_max(t, source, init, {2}),
+        Nx.tensor([1.0000000001, 0.0], type: :f64)
+      )
+
+      # Integers above 2^53 do not fit in a float
+      for type <- [:s64, :u64] do
+        t = Nx.tensor([9_007_199_254_740_993, 9_007_199_254_740_992], type: type)
+        source = Nx.tensor([9_007_199_254_740_993], type: type)
+        init = Nx.tensor(0, type: type)
+
+        assert_equal(
+          Nx.window_scatter_max(t, source, init, {2}),
+          Nx.tensor([9_007_199_254_740_993, 0], type: type)
+        )
+
+        assert_equal(
+          Nx.window_scatter_min(t, source, init, {2}),
+          Nx.tensor([0, 9_007_199_254_740_993], type: type)
+        )
+      end
+    end
+
+    test "window scatter max and min reject a complex tensor" do
+      t = Nx.tensor([Complex.new(1, 2), Complex.new(2, 1)])
+      source = Nx.tensor([1.0])
+
+      assert_raise ArgumentError,
+                   "Nx.window_scatter_max/5 does not support complex inputs",
+                   fn -> Nx.window_scatter_max(t, source, 0.0, {2}) end
+
+      assert_raise ArgumentError,
+                   "Nx.window_scatter_min/5 does not support complex inputs",
+                   fn -> Nx.window_scatter_min(t, source, 0.0, {2}) end
+    end
+
+    test "gradients of window max and min pick the f64 extreme" do
+      expected = Nx.tensor([1.0, 0.0], type: :f64)
+
+      t = Nx.tensor([1.0000000001, 1.0], type: :f64)
+      assert_equal(Nx.Defn.grad(t, &Nx.sum(Nx.window_max(&1, {2}))), expected)
+
+      t = Nx.tensor([1.0, 1.000000000001], type: :f64)
+      assert_equal(Nx.Defn.grad(t, &Nx.sum(Nx.window_min(&1, {2}))), expected)
+    end
+
     test "computes window scatter max with f64" do
       t = Nx.iota({6}, type: :f64)
       s = Nx.iota({3}, type: :f64)

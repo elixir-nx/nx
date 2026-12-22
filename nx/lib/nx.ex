@@ -8030,6 +8030,7 @@ defmodule Nx do
     end
 
     output_type = Nx.Type.merge(source_type, value_type)
+    Nx.Shared.raise_complex_not_supported(tensor.type, :window_scatter_max, 5)
     Nx.Shared.raise_complex_not_supported(output_type, :window_scatter_max, 5)
 
     padding_config = List.duplicate({0, 0}, offset) ++ padding_config
@@ -8194,6 +8195,7 @@ defmodule Nx do
     end
 
     output_type = Nx.Type.merge(source_type, value_type)
+    Nx.Shared.raise_complex_not_supported(tensor.type, :window_scatter_min, 5)
     Nx.Shared.raise_complex_not_supported(output_type, :window_scatter_min, 5)
 
     padding_config = List.duplicate({0, 0}, offset) ++ padding_config
