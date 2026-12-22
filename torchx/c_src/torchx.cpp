@@ -12,6 +12,7 @@
 #include "torchx_nif_util.h"
 #include <cstring>
 #include <iostream>
+#include <mutex>
 #include <numeric>
 #include <stdexcept>
 #include <variant>
@@ -40,13 +41,32 @@ FINE_RESOURCE(TorchTensor);
                              " failed with unknown error");                    \
   }
 
+// The MPS backend of LibTorch before 2.15 crashes the VM when two threads use it
+// at once, so only one call that touches MPS runs at a time.
+#if defined(MAC_ARM64) && TORCH_VERSION_MAJOR == 2 && TORCH_VERSION_MINOR < 15
+static std::mutex mps_mutex;
+#define TORCHX_MPS_LOCK std::lock_guard<std::mutex> mps_lock(mps_mutex)
+#else
+#define TORCHX_MPS_LOCK
+#endif
+
+// Registers the _io variant, which serves every device other than the CPU.
+#define REGISTER_IO_NIF(NAME, SYMBOL)                                          \
+  static ERL_NIF_TERM SYMBOL##_io_nif(ErlNifEnv *env, int argc,                \
+                                      const ERL_NIF_TERM argv[]) {             \
+    TORCHX_MPS_LOCK;                                                           \
+    return fine::nif(env, argc, argv, SYMBOL);                                 \
+  }                                                                            \
+  auto __nif_registration_##SYMBOL##_io = fine::Registration::register_nif(    \
+      {#NAME "_io", fine::nif_arity(SYMBOL), SYMBOL##_io_nif,                  \
+       ERL_NIF_DIRTY_JOB_IO_BOUND})
+
 // Macro to register both _cpu and _io variants of a function
 // Following EXLA's pattern - create wrapper functions
 #define REGISTER_TENSOR_NIF(NAME)                                              \
   auto NAME##_cpu = NAME;                                                      \
-  auto NAME##_io = NAME;                                                       \
   FINE_NIF(NAME##_cpu, ERL_NIF_DIRTY_JOB_CPU_BOUND);                           \
-  FINE_NIF(NAME##_io, ERL_NIF_DIRTY_JOB_IO_BOUND)
+  REGISTER_IO_NIF(NAME, NAME)
 
 // Macro to register both _cpu and _io variants for a specific arity
 // Creates a unified NIF handler that dispatches to the function
@@ -59,10 +79,7 @@ FINE_RESOURCE(TorchTensor);
   auto __nif_registration_##SYMBOL##_cpu = fine::Registration::register_nif(   \
       {#NAME "_cpu", fine::nif_arity(SYMBOL), SYMBOL##_nif,                    \
        ERL_NIF_DIRTY_JOB_CPU_BOUND});                                          \
-  auto __nif_registration_##SYMBOL##_io = fine::Registration::register_nif(    \
-      {#NAME "_io", fine::nif_arity(SYMBOL), SYMBOL##_nif,                     \
-       ERL_NIF_DIRTY_JOB_IO_BOUND});                                           \
-  static_assert(true, "require a semicolon after the macro")
+  REGISTER_IO_NIF(NAME, SYMBOL)
 
 // Helper to get tensor from resource, with proper error checking
 torch::Tensor &get_tensor(fine::ResourcePtr<TorchTensor> tensor_res) {
@@ -291,6 +308,7 @@ to_pointer(ErlNifEnv *env, fine::ResourcePtr<TorchTensor> tensor_res,
   {
     auto &t = get_tensor(tensor_res);
     if (!t.is_contiguous() || t.storage_offset() != 0) {
+      TORCHX_MPS_LOCK;
       tensor_res->replace(t.contiguous());
     }
   }
