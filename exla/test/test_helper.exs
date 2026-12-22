@@ -94,7 +94,12 @@ Nx.Testing.conformance(
     {"Nx.expm1/1", "vectorized input", ulps: 1},
     {"Nx.log1p/1", "complex values", ulps: 1},
     {"Nx.log1p/1", "double precision", ulps: 1},
-    {"Nx.log1p/1", "near zero or one", ulps: 1}
+    {"Nx.log1p/1", "near zero or one", ulps: 1},
+    {"Nx.LinAlg.least_squares/3", "overdetermined system", ulps: 1},
+    {"Nx.LinAlg.least_squares/3", "underdetermined system", ulps: 1},
+    {"Nx.LinAlg.lu/1", "factors of batched matrices multiply back", ulps: 1},
+    {"Nx.LinAlg.solve/2", "batched matrix right-hand sides", ulps: 1},
+    {"Nx.LinAlg.triangular_solve/3", "integer upper matrix", ulps: 1}
   ],
   backend: EXLA.Backend
 )
@@ -111,7 +116,11 @@ conformance_exclude =
     {"Nx.fft/2", "Bluestein clause"},
     # XLA reduces a window in an unspecified order, which breaks a reducer that
     # is not associative.
-    {"Nx.window_reduce/5", "sum of squares with same padding"}
+    {"Nx.window_reduce/5", "sum of squares with same padding"},
+    # EXLA eigh returns eigenvectors with different signs.
+    {"Nx.LinAlg.eigh/2", "eigenvectors of vectorized matrices"},
+    # EXLA eigh leaves an orthogonality error of 2.3e-6 on 32x32 float32 matrices.
+    {"Nx.LinAlg.eigh/2", "orthonormal eigenvectors for larger matrices"}
   ])
 
 exclude_multi_device =

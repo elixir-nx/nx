@@ -1325,5 +1325,87 @@ defmodule Nx.Conformance.LinearTest do
       assert Nx.type(result) == {:f, 32}
       assert Nx.shape(result) == {3, 1}
     end
+
+    test "vector with ord 1", %{conformance: opts} do
+      result = Nx.LinAlg.norm(Nx.tensor([3, 4]), ord: 1)
+
+      assert_all_close(result, Nx.tensor(7.0, type: :f32), opts)
+      assert Nx.type(result) == {:f, 32}
+      assert Nx.shape(result) == {}
+    end
+
+    test "vector with ord infinity", %{conformance: opts} do
+      result = Nx.LinAlg.norm(Nx.tensor([3, -4]), ord: :inf)
+
+      assert_all_close(result, Nx.tensor(4.0, type: :f32), opts)
+      assert Nx.type(result) == {:f, 32}
+      assert Nx.shape(result) == {}
+    end
+
+    test "vector with ord 0", %{conformance: opts} do
+      result = Nx.LinAlg.norm(Nx.tensor([3, -4, 0, 0]), ord: 0)
+
+      assert_all_close(result, Nx.tensor(2.0, type: :f32), opts)
+      assert Nx.type(result) == {:f, 32}
+      assert Nx.shape(result) == {}
+    end
+
+    test "maximum column sum", %{conformance: opts} do
+      result = Nx.LinAlg.norm(Nx.tensor([[3, -2], [2, -4]]), ord: 1)
+
+      assert_all_close(result, Nx.tensor(6.0, type: :f32), opts)
+      assert Nx.type(result) == {:f, 32}
+      assert Nx.shape(result) == {}
+    end
+
+    test "maximum row sum", %{conformance: opts} do
+      result = Nx.LinAlg.norm(Nx.tensor([[3, -2], [2, -4]]), ord: :inf)
+
+      assert_all_close(result, Nx.tensor(6.0, type: :f32), opts)
+      assert Nx.type(result) == {:f, 32}
+      assert Nx.shape(result) == {}
+    end
+
+    test "nuclear norm", %{conformance: opts} do
+      result = Nx.LinAlg.norm(Nx.tensor([[1, 0, 0], [0, -4, 0], [0, 0, 9]]), ord: :nuclear)
+
+      assert_all_close(result, Nx.tensor(14.0, type: :f32), opts)
+      assert Nx.type(result) == {:f, 32}
+      assert Nx.shape(result) == {}
+    end
+
+    test "smallest singular value", %{conformance: opts} do
+      result = Nx.LinAlg.norm(Nx.tensor([[1, 0, 0], [0, -4, 0], [0, 0, 9]]), ord: -2)
+
+      assert_all_close(result, Nx.tensor(1.0, type: :f32), opts)
+      assert Nx.type(result) == {:f, 32}
+      assert Nx.shape(result) == {}
+    end
+
+    @tag :complex
+    test "complex matrix along an axis", %{conformance: opts} do
+      result = Nx.LinAlg.norm(Nx.tensor([[Complex.new(0, 3), 4], [4, 0]]), axes: [0])
+
+      assert_all_close(result, Nx.tensor([5.0, 4.0], type: :f32), opts)
+      assert Nx.type(result) == {:f, 32}
+      assert Nx.shape(result) == {2}
+    end
+
+    @tag :complex
+    test "minimum row sum of a complex matrix", %{conformance: opts} do
+      result = Nx.LinAlg.norm(Nx.tensor([[Complex.new(0, 3), 0], [4, 0]]), ord: :neg_inf)
+
+      assert_all_close(result, Nx.tensor(3.0, type: :f32), opts)
+      assert Nx.type(result) == {:f, 32}
+      assert Nx.shape(result) == {}
+    end
+
+    test "zero matrix", %{conformance: opts} do
+      result = Nx.LinAlg.norm(Nx.tensor([[0, 0], [0, 0]]))
+
+      assert_all_close(result, Nx.tensor(0.0, type: :f32), opts)
+      assert Nx.type(result) == {:f, 32}
+      assert Nx.shape(result) == {}
+    end
   end
 end
