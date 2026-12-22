@@ -158,6 +158,31 @@ mps_index_put =
 # On CPU, Torchx round rounds ties to even.
 cpu_round = if device_is_mps, do: [], else: [{"Nx.round/1", "named tensor"}]
 
+# MPS runs Nx's LU and eigh, so these apply only to the devices that run LibTorch's.
+libtorch_lu_eigh =
+  if device_is_mps do
+    []
+  else
+    [
+      # Torchx lu returns the permutation matrix as f32.
+      {"Nx.LinAlg.lu/1", "p of a 3x3 matrix"},
+      {"Nx.LinAlg.lu/1", "p of a singular matrix"},
+      {"Nx.LinAlg.lu/1", "p of batched matrices"},
+      {"Nx.LinAlg.lu/1", "p of vectorized matrices"},
+      # Torchx eigh orders eigenvalues differently.
+      {"Nx.LinAlg.eigh/2", "eigenvalues of vectorized matrices"},
+      {"Nx.LinAlg.eigh/2", "eigenvectors of vectorized matrices"},
+      {"Nx.LinAlg.eigh/2", "Hermitian matrix"},
+      {"Nx.LinAlg.eigh/2", "random matrices with different eigenvalues"},
+      {"Nx.LinAlg.eigh/2", "random matrices with close eigenvalues"},
+      {"Nx.LinAlg.eigh/2", "converges to f64 precision"},
+      {"Nx.LinAlg.eigh/2", "default eps reaches the precision of the input type"},
+      {"Nx.LinAlg.eigh/2", "keeps eigenvalues that are small only in absolute terms"},
+      # Torchx eigh orthogonality error is about 1.0e-6 on 32x32 float32 matrices.
+      {"Nx.LinAlg.eigh/2", "orthonormal eigenvectors for larger matrices"}
+    ]
+  end
+
 # On x86, Torchx converts non-finite floats to integers differently.
 x86_non_finite_to_integer =
   if String.starts_with?(List.to_string(:erlang.system_info(:system_architecture)), "x86_64") do
@@ -202,23 +227,6 @@ conformance_exclude =
       {"Nx.conv/2", "vectorized inputs"},
       # Torchx to_binary pads sub-byte tensors to whole bytes.
       {"Nx.from_binary/2", "round-trips sub-byte tensors whose binary is not byte-aligned"},
-      # Torchx lu returns the permutation matrix as f32.
-      {"Nx.LinAlg.lu/1", "p of a 3x3 matrix"},
-      {"Nx.LinAlg.lu/1", "p of a singular matrix"},
-      {"Nx.LinAlg.lu/1", "p of batched matrices"},
-      {"Nx.LinAlg.lu/1", "p of vectorized matrices"},
-      # Torchx eigh orders eigenvalues differently.
-      {"Nx.LinAlg.eigh/2", "eigenvalues of vectorized matrices"},
-      {"Nx.LinAlg.eigh/2", "eigenvectors of vectorized matrices"},
-      {"Nx.LinAlg.eigh/2", "Hermitian matrix"},
-      {"Nx.LinAlg.eigh/2", "random matrices with different eigenvalues"},
-      {"Nx.LinAlg.eigh/2", "random matrices with close eigenvalues"},
-      {"Nx.LinAlg.eigh/2", "converges to f64 precision"},
-      {"Nx.LinAlg.eigh/2", "default eps reaches the precision of the input type"},
-      # Torchx eigh returns different small eigenvalues.
-      {"Nx.LinAlg.eigh/2", "keeps eigenvalues that are small only in absolute terms"},
-      # Torchx eigh orthogonality error is about 1.0e-6 on 32x32 float32 matrices.
-      {"Nx.LinAlg.eigh/2", "orthonormal eigenvectors for larger matrices"},
       # Torchx pinv returns large values for zero singular values.
       {"Nx.LinAlg.pinv/2", "zero singular values"},
       # Torchx svd returns singular vectors with different signs.
@@ -246,7 +254,7 @@ conformance_exclude =
       {"Nx.LinAlg.triangular_solve/3", "f16 matrices"}
     ] ++
       mps_all_close_f64 ++
-      mps_index_put ++ cpu_round ++ x86_non_finite_to_integer
+      mps_index_put ++ cpu_round ++ libtorch_lu_eigh ++ x86_non_finite_to_integer
   )
 
 ExUnit.start(

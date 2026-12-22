@@ -809,7 +809,10 @@ defmodule Torchx.NxTest do
       Nx.tensor([1, 2], type: :u8)
       |> Nx.pad(-1, [{1, 1, 0}])
       |> assert_equal(Nx.tensor([-1, 1, 2, -1], type: :s16))
+    end
 
+    @tag :mps_f64_not_supported
+    test "pads an f32 tensor with an f64 pad value" do
       Nx.tensor([1.0], type: :f32)
       |> Nx.pad(Nx.tensor(1.0, type: :f64), [{1, 0, 0}])
       |> assert_equal(Nx.tensor([1.0, 1.0], type: :f64))
