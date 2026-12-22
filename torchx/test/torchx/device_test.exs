@@ -58,7 +58,7 @@ defmodule Torchx.DeviceTest do
       source = Nx.tensor([[2, 6, 3]], backend: {TB, device: @device})
 
       expected =
-        Nx.tensor([[0, 6, 0], [0, 0, 0], [2, 0, 3]], backend: {TB, device: @device})
+        Nx.tensor([[0, 0, 0], [0, 0, 0], [2, 6, 3]], backend: {TB, device: @device})
 
       assert_equal(
         Nx.window_scatter_max(t, source, 0, {3, 1}, strides: [1, 1]),

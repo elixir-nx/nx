@@ -378,6 +378,22 @@ defmodule EXLA.Defn.ExprTest do
       end
     end
 
+    test "max and min propagate NaN from either argument" do
+      for type <- [:f16, :bf16, :f32, :f64] do
+        left = Nx.tensor([:nan, 1, :nan], type: type, backend: EXLA.Backend)
+        right = Nx.tensor([1, :nan, :nan], type: type, backend: EXLA.Backend)
+        expected = Nx.tensor([:nan, :nan, :nan], type: type)
+
+        # jit
+        assert_equal(max_two(left, right), expected)
+        assert_equal(min_two(left, right), expected)
+
+        # eager
+        assert_equal(Nx.max(left, right), expected)
+        assert_equal(Nx.min(left, right), expected)
+      end
+    end
+
     defn power_two(a, b), do: Nx.pow(a, b)
 
     test "pow" do
@@ -1915,6 +1931,246 @@ defmodule EXLA.Defn.ExprTest do
 
       assert_all_close(lhs, rhs)
     end
+
+    defn window_scatter_same_padding(t, source) do
+      opts = [padding: :same, strides: [2, 3]]
+
+      {Nx.window_scatter_max(t, source, 0, {2, 3}, opts),
+       Nx.window_scatter_min(t, source, 0, {2, 3}, opts)}
+    end
+
+    test "same padding is never selected" do
+      t =
+        Nx.tensor([
+          [1, 2, 3, 4, 5],
+          [6, 7, 8, 9, 10],
+          [11, 12, 13, 14, 15]
+        ])
+
+      {max, min} = window_scatter_same_padding(t, Nx.tensor([[1, 2], [3, 4]]))
+
+      assert_equal(
+        max,
+        Nx.tensor([
+          [0, 0, 0, 0, 0],
+          [0, 1, 0, 0, 2],
+          [0, 3, 0, 0, 4]
+        ])
+      )
+
+      assert_equal(
+        min,
+        Nx.tensor([
+          [1, 0, 2, 0, 0],
+          [0, 0, 0, 0, 0],
+          [3, 0, 4, 0, 0]
+        ])
+      )
+    end
+
+    defn window_scatter_ties(t, source) do
+      opts = [strides: [2, 3]]
+
+      {Nx.window_scatter_max(t, source, 0, {2, 3}, opts),
+       Nx.window_scatter_min(t, source, 0, {2, 3}, opts)}
+    end
+
+    test "selects the last of equal values" do
+      t = Nx.broadcast(7, {4, 6})
+
+      expected =
+        Nx.tensor([
+          [0, 0, 0, 0, 0, 0],
+          [0, 0, 1, 0, 0, 2],
+          [0, 0, 0, 0, 0, 0],
+          [0, 0, 3, 0, 0, 4]
+        ])
+
+      {max, min} = window_scatter_ties(t, Nx.tensor([[1, 2], [3, 4]]))
+
+      assert_equal(max, expected)
+      assert_equal(min, expected)
+    end
+
+    defn window_scatter_row(t, source, init_value) do
+      {Nx.window_scatter_max(t, source, init_value, {1, 3}),
+       Nx.window_scatter_min(t, source, init_value, {1, 3})}
+    end
+
+    test "compares in the input type" do
+      for {input, source, expected_max, expected_min} <- [
+            {Nx.tensor([[1.2, 1.9, 1.5]]), Nx.tensor([[5]]), [[0, 5, 0]], [[5, 0, 0]]},
+            {Nx.tensor([[255, 256, 1]]), Nx.tensor([[5]], type: :u8), [[0, 5, 0]], [[0, 0, 5]]},
+            {Nx.tensor([[1, 200, 2]], type: :u8), Nx.tensor([[5]], type: :s8), [[0, 5, 0]],
+             [[5, 0, 0]]},
+            {Nx.tensor([[16_777_217, 16_777_216, 16_777_216]]), Nx.tensor([[5.0]]),
+             [[5.0, 0.0, 0.0]], [[0.0, 0.0, 5.0]]}
+          ] do
+        init_value = Nx.tensor(0, type: Nx.type(source))
+        {max, min} = window_scatter_row(input, source, init_value)
+
+        assert_equal(max, Nx.tensor(expected_max, type: Nx.type(source)))
+        assert_equal(min, Nx.tensor(expected_min, type: Nx.type(source)))
+      end
+    end
+
+    test "compares in the input type when init_value sets the output type" do
+      t = Nx.tensor([[16_777_217, 16_777_216, 16_777_216]])
+
+      {max, min} = window_scatter_row(t, Nx.tensor([[5]]), 0.5)
+
+      assert_equal(max, Nx.tensor([[5.5, 0.5, 0.5]]))
+      assert_equal(min, Nx.tensor([[0.5, 0.5, 5.5]]))
+    end
+
+    @tag :unsupported_64_bit_op
+    test "compares 64-bit inputs in the input type" do
+      t = Nx.tensor([[1.0, 1.0000000001, 1.0]], type: :f64)
+
+      {max, min} = window_scatter_row(t, Nx.tensor([[5.0]]), 0.0)
+
+      assert_equal(max, Nx.tensor([[0.0, 5.0, 0.0]]))
+      assert_equal(min, Nx.tensor([[0.0, 0.0, 5.0]]))
+    end
+
+    test "compares in the input type with padding" do
+      t =
+        Nx.tensor([
+          [0.1, 0.2, 0.3, 0.4, 0.5],
+          [0.6, 0.7, 0.8, 0.9, 1.0],
+          [1.1, 1.2, 1.3, 1.4, 1.5]
+        ])
+
+      {max, min} = window_scatter_same_padding(t, Nx.tensor([[1, 2], [3, 4]]))
+
+      assert_equal(
+        max,
+        Nx.tensor([
+          [0, 0, 0, 0, 0],
+          [0, 1, 0, 0, 2],
+          [0, 3, 0, 0, 4]
+        ])
+      )
+
+      assert_equal(
+        min,
+        Nx.tensor([
+          [1, 0, 2, 0, 0],
+          [0, 0, 0, 0, 0],
+          [3, 0, 4, 0, 0]
+        ])
+      )
+    end
+
+    test "selects the last of equal values when the input and source types differ" do
+      t = Nx.tensor([[1.0, 1.0], [1.0, 0.0]])
+      source = Nx.tensor([[1, 2, 3], [4, 5, 6], [7, 8, 9]])
+
+      {max, min} = window_scatter_padded(t, source, 0, {2, 2}, [{1, 1}, {1, 1}])
+
+      assert_equal(max, Nx.tensor([[1, 11], [24, 9]]))
+      assert_equal(min, Nx.tensor([[1, 5], [11, 28]]))
+    end
+
+    test "selects the last of equal values with padding" do
+      t = Nx.tensor([[1.0, 1.0], [1.0, 0.0]])
+      source = Nx.tensor([[1.0, 2.0, 3.0], [4.0, 5.0, 6.0], [7.0, 8.0, 9.0]])
+
+      {max, _} = window_scatter_padded(t, source, 0.0, {2, 2}, [{1, 1}, {1, 1}])
+      # negated, so that the minimum is the tied value
+      {_, min} = window_scatter_padded(Nx.negate(t), source, 0.0, {2, 2}, [{1, 1}, {1, 1}])
+
+      assert_equal(max, Nx.tensor([[1.0, 11.0], [24.0, 9.0]]))
+      assert_equal(min, Nx.tensor([[1.0, 11.0], [24.0, 9.0]]))
+    end
+
+    test "window_max and window_min gradients select the last of equal values with padding" do
+      t = Nx.tensor([[1.0, 1.0], [1.0, 0.0]])
+      weights = Nx.tensor([[1.0, 2.0, 3.0], [4.0, 5.0, 6.0], [7.0, 8.0, 9.0]])
+      opts = [padding: [{1, 1}, {1, 1}]]
+
+      max_grad =
+        Nx.Defn.grad(t, fn t ->
+          t |> Nx.window_max({2, 2}, opts) |> Nx.multiply(weights) |> Nx.sum()
+        end)
+
+      min_grad =
+        Nx.Defn.grad(Nx.negate(t), fn t ->
+          t |> Nx.window_min({2, 2}, opts) |> Nx.multiply(weights) |> Nx.sum()
+        end)
+
+      assert_equal(max_grad, Nx.tensor([[1.0, 11.0], [24.0, 9.0]]))
+      assert_equal(min_grad, Nx.tensor([[1.0, 11.0], [24.0, 9.0]]))
+    end
+
+    defn window_scatter_strided_row(t, source, init_value) do
+      opts = [strides: [1, 3]]
+
+      {Nx.window_scatter_max(t, source, init_value, {1, 3}, opts),
+       Nx.window_scatter_min(t, source, init_value, {1, 3}, opts)}
+    end
+
+    test "accepts sub-byte input, source and init_value" do
+      for {type, low, high, source, init_value, first_sum, second_sum} <- [
+            {:s2, -2, 1, [-1, 1], -1, -2, 0},
+            {:u2, 0, 3, [2, 1], 1, 3, 2},
+            {:s4, -8, 7, [-5, 7], -3, -8, 4},
+            {:u4, 0, 15, [13, 1], 2, 15, 3}
+          ] do
+        t = Nx.tensor([[low, high, low, high, low, low]], type: type)
+        source = Nx.tensor([source], type: type)
+
+        {max, min} = window_scatter_strided_row(t, source, Nx.tensor(init_value, type: type))
+
+        expected_max = [[init_value, first_sum, init_value, second_sum, init_value, init_value]]
+        expected_min = [[init_value, init_value, first_sum, init_value, init_value, second_sum]]
+
+        assert_equal(max, Nx.tensor(expected_max, type: type))
+        assert_equal(min, Nx.tensor(expected_min, type: type))
+      end
+    end
+
+    test "windows made only of padding select nothing when the types differ" do
+      t = Nx.tensor([1.0])
+
+      {max, min} = window_scatter_padded(t, Nx.tensor([10, 20, 30]), 5, {1}, [{1, 1}])
+
+      assert_equal(max, Nx.tensor([25]))
+      assert_equal(min, Nx.tensor([25]))
+    end
+
+    test "raises on complex inputs" do
+      t = Nx.tensor([Complex.new(1, 9), Complex.new(2, 0)])
+
+      assert_raise ArgumentError, ~r/does not support complex inputs/, fn ->
+        window_scatter_padded(t, Nx.tensor([5]), 0, {2}, [{0, 0}])
+      end
+    end
+
+    defp window_scatter_padded(t, source, init_value, window_dimensions, padding) do
+      Nx.Defn.jit_apply(
+        fn t, source ->
+          opts = [padding: padding]
+
+          {Nx.window_scatter_max(t, source, init_value, window_dimensions, opts),
+           Nx.window_scatter_min(t, source, init_value, window_dimensions, opts)}
+        end,
+        [t, source]
+      )
+    end
+
+    defn window_scatter_overlapping(t, source) do
+      {Nx.window_scatter_max(t, source, 10, {2}), Nx.window_scatter_min(t, source, 10, {2})}
+    end
+
+    test "adds overlapping selections when the input and source types differ" do
+      t = Nx.tensor([1.1, 1.9, 1.2, 1.3])
+
+      {max, min} = window_scatter_overlapping(t, Nx.tensor([1, 2, 3]))
+
+      assert_equal(max, Nx.tensor([10, 13, 10, 13]))
+      assert_equal(min, Nx.tensor([11, 10, 15, 10]))
+    end
   end
 
   describe "indexed_add" do
@@ -2313,6 +2569,17 @@ defmodule EXLA.Defn.ExprTest do
       assert_equal(reduce_max_pos_neg_axis(t), Nx.reduce_max(t, axes: [1, -3]))
     end
 
+    test "propagates NaN from any position" do
+      for type <- [:f16, :bf16, :f32, :f64],
+          list <- [[:nan, 2, 3], [1, :nan, 3], [1, 2, :nan]] do
+        t = Nx.tensor(list, type: type, backend: EXLA.Backend)
+        expected = Nx.tensor(:nan, type: type)
+
+        assert_equal(reduce_max(t), expected)
+        assert_equal(Nx.reduce_max(t), expected)
+      end
+    end
+
     defn reduce_max_keep(t), do: Nx.reduce_max(t, keep_axes: true)
     defn reduce_max_keep_2(t), do: Nx.reduce_max(t, axes: [0, 2], keep_axes: true)
 
@@ -2353,6 +2620,17 @@ defmodule EXLA.Defn.ExprTest do
 
     test "computes the minimum across nan" do
       assert_equal(Nx.tensor([:nan, :nan, :nan]) |> reduce_min(), Nx.tensor(:nan))
+    end
+
+    test "propagates NaN from any position" do
+      for type <- [:f16, :bf16, :f32, :f64],
+          list <- [[:nan, 2, 3], [1, :nan, 3], [1, 2, :nan]] do
+        t = Nx.tensor(list, type: type, backend: EXLA.Backend)
+        expected = Nx.tensor(:nan, type: type)
+
+        assert_equal(reduce_min(t), expected)
+        assert_equal(Nx.reduce_min(t), expected)
+      end
     end
 
     defn reduce_min_pos_axis(t), do: Nx.reduce_min(t, axes: [1])
@@ -2447,6 +2725,48 @@ defmodule EXLA.Defn.ExprTest do
           [[1, 0, 0]]
         ])
       )
+    end
+
+    test "argmax works with non finites" do
+      input =
+        Nx.tensor([
+          [:neg_infinity, :infinity, 1],
+          [:neg_infinity, :nan, 1],
+          [:neg_infinity, :neg_infinity, 1],
+          [:neg_infinity, 0, 1],
+          [:infinity, :infinity, 1],
+          [:infinity, :nan, 1],
+          [:infinity, :neg_infinity, 1],
+          [:infinity, 0, 1],
+          [:nan, :infinity, 1],
+          [:nan, :nan, 1],
+          [:nan, :neg_infinity, 1],
+          [:nan, 0, 1]
+        ])
+
+      # [:nan, :nan, 1] gives the first NaN here and the second one on Nx.BinaryBackend
+      assert_equal(argmax_axis(input), Nx.tensor([1, 1, 2, 2, 0, 1, 0, 0, 0, 0, 0, 0]))
+    end
+
+    test "argmin works with non finites" do
+      input =
+        Nx.tensor([
+          [:neg_infinity, :infinity, 1],
+          [:neg_infinity, :nan, 1],
+          [:neg_infinity, :neg_infinity, 1],
+          [:neg_infinity, 0, 1],
+          [:infinity, :infinity, 1],
+          [:infinity, :nan, 1],
+          [:infinity, :neg_infinity, 1],
+          [:infinity, 0, 1],
+          [:nan, :infinity, 1],
+          [:nan, :nan, 1],
+          [:nan, :neg_infinity, 1],
+          [:nan, 0, 1]
+        ])
+
+      # [:nan, :nan, 1] gives the first NaN here and the second one on Nx.BinaryBackend
+      assert_equal(argmin_axis(input), Nx.tensor([0, 1, 0, 0, 2, 1, 1, 1, 0, 0, 0, 0]))
     end
   end
 
@@ -3419,6 +3739,24 @@ defmodule EXLA.Defn.ExprTest do
     defn clip_both(value), do: Nx.clip(value, 2, 4)
     defn clip_mixed_types(value), do: Nx.clip(value, 2.0, 3)
     defn clip_with_tensor(value), do: Nx.clip(value, Nx.tensor(2.0), Nx.max(1.0, 3.0))
+    defn clip_args(value, min, max), do: Nx.clip(value, min, max)
+
+    test "propagates NaN from any argument" do
+      for type <- [:f16, :bf16, :f32, :f64] do
+        value = Nx.tensor([-1, 1, 3], type: type, backend: EXLA.Backend)
+        nan_value = Nx.tensor([:nan, 1, :nan], type: type, backend: EXLA.Backend)
+        min = Nx.tensor(0, type: type, backend: EXLA.Backend)
+        max = Nx.tensor(2, type: type, backend: EXLA.Backend)
+        nan = Nx.tensor(:nan, type: type, backend: EXLA.Backend)
+        all_nan = Nx.tensor([:nan, :nan, :nan], type: type)
+
+        for clip <- [&clip_args/3, &Nx.clip/3] do
+          assert_equal(clip.(nan_value, min, max), Nx.tensor([:nan, 1, :nan], type: type))
+          assert_equal(clip.(value, nan, max), all_nan)
+          assert_equal(clip.(value, min, nan), all_nan)
+        end
+      end
+    end
 
     test "works with both set" do
       assert_equal(

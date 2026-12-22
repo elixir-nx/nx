@@ -1,3 +1,22 @@
+# The complex acosh differs from the expected values by one ulp.
+Nx.Testing.conformance([
+  # The Linux and Windows math libraries differ from macOS in the last digit.
+  {"Nx.acos/1", "named tensor", ulps: 1},
+  {"Nx.acosh/1", "named tensor", ulps: 1},
+  {"Nx.asin/1", "named tensor", ulps: 1},
+  {"Nx.atan/1", "named tensor", ulps: 1},
+  {"Nx.atanh/1", "named tensor", ulps: 1},
+  {"Nx.atanh/1", "scalar", ulps: 1},
+  {"Nx.erf/1", "named tensor", ulps: 1},
+  {"Nx.erf/1", "scalar", ulps: 1},
+  {"Nx.erfc/1", "named tensor", ulps: 2},
+  {"Nx.erfc/1", "scalar", ulps: 2},
+  {"Nx.sinh/1", "named tensor", ulps: 1},
+  {"Nx.tan/1", "named tensor", ulps: 1},
+  {"Nx.tan/1", "scalar", ulps: 1},
+  {"Nx.acosh/1", "complex values", ulps: 1}
+])
+
 ExUnit.start(assert_receive_timeout: 1000)
 
 try_starting_epmd? = fn ->

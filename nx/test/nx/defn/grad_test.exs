@@ -1719,8 +1719,8 @@ defmodule Nx.Defn.GradTest do
       rhs =
         Nx.tensor([
           [
-            [[0.0], [0.0], [0.0], [0.0]],
-            [[0.0], [1.0], [0.0], [0.0]],
+            [[1.0], [1.0], [0.0], [0.0]],
+            [[1.0], [1.0], [0.0], [0.0]],
             [[0.0], [0.0], [0.0], [0.0]],
             [[0.0], [0.0], [0.0], [0.0]]
           ]
@@ -6248,6 +6248,45 @@ defmodule Nx.Defn.GradTest do
         |> Nx.exp()
         |> Nx.add(Nx.multiply(init, 2))
       end)
+    end
+
+    test "source gradient skips padding" do
+      weights = Nx.tensor([10.0, 20.0, 30.0])
+
+      grad_min = fn t, source, opts ->
+        Nx.Defn.grad(source, fn source ->
+          t
+          |> Nx.window_scatter_min(source, 0.0, {2}, opts)
+          |> Nx.multiply(weights)
+          |> Nx.sum()
+        end)
+      end
+
+      assert_equal(
+        grad_min.(Nx.tensor([3.0, 2.0, 1.0]), Nx.tensor([1.0, 2.0]),
+          padding: :same,
+          strides: [2]
+        ),
+        Nx.tensor([20.0, 30.0])
+      )
+
+      # The value in bounds ties with the largest value of the type
+      t = Nx.tensor([255, 255, 255], type: :u8)
+
+      assert_equal(
+        grad_min.(t, Nx.tensor([1.0, 2.0]), padding: [{1, 1}], strides: [3]),
+        Nx.tensor([10.0, 30.0])
+      )
+
+      # Windows made only of padding have no gradient
+      assert_equal(
+        Nx.Defn.grad(Nx.tensor([1.0, 2.0, 3.0]), fn source ->
+          Nx.tensor([1.0])
+          |> Nx.window_scatter_max(source, 0.0, {1}, padding: [{1, 1}])
+          |> Nx.sum()
+        end),
+        Nx.tensor([0.0, 1.0, 0.0])
+      )
     end
 
     test "window_scatter_max" do
