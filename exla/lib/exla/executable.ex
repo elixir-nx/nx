@@ -174,7 +174,7 @@ defmodule EXLA.Executable do
             ref
 
           %BinaryBuffer{data: data, typespec: typespec} ->
-            {data, typespec}
+            {DeviceBuffer.unpack(data, typespec.type), typespec}
         end)
       end
 
