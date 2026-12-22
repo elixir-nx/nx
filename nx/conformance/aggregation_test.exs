@@ -92,12 +92,13 @@ defmodule Nx.Conformance.AggregationTest do
     end
 
     @tag :f64
-    test "sums repeated tenths", %{conformance: opts} do
-      input = Nx.broadcast(Nx.tensor(0.1, type: :f64), {128})
+    test "keeps f64 precision" do
+      # f32 rounds each element to 1.0, and the f64 sum is exact in any order
+      input = Nx.broadcast(Nx.tensor(1.0 + 2 ** -40, type: :f64), {128})
 
       result = Nx.reduce(input, 0.0, [], &Nx.add/2)
 
-      assert_all_close(result, Nx.tensor(12.79999999999997, type: :f64), opts)
+      assert_equal(result, Nx.tensor(128.0 + 2 ** -33, type: :f64))
       assert Nx.shape(result) == {}
     end
 
