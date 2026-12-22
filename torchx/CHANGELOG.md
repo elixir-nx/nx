@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Bug fixes
+
+  * Return the result of `Nx.all_close/3` on the device of its inputs. It was left on the CPU, so combining it with a tensor on another device raised
+
 ## v1.1.0 (2026-11-27)
 
   * Factor singular matrices in `Nx.LinAlg.lu/2` instead of raising
