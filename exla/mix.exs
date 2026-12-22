@@ -13,6 +13,7 @@ defmodule EXLA.MixProject do
       version: @version,
       elixir: "~> 1.17",
       elixirc_paths: elixirc_paths(Mix.env()),
+      test_paths: ["test", "../nx/conformance"],
       deps: deps(),
       docs: docs(),
 
@@ -70,6 +71,7 @@ defmodule EXLA.MixProject do
 
   defp deps do
     [
+      # Temporary until the next Nx release ships the conformance suite.
       {:nx, path: "../nx"},
       # {:nx, "~> 1.1"},
       {:telemetry, "~> 0.4.0 or ~> 1.0"},

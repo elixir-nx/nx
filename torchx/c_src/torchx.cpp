@@ -1266,7 +1266,7 @@ all_close(ErlNifEnv *env, fine::ResourcePtr<TorchTensor> a,
           bool equal_nan) {
   bool result =
       torch::allclose(get_tensor(a), get_tensor(b), rtol, atol, equal_nan);
-  auto init_opts = torch::device(torch::kCPU).dtype(torch::kBool);
+  auto init_opts = torch::device(get_tensor(a).device()).dtype(torch::kBool);
   return tensor_ok(torch::scalar_tensor(result, init_opts));
 }
 

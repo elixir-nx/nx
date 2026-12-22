@@ -304,6 +304,10 @@ mlir_compile(ErlNifEnv *env, fine::ResourcePtr<ExlaClient> client,
   build_options.set_num_partitions(num_partitions);
   build_options.set_use_spmd_partitioning(use_spmd);
 
+  // XLA's default min/max lowering on CPU drops NaN in max, min, clamp and
+  // their reductions.
+  build_options.mutable_debug_options()->set_xla_cpu_enable_fast_min_max(false);
+
   // Enable Shardy partitioner when using SPMD to support output sharding
   // Shardy runs propagation before the SPMD partitioner and properly handles
   // FuncResultSharding custom calls that would otherwise fail the side-effect
@@ -793,7 +797,19 @@ FINE_NIF(runtime_callback_reply, ERL_NIF_DIRTY_JOB_IO_BOUND);
 // Logging
 
 fine::Ok<> start_log_sink(ErlNifEnv *env, ErlNifPid logger_pid) {
-  ExlaLogSink *sink = new ExlaLogSink(logger_pid);
+  // Abseil allows InitializeLog only once per process, so the sink is
+  // created once and later calls (a restarted EXLA.Logger) only update
+  // the pid it sends to.
+  static ExlaLogSink *sink = nullptr;
+  static std::mutex sink_mutex;
+  std::lock_guard<std::mutex> lock(sink_mutex);
+
+  if (sink != nullptr) {
+    sink->SetPid(logger_pid);
+    return fine::Ok();
+  }
+
+  sink = new ExlaLogSink(logger_pid);
 
   // In addition to sinks, logs go to stderr above the given threshold.
   // We could disable it entirely with kInfinity, but we keep errors
