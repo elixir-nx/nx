@@ -1342,6 +1342,43 @@ defmodule Torchx.NxTest do
         Nx.tensor([25])
       )
     end
+
+    test "selects the last of equal values" do
+      t = Nx.tensor([5, 5, 5, 5])
+      source = Nx.tensor([1, 2])
+      expected = Nx.tensor([0, 1, 0, 2])
+
+      assert_equal(Nx.window_scatter_max(t, source, 0, {2}, strides: [2]), expected)
+      assert_equal(Nx.window_scatter_min(t, source, 0, {2}, strides: [2]), expected)
+    end
+
+    test "scatters floats with an integer init value" do
+      t = Nx.tensor([3.0, 1.0, 2.0, 4.0])
+      source = Nx.tensor([1.5, 2.5])
+
+      assert_equal(
+        Nx.window_scatter_max(t, source, 0, {2}, strides: [2]),
+        Nx.tensor([1.5, 0.0, 0.0, 2.5])
+      )
+
+      assert_equal(
+        Nx.window_scatter_min(t, source, 0, {2}, strides: [2]),
+        Nx.tensor([0.0, 1.5, 2.5, 0.0])
+      )
+    end
+
+    test "addresses positions that do not fit in the output type" do
+      # Every value ties, so the last position, 299, is selected
+      t = Nx.broadcast(Nx.tensor(1, type: :u8), {300})
+      source = Nx.tensor([7], type: :u8)
+      init = Nx.tensor(0, type: :u8)
+
+      result = Nx.window_scatter_max(t, source, init, {300})
+
+      assert Nx.type(result) == {:u, 8}
+      assert_equal(result[299], Nx.tensor(7, type: :u8))
+      assert_equal(Nx.sum(result), Nx.tensor(7))
+    end
   end
 
   describe "take_along_axis" do
