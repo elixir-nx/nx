@@ -1907,6 +1907,42 @@ defmodule EXLA.Defn.ExprTest do
 
       assert_all_close(lhs, rhs)
     end
+
+    defn window_scatter_same_padding(t, source) do
+      opts = [padding: :same, strides: [2, 3]]
+
+      {Nx.window_scatter_max(t, source, 0, {2, 3}, opts),
+       Nx.window_scatter_min(t, source, 0, {2, 3}, opts)}
+    end
+
+    test "same padding is never selected" do
+      t =
+        Nx.tensor([
+          [1, 2, 3, 4, 5],
+          [6, 7, 8, 9, 10],
+          [11, 12, 13, 14, 15]
+        ])
+
+      {max, min} = window_scatter_same_padding(t, Nx.tensor([[1, 2], [3, 4]]))
+
+      assert_equal(
+        max,
+        Nx.tensor([
+          [0, 0, 0, 0, 0],
+          [0, 1, 0, 0, 2],
+          [0, 3, 0, 0, 4]
+        ])
+      )
+
+      assert_equal(
+        min,
+        Nx.tensor([
+          [1, 0, 2, 0, 0],
+          [0, 0, 0, 0, 0],
+          [3, 0, 4, 0, 0]
+        ])
+      )
+    end
   end
 
   describe "indexed_add" do

@@ -1120,12 +1120,14 @@ defmodule NxTest do
 
       source = Nx.tensor([[1, 2], [3, 4]])
 
-      assert Nx.window_scatter_max(t, source, 0, {2, 3}, padding: :same, strides: [2, 3]) ==
-               Nx.tensor([
-                 [0, 0, 0, 0, 0],
-                 [0, 1, 0, 0, 2],
-                 [0, 3, 0, 0, 4]
-               ])
+      assert_equal(
+        Nx.window_scatter_max(t, source, 0, {2, 3}, padding: :same, strides: [2, 3]),
+        Nx.tensor([
+          [0, 0, 0, 0, 0],
+          [0, 1, 0, 0, 2],
+          [0, 3, 0, 0, 4]
+        ])
+      )
     end
 
     test "computes window scatter min with same padding" do
@@ -1138,12 +1140,14 @@ defmodule NxTest do
 
       source = Nx.tensor([[1, 2], [3, 4]])
 
-      assert Nx.window_scatter_min(t, source, 0, {2, 3}, padding: :same, strides: [2, 3]) ==
-               Nx.tensor([
-                 [0, 0, 2, 0, 0],
-                 [0, 0, 0, 0, 0],
-                 [0, 0, 0, 0, 0]
-               ])
+      assert_equal(
+        Nx.window_scatter_min(t, source, 0, {2, 3}, padding: :same, strides: [2, 3]),
+        Nx.tensor([
+          [1, 0, 2, 0, 0],
+          [0, 0, 0, 0, 0],
+          [3, 0, 4, 0, 0]
+        ])
+      )
     end
 
     test "computes window scatter max with explicit padding" do
@@ -1165,6 +1169,60 @@ defmodule NxTest do
                  [0, 0, 0, 0, 0],
                  [0, 4, 0, 5, 6]
                ])
+    end
+
+    test "window scatter max never selects padding" do
+      t = Nx.tensor([-3, -1, -2])
+
+      assert_equal(
+        Nx.window_scatter_max(t, Nx.tensor([10, 20]), 0, {2}, padding: :same, strides: [2]),
+        Nx.tensor([0, 10, 20])
+      )
+
+      # Ties with the value the padding could be filled with
+      t = Nx.tensor([0, 0], type: :u8)
+
+      assert_equal(
+        Nx.window_scatter_max(t, Nx.tensor([10, 20]), 0, {2}, padding: [{1, 1}], strides: [2]),
+        Nx.tensor([10, 20])
+      )
+    end
+
+    test "window scatter min never selects padding" do
+      source = Nx.tensor([10, 20])
+      opts = [padding: [{1, 1}], strides: [2]]
+
+      # Ties with the value the padding could be filled with
+      t = Nx.tensor([255, 255, 255], type: :u8)
+
+      assert_equal(
+        Nx.window_scatter_min(t, source, 0, {3}, opts),
+        Nx.tensor([0, 10, 20])
+      )
+
+      # Vectorized tensor and source
+      t = Nx.vectorize(Nx.tensor([[3, 1, 2], [1, 2, 3]]), x: 2)
+      vectorized_source = Nx.vectorize(Nx.tensor([[10, 20], [30, 40]]), y: 2)
+
+      assert_equal(
+        Nx.window_scatter_min(t, vectorized_source, 0, {2}, padding: :same, strides: [2]),
+        Nx.vectorize(
+          Nx.tensor([
+            [[0, 10, 20], [0, 30, 40]],
+            [[10, 0, 20], [30, 0, 40]]
+          ]),
+          x: 2,
+          y: 2
+        )
+      )
+
+      # A window that only covers padding scatters nothing
+      t = Nx.tensor([1])
+
+      assert_equal(
+        Nx.window_scatter_min(t, Nx.tensor([10, 20, 30]), 5, {1}, padding: [{1, 1}]),
+        Nx.tensor([25])
+      )
     end
 
     test "computes window scatter max with f64" do
