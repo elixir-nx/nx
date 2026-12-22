@@ -65,7 +65,7 @@ defmodule EXLA.MLIR.Value do
     end
   end
 
-  defp compare_and_return_bool(func, lhs, rhs, typespec, direction, total_order? \\ false) do
+  defp compare_and_return_bool(func, lhs, rhs, typespec, direction, total_order?) do
     %{type: lhs_type} = get_typespec(lhs)
     %{type: rhs_type} = get_typespec(rhs)
 
@@ -434,50 +434,6 @@ defmodule EXLA.MLIR.Value do
         :put -> update
       end
 
-    return(function, [res])
-
-    Function.pop_region(function)
-
-    region
-  end
-
-  def select_and_scatter(
-        %Value{function: func} = target,
-        %Value{function: func} = source,
-        %Value{function: func} = init_value,
-        comparison,
-        window_dimensions,
-        window_strides,
-        padding,
-        typespec
-      )
-      when comparison in [:gt, :lt] do
-    operands = [target, source, init_value]
-
-    result_types = typespecs_to_mlir_types([typespec])
-
-    attributes = [
-      window_dimensions: attr_array_i64_elements(window_dimensions),
-      window_strides: attr_array_i64_elements(window_strides),
-      padding: attr_padding(padding)
-    ]
-
-    select_computation = select_computation(func, comparison, typespec)
-    scatter_computation = scatter_computation(func, :add, typespec)
-    regions = [select_computation.ref, scatter_computation.ref]
-
-    op(func, "stablehlo.select_and_scatter", operands, result_types,
-      attributes: attributes,
-      regions: regions
-    )
-    |> one!()
-  end
-
-  defp select_computation(function, direction, typespec) do
-    arg_typespec = Typespec.to_shape(typespec, {})
-    {region, [arg0, arg1]} = Function.push_region(function, [arg_typespec, arg_typespec])
-
-    res = compare_and_return_bool(function, arg0, arg1, arg_typespec, direction)
     return(function, [res])
 
     Function.pop_region(function)
