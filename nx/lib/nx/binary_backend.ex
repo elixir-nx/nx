@@ -1551,11 +1551,11 @@ defmodule Nx.BinaryBackend do
       out,
       tensor,
       source,
-      &Nx.greater_equal/2,
+      &element_greater_equal(nil, &1, &2),
       window_dimensions,
       opts,
       init_value,
-      &Nx.add/2
+      &element_add(out.type, &1, &2)
     )
   end
 
@@ -1565,11 +1565,11 @@ defmodule Nx.BinaryBackend do
       out,
       tensor,
       source,
-      &Nx.less_equal/2,
+      &element_less_equal(nil, &1, &2),
       window_dimensions,
       opts,
       init_value,
-      &Nx.add/2
+      &element_add(out.type, &1, &2)
     )
   end
 
@@ -1655,7 +1655,7 @@ defmodule Nx.BinaryBackend do
             [first | rest] ->
               rest
               |> Enum.reduce(first, fn {value, _} = candidate, {acc, _} = selected ->
-                if select_fn.(value, acc) == Nx.tensor(1, type: {:u, 8}) do
+                if select_fn.(value, acc) == 1 do
                   candidate
                 else
                   selected
@@ -1680,8 +1680,7 @@ defmodule Nx.BinaryBackend do
       |> Enum.group_by(&elem(&1, 1), &elem(&1, 0))
       |> Enum.map(fn {index, value} ->
         offset = weighted_offset(output_weighted_shape, index)
-        tensor = Enum.reduce(value, init_value, scatter_fn)
-        {offset, scalar_to_number(tensor)}
+        {offset, Enum.reduce(value, init_value, scatter_fn)}
       end)
       |> Enum.sort_by(&elem(&1, 0))
 
