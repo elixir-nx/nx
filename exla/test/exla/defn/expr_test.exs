@@ -1983,6 +1983,128 @@ defmodule EXLA.Defn.ExprTest do
       assert_equal(max, expected)
       assert_equal(min, expected)
     end
+
+    defn window_scatter_row(t, source, init_value) do
+      {Nx.window_scatter_max(t, source, init_value, {1, 3}),
+       Nx.window_scatter_min(t, source, init_value, {1, 3})}
+    end
+
+    test "compares in the input type" do
+      for {input, source, expected_max, expected_min} <- [
+            {Nx.tensor([[1.2, 1.9, 1.5]]), Nx.tensor([[5]]), [[0, 5, 0]], [[5, 0, 0]]},
+            {Nx.tensor([[255, 256, 1]]), Nx.tensor([[5]], type: :u8), [[0, 5, 0]], [[0, 0, 5]]},
+            {Nx.tensor([[1, 200, 2]], type: :u8), Nx.tensor([[5]], type: :s8), [[0, 5, 0]],
+             [[5, 0, 0]]},
+            {Nx.tensor([[16_777_217, 16_777_216, 16_777_216]]), Nx.tensor([[5.0]]),
+             [[5.0, 0.0, 0.0]], [[0.0, 0.0, 5.0]]}
+          ] do
+        init_value = Nx.tensor(0, type: Nx.type(source))
+        {max, min} = window_scatter_row(input, source, init_value)
+
+        assert_equal(max, Nx.tensor(expected_max, type: Nx.type(source)))
+        assert_equal(min, Nx.tensor(expected_min, type: Nx.type(source)))
+      end
+    end
+
+    test "compares in the input type when init_value sets the output type" do
+      t = Nx.tensor([[16_777_217, 16_777_216, 16_777_216]])
+
+      {max, min} = window_scatter_row(t, Nx.tensor([[5]]), 0.5)
+
+      assert_equal(max, Nx.tensor([[5.5, 0.5, 0.5]]))
+      assert_equal(min, Nx.tensor([[0.5, 0.5, 5.5]]))
+    end
+
+    @tag :unsupported_64_bit_op
+    test "compares 64-bit inputs in the input type" do
+      t = Nx.tensor([[1.0, 1.0000000001, 1.0]], type: :f64)
+
+      {max, min} = window_scatter_row(t, Nx.tensor([[5.0]]), 0.0)
+
+      assert_equal(max, Nx.tensor([[0.0, 5.0, 0.0]]))
+      assert_equal(min, Nx.tensor([[0.0, 0.0, 5.0]]))
+    end
+
+    test "compares in the input type with padding" do
+      t =
+        Nx.tensor([
+          [0.1, 0.2, 0.3, 0.4, 0.5],
+          [0.6, 0.7, 0.8, 0.9, 1.0],
+          [1.1, 1.2, 1.3, 1.4, 1.5]
+        ])
+
+      {max, min} = window_scatter_same_padding(t, Nx.tensor([[1, 2], [3, 4]]))
+
+      assert_equal(
+        max,
+        Nx.tensor([
+          [0, 0, 0, 0, 0],
+          [0, 1, 0, 0, 2],
+          [0, 3, 0, 0, 4]
+        ])
+      )
+
+      assert_equal(
+        min,
+        Nx.tensor([
+          [1, 0, 2, 0, 0],
+          [0, 0, 0, 0, 0],
+          [3, 0, 4, 0, 0]
+        ])
+      )
+    end
+
+    test "selects the last of equal values when the input and source types differ" do
+      t = Nx.tensor([[1.0, 1.0], [1.0, 0.0]])
+      source = Nx.tensor([[1, 2, 3], [4, 5, 6], [7, 8, 9]])
+
+      {max, min} = window_scatter_padded(t, source, 0, {2, 2}, [{1, 1}, {1, 1}])
+
+      assert_equal(max, Nx.tensor([[1, 11], [24, 9]]))
+      assert_equal(min, Nx.tensor([[1, 5], [11, 28]]))
+    end
+
+    test "windows made only of padding select nothing when the types differ" do
+      t = Nx.tensor([1.0])
+
+      {max, min} = window_scatter_padded(t, Nx.tensor([10, 20, 30]), 5, {1}, [{1, 1}])
+
+      assert_equal(max, Nx.tensor([25]))
+      assert_equal(min, Nx.tensor([25]))
+    end
+
+    test "raises on complex inputs" do
+      t = Nx.tensor([Complex.new(1, 9), Complex.new(2, 0)])
+
+      assert_raise ArgumentError, ~r/does not support complex inputs/, fn ->
+        window_scatter_padded(t, Nx.tensor([5]), 0, {2}, [{0, 0}])
+      end
+    end
+
+    defp window_scatter_padded(t, source, init_value, window_dimensions, padding) do
+      Nx.Defn.jit_apply(
+        fn t, source ->
+          opts = [padding: padding]
+
+          {Nx.window_scatter_max(t, source, init_value, window_dimensions, opts),
+           Nx.window_scatter_min(t, source, init_value, window_dimensions, opts)}
+        end,
+        [t, source]
+      )
+    end
+
+    defn window_scatter_overlapping(t, source) do
+      {Nx.window_scatter_max(t, source, 10, {2}), Nx.window_scatter_min(t, source, 10, {2})}
+    end
+
+    test "adds overlapping selections when the input and source types differ" do
+      t = Nx.tensor([1.1, 1.9, 1.2, 1.3])
+
+      {max, min} = window_scatter_overlapping(t, Nx.tensor([1, 2, 3]))
+
+      assert_equal(max, Nx.tensor([10, 13, 10, 13]))
+      assert_equal(min, Nx.tensor([11, 10, 15, 10]))
+    end
   end
 
   describe "indexed_add" do

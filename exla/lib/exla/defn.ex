@@ -1536,53 +1536,55 @@ defmodule EXLA.Defn do
   end
 
   defp to_operator(
-         :window_scatter_max,
+         op,
          [%Value{} = arg, %Value{} = source, %Value{} = init_value, window_dimensions, opts],
          %{type: type} = ans,
-         _state
-       ) do
+         state
+       )
+       when op in [:window_scatter_max, :window_scatter_min] do
     padding_config = opts[:padding]
     strides = opts[:strides]
+    window_dimensions = Tuple.to_list(window_dimensions)
 
-    arg = to_type(arg, type)
+    {variant, comparison} =
+      case op do
+        :window_scatter_max -> {:max, :gt}
+        :window_scatter_min -> {:min, :lt}
+      end
+
+    if Nx.Type.complex?(Value.get_typespec(arg).type) do
+      raise ArgumentError, "#{op} does not support complex inputs"
+    end
+
     source = to_type(source, type)
     init_value = to_type(init_value, type)
 
-    Value.select_and_scatter(
-      arg,
-      source,
-      init_value,
-      :gt,
-      Tuple.to_list(window_dimensions),
-      strides,
-      padding_config,
-      expr_to_typespec(ans)
-    )
-  end
-
-  defp to_operator(
-         :window_scatter_min,
-         [%Value{} = arg, %Value{} = source, %Value{} = init_value, window_dimensions, opts],
-         %{type: type} = ans,
-         _state
-       ) do
-    padding_config = opts[:padding]
-    strides = opts[:strides]
-
-    arg = to_type(arg, type)
-    source = to_type(source, type)
-    init_value = to_type(init_value, type)
-
-    Value.select_and_scatter(
-      arg,
-      source,
-      init_value,
-      :lt,
-      Tuple.to_list(window_dimensions),
-      strides,
-      padding_config,
-      expr_to_typespec(ans)
-    )
+    # select_and_scatter requires the input and the source to have the same type.
+    # Converting the input could change which element is selected.
+    if Value.get_typespec(arg).type == type do
+      Value.select_and_scatter(
+        arg,
+        source,
+        init_value,
+        comparison,
+        window_dimensions,
+        strides,
+        padding_config,
+        expr_to_typespec(ans)
+      )
+    else
+      EXLA.Lib.window_scatter(
+        state.builder,
+        arg,
+        source,
+        init_value,
+        variant,
+        window_dimensions,
+        strides,
+        padding_config,
+        expr_to_typespec(ans)
+      )
+    end
   end
 
   defp to_operator(:indexed_add, [%Value{} | _] = tensors, out, _state) do
