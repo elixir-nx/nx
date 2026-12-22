@@ -15,6 +15,7 @@
 
   * Keep NaN in `max`, `min`, `clip`, `reduce_max` and `reduce_min` on CPU. These operations may run slower, `XLA_FLAGS` can no longer turn `xla_cpu_enable_fast_min_max` back on, and functions compiled with `cache: path` keep the old behaviour until you delete the file
   * Select the maximum and minimum in the input type in `window_scatter_max` and `window_scatter_min`. The input was converted to the output type first, so a float input with an integer `source` could select the wrong element. Complex inputs now raise an `ArgumentError`
+  * Select the last of equal values in `window_scatter_max` and `window_scatter_min` when the windows have padding, as documented. This also fixes where the gradients of `window_max` and `window_min` go on ties
 
 ## v1.1.0 (2026-11-27)
 

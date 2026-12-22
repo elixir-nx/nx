@@ -2064,6 +2064,37 @@ defmodule EXLA.Defn.ExprTest do
       assert_equal(min, Nx.tensor([[1, 5], [11, 28]]))
     end
 
+    test "selects the last of equal values with padding" do
+      t = Nx.tensor([[1.0, 1.0], [1.0, 0.0]])
+      source = Nx.tensor([[1.0, 2.0, 3.0], [4.0, 5.0, 6.0], [7.0, 8.0, 9.0]])
+
+      {max, _} = window_scatter_padded(t, source, 0.0, {2, 2}, [{1, 1}, {1, 1}])
+      # negated, so that the minimum is the tied value
+      {_, min} = window_scatter_padded(Nx.negate(t), source, 0.0, {2, 2}, [{1, 1}, {1, 1}])
+
+      assert_equal(max, Nx.tensor([[1.0, 11.0], [24.0, 9.0]]))
+      assert_equal(min, Nx.tensor([[1.0, 11.0], [24.0, 9.0]]))
+    end
+
+    test "window_max and window_min gradients select the last of equal values with padding" do
+      t = Nx.tensor([[1.0, 1.0], [1.0, 0.0]])
+      weights = Nx.tensor([[1.0, 2.0, 3.0], [4.0, 5.0, 6.0], [7.0, 8.0, 9.0]])
+      opts = [padding: [{1, 1}, {1, 1}]]
+
+      max_grad =
+        Nx.Defn.grad(t, fn t ->
+          t |> Nx.window_max({2, 2}, opts) |> Nx.multiply(weights) |> Nx.sum()
+        end)
+
+      min_grad =
+        Nx.Defn.grad(Nx.negate(t), fn t ->
+          t |> Nx.window_min({2, 2}, opts) |> Nx.multiply(weights) |> Nx.sum()
+        end)
+
+      assert_equal(max_grad, Nx.tensor([[1.0, 11.0], [24.0, 9.0]]))
+      assert_equal(min_grad, Nx.tensor([[1.0, 11.0], [24.0, 9.0]]))
+    end
+
     test "windows made only of padding select nothing when the types differ" do
       t = Nx.tensor([1.0])
 
