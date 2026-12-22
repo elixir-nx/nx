@@ -416,6 +416,20 @@ defmodule Nx.Conformance.AggregationTest do
       assert Nx.type(result) == {:u, 8}
       assert Nx.shape(result) == {}
     end
+
+    @tag :vectorized
+    test "integers with several vectorized axes and inner axes" do
+      x = Nx.tensor([[0, 1], [2, 3]], type: :u8) |> Nx.vectorize(:x)
+      y = Nx.tensor([[0, 1], [2, 4], [1, 2]], type: :u8) |> Nx.vectorize(:y)
+
+      result = Nx.all_close(x, y, atol: 1, rtol: 0)
+
+      expected =
+        Nx.tensor([[1, 0, 1], [0, 1, 1]], type: :u8, names: [:x, :y])
+        |> Nx.vectorize([:x, :y])
+
+      assert_equal(result, expected)
+    end
   end
 
   describe "Nx.all_close/3" do
@@ -503,6 +517,51 @@ defmodule Nx.Conformance.AggregationTest do
       assert_equal(result, Nx.tensor(1, type: :u8))
       assert Nx.type(result) == {:u, 8}
       assert Nx.shape(result) == {}
+    end
+
+    test "unsigned integers where the difference is negative" do
+      left = Nx.tensor(0, type: :u8)
+      right = Nx.tensor(1, type: :u8)
+
+      result = Nx.all_close(left, right, atol: 1, rtol: 0)
+
+      assert_equal(result, Nx.tensor(1, type: :u8))
+    end
+
+    test "signed integers further apart than their type holds" do
+      left = Nx.tensor(127, type: :s8)
+      right = Nx.tensor(-128, type: :s8)
+
+      result = Nx.all_close(left, right, atol: 2, rtol: 0)
+
+      assert_equal(result, Nx.tensor(0, type: :u8))
+    end
+
+    test "s32 integers above 2^24" do
+      left = Nx.tensor(16_777_217, type: :s32)
+      right = Nx.tensor(16_777_216, type: :s32)
+
+      result = Nx.all_close(left, right, atol: 0.5, rtol: 0)
+
+      assert_equal(result, Nx.tensor(0, type: :u8))
+    end
+
+    test "s64 integers above 2^53" do
+      left = Nx.tensor(9_007_199_254_740_993, type: :s64)
+      right = Nx.tensor(9_007_199_254_740_992, type: :s64)
+
+      result = Nx.all_close(left, right, atol: 0.5, rtol: 0)
+
+      assert_equal(result, Nx.tensor(0, type: :u8))
+    end
+
+    test "s64 integers further apart than the s64 maximum" do
+      left = Nx.tensor(9_223_372_036_854_775_807, type: :s64)
+      right = Nx.tensor(-9_223_372_036_854_775_808, type: :s64)
+
+      result = Nx.all_close(left, right, atol: 2, rtol: 0)
+
+      assert_equal(result, Nx.tensor(0, type: :u8))
     end
 
     @tag :f32

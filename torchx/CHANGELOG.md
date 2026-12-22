@@ -8,6 +8,7 @@
   * Keep the inputs of `Nx.LinAlg.triangular_solve/3` on MPS. They were deallocated, so reading them after the call raised
   * Keep the init value of `Nx.window_scatter_max/5` and `Nx.window_scatter_min/5`. It was deallocated, so reading it after the call raised
   * Conjugate donated tensors on MPS instead of raising, which also broke `Nx.conjugate/1` of integers and linear algebra on complex inputs
+  * Compare integers in `Nx.all_close/3` in f64 instead of f32, running on the CPU for MPS tensors
 
 ## v1.1.0 (2026-11-27)
 

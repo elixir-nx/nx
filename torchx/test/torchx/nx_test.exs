@@ -1429,6 +1429,32 @@ defmodule Torchx.NxTest do
         assert_equal(result, Nx.tensor([1, 0, 1], type: :u8, backend: backend))
       end
     end
+
+    test "keeps its inputs readable" do
+      for device <- [:cpu, :cuda, :mps], Torchx.device_available?(device) do
+        t = Nx.tensor([1, 2, 3], backend: {TB, device: device})
+        vectorized = Nx.vectorize(t, :x)
+
+        Nx.all_close(t, t)
+        Nx.all_close(vectorized, vectorized)
+
+        assert Nx.to_flat_list(t) == [1, 2, 3]
+        assert Nx.to_flat_list(vectorized) == [1, 2, 3]
+      end
+    end
+
+    test "evaluates vectorized integers under jit" do
+      for device <- [:cpu, :cuda, :mps], Torchx.device_available?(device) do
+        backend = {TB, device: device}
+        x = Nx.tensor([0, 1], type: :u8, backend: backend) |> Nx.vectorize(:x)
+        y = Nx.tensor([1, 1], type: :u8, backend: backend) |> Nx.vectorize(:x)
+        fun = Nx.Defn.jit(&Nx.all_close(&1, &2, atol: 0, rtol: 0), compiler: Nx.Defn.Evaluator)
+
+        expected = Nx.tensor([0, 1], type: :u8, backend: backend) |> Nx.vectorize(:x)
+
+        assert_equal(fun.(x, y), expected)
+      end
+    end
   end
 
   describe "to_binary" do
