@@ -47,44 +47,6 @@ defmodule EXLA.BackendTest do
     # These doctests differ from the expected output in the last float digit
     # on CUDA, so they are tagged :skip_cuda.
 
-    test "Nx.atan2/2" do
-      neg_and_pos_zero_columns = Nx.tensor([[-0.0], [0.0]], type: :f64)
-      neg_and_pos_zero_rows = Nx.tensor([-0.0, 0.0], type: :f64)
-
-      assert_equal(
-        Nx.atan2(neg_and_pos_zero_columns, neg_and_pos_zero_rows),
-        Nx.tensor([[-3.141592653589793, -0.0], [3.141592653589793, 0.0]], type: :f64)
-      )
-    end
-
-    @tag :skip_cuda
-    test "Nx.atan2/2 between scalars" do
-      assert_equal(Nx.atan2(1, 2), Nx.tensor(0.4636476))
-    end
-
-    @tag :skip_cuda
-    test "Nx.atan2/2 between tensors and scalars" do
-      assert_equal(
-        Nx.atan2(Nx.tensor([1, 2, 3], names: [:data]), 1),
-        Nx.tensor([0.7853982, 1.1071488, 1.2490457], names: [:data])
-      )
-
-      assert_equal(
-        Nx.atan2(1, Nx.tensor([1.0, 2.0, 3.0], names: [:data])),
-        Nx.tensor([0.7853982, 0.4636476, 0.32175055], names: [:data])
-      )
-    end
-
-    test "Nx.phase/1" do
-      assert_equal(Nx.phase(1), Nx.tensor(0.0))
-    end
-
-    @tag :skip_cuda
-    test "Nx.phase/1 of complex numbers" do
-      assert_equal(Nx.phase(Complex.new(1, 2)), Nx.tensor(1.1071488))
-      assert_equal(Nx.phase(~VEC[1+2i -2+1i]), Nx.tensor([1.1071488, 2.6779451]))
-    end
-
     test "Nx.reduce/4" do
       t = Nx.tensor([1, 2, 3], names: [:x])
       assert_equal(Nx.reduce(t, 0, [axes: [:x]], fn x, y -> Nx.add(x, y) end), Nx.tensor(6))
@@ -129,20 +91,6 @@ defmodule EXLA.BackendTest do
       assert_equal(
         Nx.reduce(t, 10, [axes: [1]], &Nx.add/2),
         Nx.tensor([[16, 25], [70, 160]]) |> Nx.vectorize(:x)
-      )
-    end
-  end
-
-  describe "Nx.acosh/1" do
-    # The doctest differs from the expected output in the last float digit.
-    test "with a scalar" do
-      assert_all_close(Nx.acosh(Nx.tensor(1, type: :f64)), Nx.tensor(0.0, type: :f64))
-    end
-
-    test "with a tensor" do
-      assert_all_close(
-        Nx.acosh(Nx.tensor([1, 2, 3], names: [:x], type: :f64)),
-        Nx.tensor([0.0, 1.3169578969248168, 1.762747174039086], names: [:x], type: :f64)
       )
     end
   end

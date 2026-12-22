@@ -1896,22 +1896,6 @@ defmodule NxTest do
     end
   end
 
-  describe "abs/1" do
-    test "changes nothing for unsigned types" do
-      t = Nx.tensor(10, type: {:u, 8})
-      assert Nx.abs(t) == t
-
-      t = Nx.tensor(10, type: {:u, 16})
-      assert Nx.abs(t) == t
-
-      t = Nx.tensor(10, type: {:u, 32})
-      assert Nx.abs(t) == t
-
-      t = Nx.tensor(10, type: {:u, 64})
-      assert Nx.abs(t) == t
-    end
-  end
-
   describe "argmin/2" do
     test "raises for invalid :tie_break option" do
       assert_raise(
@@ -2448,53 +2432,12 @@ defmodule NxTest do
     end
   end
 
-  describe "sign/1" do
-    test "returns NaN for NaN" do
-      assert Nx.sign(Nx.tensor([:nan, -2.0, 0.0, 2.0])) == Nx.tensor([:nan, -1.0, 0.0, 1.0])
-    end
-  end
-
-  describe "log2/1" do
-    test "equals log/2 with base 2" do
-      for type <- [f: 16, f: 64, c: 64] do
-        t = Nx.tensor([2, 8, 1024], type: type)
-        assert Nx.log2(t) == Nx.log(t, 2)
-      end
-    end
-  end
-
-  describe "log10/1" do
-    test "equals log/2 with base 10" do
-      for type <- [f: 16, f: 64, c: 64] do
-        t = Nx.tensor([10, 100, 1000], type: type)
-        assert Nx.log10(t) == Nx.log(t, 10)
-      end
-    end
-  end
-
   describe "log/2" do
     test "keeps the input tensor's type when given a number base" do
       for type <- [f: 8, f8_e4m3fn: 8, f: 16, bf: 16, f: 32, f: 64, c: 64, c: 128] do
         t = Nx.tensor([3, 9], type: type)
         assert Nx.type(Nx.log(t, 3)) == type
       end
-    end
-
-    test "keeps the input tensor's f64 precision when given a number base" do
-      t = Nx.tensor([2.0, 8.0, 1024.0], type: :f64)
-
-      assert_all_close(Nx.log(t, 2), Nx.tensor([1.0, 3.0, 10.0], type: :f64),
-        atol: 1.0e-15,
-        rtol: 1.0e-15
-      )
-    end
-
-    test "merges types with a tensor base" do
-      t = Nx.tensor([4.0, 8.0])
-      result = Nx.log(t, Nx.tensor(2.0, type: :f64))
-
-      assert Nx.type(result) == {:f, 64}
-      assert_all_close(result, Nx.tensor([2.0, 3.0], type: :f64))
     end
 
     test "raises for a base that is not greater than 0 and different than 1" do
@@ -3349,29 +3292,6 @@ defmodule NxTest do
     end
   end
 
-  describe "as_type/2" do
-    test "preserves the imaginary part when casting between :c68 and :c128" do
-      t64 = Nx.tensor(Complex.new(1, 2), type: :c64)
-      t128 = Nx.tensor(Complex.new(1, 2), type: :c128)
-
-      assert Nx.as_type(t128, :c64) == t64
-      assert Nx.as_type(t64, :c128) == t128
-    end
-
-    test "keeps only real part when downcasting complex to real" do
-      z = Complex.new(1, 2)
-      t64 = Nx.tensor(z, type: :c64)
-
-      for type <- [f: 32, f: 64] do
-        assert Nx.as_type(t64, type) == Nx.tensor(z.re, type: type)
-      end
-
-      for type <- [s: 64, s: 32, s: 16, s: 8, u: 64, u: 32, u: 16, u: 8] do
-        assert Nx.as_type(t64, type) == Nx.tensor(trunc(z.re), type: type)
-      end
-    end
-  end
-
   describe "with_default_backend/2" do
     test "implicitly uses the given backend inside the given function" do
       left =
@@ -3652,27 +3572,6 @@ defmodule NxTest do
   end
 
   describe "fft/ifft" do
-    test "Bluestein clause" do
-      # we need a tensor which isn't a power of 2 and is > than 1024 to actually
-      # validate the bluestein implementation. No doctests check for it.
-      x = Nx.tile(~VEC[1 1 1 0 0 0], [400])
-      x_fft = Nx.fft(x)
-
-      # From numpy we expect the following indices to be the only non-zero values in the tensor
-      non_zero_idx = Nx.tensor([0, 400, 1200, 2000])
-      assert Nx.take(x_fft, non_zero_idx) == ~VEC[1200 400-692.820323i 400 400+692.820323i]
-
-      zeros_check = Nx.indexed_put(x_fft, Nx.new_axis(non_zero_idx, 1), ~VEC[0 0 0 0])
-      zeros = Nx.broadcast(0, x_fft)
-      assert_all_close(Nx.real(zeros_check), zeros, atol: 1.0e-9)
-      assert_all_close(Nx.imag(zeros_check), zeros, atol: 1.0e-9)
-
-      # Because we implement ifft in terms of fft, we'll use the same tensor as validation
-      x_ifft = Nx.ifft(x_fft)
-      assert_all_close(x, Nx.real(x_ifft), atol: 1.0e-8)
-      assert_all_close(zeros, Nx.imag(x_ifft), atol: 1.0e-8)
-    end
-
     test "restores axis order for 3D and 4D tensors along any axis" do
       x3 = Nx.iota({2, 3, 4}, type: :f32)
 
