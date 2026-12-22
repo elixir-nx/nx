@@ -194,6 +194,31 @@ defmodule Torchx.NxLinAlgTest do
                      Nx.LinAlg.triangular_solve(a, Nx.tensor([1, 2, 1]), transform_a: :other)
                    end
     end
+
+    test "keeps its inputs" do
+      for device <- [:cpu, :cuda, :mps], Torchx.device_available?(device) do
+        backend = {Torchx.Backend, device: device}
+        a = Nx.tensor([[1.0, 0.0], [1.0, 1.0]], backend: backend)
+        b = Nx.tensor([1.0, 2.0], backend: backend)
+
+        result = Nx.LinAlg.triangular_solve(a, b)
+
+        assert_all_close(result, Nx.tensor([1.0, 1.0], backend: backend))
+        assert_equal(a, Nx.tensor([[1.0, 0.0], [1.0, 1.0]], backend: backend))
+        assert_equal(b, Nx.tensor([1.0, 2.0], backend: backend))
+      end
+    end
+
+    test "accepts the same tensor as both arguments" do
+      for device <- [:cpu, :cuda, :mps], Torchx.device_available?(device) do
+        backend = {Torchx.Backend, device: device}
+        a = Nx.tensor([[1.0, 0.0], [1.0, 1.0]], backend: backend)
+
+        result = Nx.LinAlg.triangular_solve(a, a)
+
+        assert_all_close(result, Nx.tensor([[1.0, 0.0], [0.0, 1.0]], backend: backend))
+      end
+    end
   end
 
   describe "solve" do

@@ -1528,8 +1528,8 @@ defmodule Torchx.Backend do
     {device, _} = from_nx(a)
 
     if device == :mps do
-      a_cpu = backend_transfer(a, Torchx.Backend, device: :cpu)
-      b_cpu = backend_transfer(b, Torchx.Backend, device: :cpu)
+      a_cpu = backend_copy(a, Torchx.Backend, device: :cpu)
+      b_cpu = backend_copy(b, Torchx.Backend, device: :cpu)
       res_cpu = triangular_solve_impl(out, a_cpu, b_cpu, opts)
       backend_transfer(res_cpu, Torchx.Backend, device: :mps)
     else
@@ -1983,7 +1983,7 @@ defmodule Torchx.Backend do
     flat_source = has_elements |> Nx.select(source, 0) |> Nx.flatten()
 
     init_value
-    |> Nx.backend_transfer({Torchx.Backend, device: device})
+    |> Nx.backend_copy({Torchx.Backend, device: device})
     |> Nx.as_type(out.type)
     |> Nx.broadcast(out.shape)
     |> Nx.indexed_add(indices, flat_source)

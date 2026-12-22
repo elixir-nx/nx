@@ -1379,6 +1379,20 @@ defmodule Torchx.NxTest do
       assert_equal(result[299], Nx.tensor(7, type: :u8))
       assert_equal(Nx.sum(result), Nx.tensor(7))
     end
+
+    test "keeps the init value" do
+      for device <- [:cpu, :cuda, :mps], Torchx.device_available?(device) do
+        backend = {TB, device: device}
+        t = Nx.tensor([1, 3, 2, 4], backend: backend)
+        source = Nx.tensor([5, 6], backend: backend)
+        init = Nx.tensor(0, backend: backend)
+
+        Nx.window_scatter_max(t, source, init, {2}, strides: [2])
+        Nx.window_scatter_min(t, source, init, {2}, strides: [2])
+
+        assert_equal(init, Nx.tensor(0, backend: backend))
+      end
+    end
   end
 
   describe "take_along_axis" do
