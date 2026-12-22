@@ -977,9 +977,7 @@ defmodule EXLA.MLIR.Value do
     Base.encode16(data)
   end
 
-  defp bf16_to_big(x) do
-    binary_part(<<x::float-big-32>>, 0, 2)
-  end
+  defp bf16_to_big(x), do: x |> Nx.Floating.dump_bf16() |> native_to_big()
 
   defp native_to_big(binary) do
     size = byte_size(binary) * 8

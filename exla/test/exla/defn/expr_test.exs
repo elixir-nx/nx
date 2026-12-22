@@ -105,6 +105,14 @@ defmodule EXLA.Defn.ExprTest do
       assert_equal(return_bf16(), Nx.tensor(1, type: {:bf, 16}))
     end
 
+    defn scale_by_bf16_constant(x), do: x * 1.99609375
+
+    test "bf16 constants round to the nearest value" do
+      # 1.99609375 is halfway between 1.9921875 and 2.0 and rounds to 2.0.
+      x = Nx.tensor(0.4296875, type: {:bf, 16})
+      assert_equal(scale_by_bf16_constant(x), Nx.tensor(0.859375, type: {:bf, 16}))
+    end
+
     defn return_f8_e4m3fn, do: Nx.tensor(1, type: {:f8_e4m3fn, 8})
 
     test "f8_e4m3fn" do

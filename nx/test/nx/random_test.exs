@@ -111,14 +111,14 @@ defmodule Nx.RandomTest do
 
       # inference
       assert Nx.Random.uniform_split(key, Nx.tensor(0, type: :bf16), Nx.tensor(100, type: :bf16)) ==
-               Nx.tensor(42.75, type: :bf16)
+               Nx.tensor(43.0, type: :bf16)
 
       # int to float cast
-      assert Nx.Random.uniform_split(key, 0, 100, type: :bf16) == Nx.tensor(42.75, type: :bf16)
+      assert Nx.Random.uniform_split(key, 0, 100, type: :bf16) == Nx.tensor(43.0, type: :bf16)
 
       # f32 to bf16 downcast
       assert Nx.Random.uniform_split(key, 0.0, 100.0, type: :bf16) ==
-               Nx.tensor(42.75, type: :bf16)
+               Nx.tensor(43.0, type: :bf16)
 
       # upcast
       assert Nx.Random.uniform_split(key, 0.0, 100.0, type: :f64) ==
@@ -139,14 +139,14 @@ defmodule Nx.RandomTest do
 
       # inference
       assert Nx.Random.normal_split(key, Nx.tensor(0, type: :bf16), Nx.tensor(100, type: :bf16)) ==
-               Nx.tensor(-17.625, type: :bf16)
+               Nx.tensor(-17.25, type: :bf16)
 
       # int to float cast
-      assert Nx.Random.normal_split(key, 0, 100, type: :bf16) == Nx.tensor(-17.625, type: :bf16)
+      assert Nx.Random.normal_split(key, 0, 100, type: :bf16) == Nx.tensor(-17.25, type: :bf16)
 
       # f32 to bf16 downcast
       assert Nx.Random.normal_split(key, 0.0, 100.0, type: :bf16) ==
-               Nx.tensor(-17.625, type: :bf16)
+               Nx.tensor(-17.25, type: :bf16)
 
       # f32 to f16 downcast
       assert Nx.Random.normal_split(key, 0.0, 100.0, type: :f16) ==
@@ -216,7 +216,7 @@ defmodule Nx.RandomTest do
                Nx.tensor([0.0, 0.0], type: :f32),
                Nx.eye(2, type: :f32),
                type: :bf16
-             ) == Nx.tensor([0.0146484375, 0.1318359375], type: :bf16)
+             ) == Nx.tensor([0.0245361328125, 0.142578125], type: :bf16)
 
       # f32 to f16 downcast
       assert Nx.Random.multivariate_normal_split(
