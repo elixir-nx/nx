@@ -1546,10 +1546,10 @@ defmodule EXLA.Defn do
     strides = opts[:strides]
     window_dimensions = Tuple.to_list(window_dimensions)
 
-    {variant, comparison} =
+    variant =
       case op do
-        :window_scatter_max -> {:max, :gt}
-        :window_scatter_min -> {:min, :lt}
+        :window_scatter_max -> :max
+        :window_scatter_min -> :min
       end
 
     if Nx.Type.complex?(Value.get_typespec(arg).type) do
@@ -1559,32 +1559,17 @@ defmodule EXLA.Defn do
     source = to_type(source, type)
     init_value = to_type(init_value, type)
 
-    # select_and_scatter requires the input and the source to have the same type.
-    # Converting the input could change which element is selected.
-    if Value.get_typespec(arg).type == type do
-      Value.select_and_scatter(
-        arg,
-        source,
-        init_value,
-        comparison,
-        window_dimensions,
-        strides,
-        padding_config,
-        expr_to_typespec(ans)
-      )
-    else
-      window_scatter(
-        state.builder,
-        arg,
-        source,
-        init_value,
-        variant,
-        window_dimensions,
-        strides,
-        padding_config,
-        expr_to_typespec(ans)
-      )
-    end
+    window_scatter(
+      state.builder,
+      arg,
+      source,
+      init_value,
+      variant,
+      window_dimensions,
+      strides,
+      padding_config,
+      expr_to_typespec(ans)
+    )
   end
 
   defp to_operator(:indexed_add, [%Value{} | _] = tensors, out, _state) do
@@ -2424,8 +2409,10 @@ defmodule EXLA.Defn do
 
   # Adds each element of `source` to the position of the maximum (or minimum)
   # of the matching window of `operand`, in a tensor filled with `init_value`.
-  # Unlike select_and_scatter, the type of `operand`, used to select, may differ
-  # from the type of `source` and `init_value`.
+  # The type of `operand`, used to select, may differ from the type of `source`
+  # and `init_value`. Among equal values, the last one in row-major order is
+  # selected. stablehlo.select_and_scatter does not guarantee that, since XLA
+  # does not fix the order in which it visits the elements of a window.
   defp window_scatter(
          %Function{} = builder,
          %Value{} = operand,
@@ -2487,8 +2474,8 @@ defmodule EXLA.Defn do
     |> Value.reshape(typespec)
   end
 
-  # Like the select function of select_and_scatter, keeps the left element only
-  # if it is strictly better. The indices make ties go to the last element.
+  # Keeps the left element if it is strictly better, or equal with a larger index,
+  # so that, without NaN, the result does not depend on the order of the reduction.
   defp create_select_computation(%Function{} = function, type, index_type, variant) do
     value_typespec = Typespec.tensor(type, {})
     index_typespec = Typespec.tensor(index_type, {})
