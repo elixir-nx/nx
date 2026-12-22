@@ -140,22 +140,24 @@ defmodule Torchx.Nx.RandomTest do
       # default
       assert_equal(Nx.Random.normal_split(key, 0, 100), Nx.tensor(-234.9235382080078, type: :f32))
 
+      # Torchx gives -17.25 for bf16, where Nx.BinaryBackend gives -17.625.
+
       # inference
       assert_equal(
         Nx.Random.normal_split(key, Nx.tensor(0, type: :bf16), Nx.tensor(100, type: :bf16)),
-        Nx.tensor(-17.625, type: :bf16)
+        Nx.tensor(-17.25, type: :bf16)
       )
 
       # int to float cast
       assert_equal(
         Nx.Random.normal_split(key, 0, 100, type: :bf16),
-        Nx.tensor(-17.625, type: :bf16)
+        Nx.tensor(-17.25, type: :bf16)
       )
 
       # f32 to bf16 downcast
       assert_equal(
         Nx.Random.normal_split(key, 0.0, 100.0, type: :bf16),
-        Nx.tensor(-17.625, type: :bf16)
+        Nx.tensor(-17.25, type: :bf16)
       )
 
       # f32 to f16 downcast

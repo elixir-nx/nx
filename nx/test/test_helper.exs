@@ -1,3 +1,6 @@
+# The complex acosh differs from the expected values by one ulp.
+Nx.Testing.conformance([{"Nx.acosh/1", "complex values", ulps: 1}])
+
 ExUnit.start(assert_receive_timeout: 1000)
 
 try_starting_epmd? = fn ->

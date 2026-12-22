@@ -17,10 +17,11 @@ defmodule Nx.Testing do
       test_paths: ["test", "../nx/conformance"]
 
   Its own `test/test_helper.exs` runs first, so it must start ExUnit and
-  set the default backend. Tests are tagged by what they need, such as
-  `:f64` or `:vectorized`, and `ExUnit.start/1` can exclude them by tag.
-  Use `conformance/1` and `conformance_exclude/1` to adjust or skip single
-  tests.
+  set the default backend, for all tests with `Nx.global_default_backend/1`
+  or for the conformance tests only with the `:backend` option of
+  `conformance/2`. Tests are tagged by what they need, such as `:f64` or
+  `:vectorized`, and `ExUnit.start/1` can exclude them by tag. Use
+  `conformance/2` and `conformance_exclude/1` to adjust or skip single tests.
   """
 
   import ExUnit.Assertions
@@ -628,16 +629,29 @@ defmodule Nx.Testing do
       ])
 
   A test reads its options with `setup :__conformance__`, which puts them
-  in the test context as `:conformance`.
+  in the test context as `:conformance`. Without a triplet, floats compare
+  with `ulps: 0`.
+
+  ## Options
+
+    * `:backend` - the default backend of the conformance tests, a module
+      or a `{module, options}` tuple. Each conformance test sets it in its
+      own process, so other tests keep their default backend. Use it when
+      a backend cannot be the global default of all tests of its project,
+      which is what `Nx.global_default_backend/1` would do.
+
   """
-  def conformance(triplets) when is_list(triplets) do
+  def conformance(triplets, opts \\ []) when is_list(triplets) do
+    opts = Keyword.validate!(opts, [:backend])
+
     config =
       Enum.reduce(triplets, %{}, fn entry, config ->
-        {describe, test, opts} = conformance_entry!(entry)
-        Map.update(config, describe, %{test => opts}, &Map.put(&1, test, opts))
+        {describe, test, assert_opts} = conformance_entry!(entry)
+        Map.update(config, describe, %{test => assert_opts}, &Map.put(&1, test, assert_opts))
       end)
 
     :persistent_term.put({__MODULE__, :conformance}, config)
+    :persistent_term.put({__MODULE__, :conformance_backend}, opts[:backend])
   end
 
   defp conformance_entry!({describe, test, opts} = entry)
@@ -655,6 +669,13 @@ defmodule Nx.Testing do
   def __conformance__(%{describe: describe, test: test}) do
     name = String.replace_prefix(Atom.to_string(test), "test #{describe} ", "")
     config = :persistent_term.get({__MODULE__, :conformance}, %{})
+
+    case :persistent_term.get({__MODULE__, :conformance_backend}, nil) do
+      nil -> :ok
+      backend -> Nx.default_backend(backend)
+    end
+
+    Process.put({__MODULE__, :default_tolerance}, ulps: 0)
     [conformance: config |> Map.get(describe, %{}) |> Map.get(name, [])]
   end
 
