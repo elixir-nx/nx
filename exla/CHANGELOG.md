@@ -11,6 +11,10 @@
   * Running a program that runs out of memory raises `EXLA.OutOfMemoryError` instead of `RuntimeError`
   * `EXLA.Executable.run/3` returns `{:error, code, message}` instead of `{:error, message}`, where `code` is the lowercase name of the status, such as `:resource_exhausted`
 
+### Bug fixes
+
+  * Keep NaN in `max`, `min`, `clip`, `reduce_max` and `reduce_min` on CPU. These operations may run slower, `XLA_FLAGS` can no longer turn `xla_cpu_enable_fast_min_max` back on, and functions compiled with `cache: path` keep the old behaviour until you delete the file
+
 ## v1.1.0 (2026-11-27)
 
 ### Enhancements
