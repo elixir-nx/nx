@@ -1959,6 +1959,30 @@ defmodule EXLA.Defn.ExprTest do
         ])
       )
     end
+
+    defn window_scatter_ties(t, source) do
+      opts = [strides: [2, 3]]
+
+      {Nx.window_scatter_max(t, source, 0, {2, 3}, opts),
+       Nx.window_scatter_min(t, source, 0, {2, 3}, opts)}
+    end
+
+    test "selects the last of equal values" do
+      t = Nx.broadcast(7, {4, 6})
+
+      expected =
+        Nx.tensor([
+          [0, 0, 0, 0, 0, 0],
+          [0, 0, 1, 0, 0, 2],
+          [0, 0, 0, 0, 0, 0],
+          [0, 0, 3, 0, 0, 4]
+        ])
+
+      {max, min} = window_scatter_ties(t, Nx.tensor([[1, 2], [3, 4]]))
+
+      assert_equal(max, expected)
+      assert_equal(min, expected)
+    end
   end
 
   describe "indexed_add" do

@@ -7901,7 +7901,8 @@ defmodule Nx do
 
   Output tensor is initialized as a full tensor with values
   `init_value`. If indices overlap, adds overlapping source values.
-  Padding is never selected.
+  Padding is never selected. Among equal values in a window, the last
+  one in row-major order is selected.
   The shape of the source tensor must match the valid windows in the
   input tensor. This means the shape of the source tensor must match
   the shape of the input tensor after a `window_reduce` op with padding
@@ -8065,7 +8066,8 @@ defmodule Nx do
 
   Output tensor is initialized as a full tensor with values
   `init_value`. If indices overlap, adds overlapping source values.
-  Padding is never selected.
+  Padding is never selected. Among equal values in a window, the last
+  one in row-major order is selected.
   The shape of the source tensor must match the valid windows in the
   input tensor. This means the shape of the source tensor must match
   the shape of the input tensor after a `window_reduce` op with padding

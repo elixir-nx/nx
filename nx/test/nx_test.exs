@@ -1225,6 +1225,15 @@ defmodule NxTest do
       )
     end
 
+    test "window scatter max and min select the last of equal values" do
+      t = Nx.tensor([5, 5, 5, 5])
+      source = Nx.tensor([1, 2])
+      expected = Nx.tensor([0, 1, 0, 2])
+
+      assert_equal(Nx.window_scatter_max(t, source, 0, {2}, strides: [2]), expected)
+      assert_equal(Nx.window_scatter_min(t, source, 0, {2}, strides: [2]), expected)
+    end
+
     test "computes window scatter max with f64" do
       t = Nx.iota({6}, type: :f64)
       s = Nx.iota({3}, type: :f64)

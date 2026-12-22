@@ -1884,7 +1884,7 @@ defmodule Torchx.Backend do
     worst_value = Nx.Constants.min(tensor.type, backend: {Torchx.Backend, device: device})
 
     window_scatter_function(
-      &Nx.argmax(&1, axis: -1),
+      &Nx.argmax(&1, axis: -1, tie_break: :high),
       worst_value,
       out,
       tensor,
@@ -1936,7 +1936,7 @@ defmodule Torchx.Backend do
     end
 
     {device, _} = from_nx(tensor)
-    zero = Torchx.scalar_tensor(0, to_torch_type(out.type, device), device)
+    index_zero = Torchx.scalar_tensor(0, to_torch_type({:s, 64}, device), device)
     mask_zero = Torchx.scalar_tensor(0, to_torch_type({:u, 8}, device), device)
 
     in_bounds =
@@ -1971,7 +1971,7 @@ defmodule Torchx.Backend do
         tensor
         |> Nx.shape()
         |> Nx.iota(axis: axis, backend: {Torchx.Backend, device: device})
-        |> unfold_flat.(zero, out.type)
+        |> unfold_flat.(index_zero, {:s, 64})
         |> Nx.take_along_axis(Nx.new_axis(arg_idx, -1), axis: -1)
       end)
       |> Nx.concatenate(axis: -1)
@@ -1984,6 +1984,7 @@ defmodule Torchx.Backend do
 
     init_value
     |> Nx.backend_transfer({Torchx.Backend, device: device})
+    |> Nx.as_type(out.type)
     |> Nx.broadcast(out.shape)
     |> Nx.indexed_add(indices, flat_source)
     |> Nx.as_type(out.type)
