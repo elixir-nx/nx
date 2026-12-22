@@ -181,6 +181,16 @@ defmodule Nx.Defn.Compiler do
     {compiler, &runtime_fun(&1, fun, compiler), opts}
   end
 
+  # The pass walks the whole expression, so it runs only when a
+  # recompute_checkpoint was built while tracing.
+  defp expand_recompute_checkpoints(expr) do
+    if Process.delete(Nx.Block.RecomputeCheckpoint) do
+      Nx.Defn.Expr.expand_recompute_checkpoints(expr)
+    else
+      expr
+    end
+  end
+
   defp runtime_fun(args, fun, compiler) do
     previous_backend = Process.put(Nx.Shared.backend_pdict_key(), {Nx.Defn.Expr, []})
     previous = Process.put(Nx.Defn.Compiler, compiler)
@@ -189,6 +199,7 @@ defmodule Nx.Defn.Compiler do
       fun
       |> apply(args)
       |> Nx.Defn.Composite.traverse(&Nx.Defn.Expr.tensor/1)
+      |> expand_recompute_checkpoints()
     after
       if previous_backend do
         Process.put(Nx.Shared.backend_pdict_key(), previous_backend)
