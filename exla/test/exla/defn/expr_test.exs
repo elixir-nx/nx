@@ -370,6 +370,22 @@ defmodule EXLA.Defn.ExprTest do
       end
     end
 
+    test "max and min propagate NaN from either argument" do
+      for type <- [:f16, :bf16, :f32, :f64] do
+        left = Nx.tensor([:nan, 1, :nan], type: type, backend: EXLA.Backend)
+        right = Nx.tensor([1, :nan, :nan], type: type, backend: EXLA.Backend)
+        expected = Nx.tensor([:nan, :nan, :nan], type: type)
+
+        # jit
+        assert_equal(max_two(left, right), expected)
+        assert_equal(min_two(left, right), expected)
+
+        # eager
+        assert_equal(Nx.max(left, right), expected)
+        assert_equal(Nx.min(left, right), expected)
+      end
+    end
+
     defn power_two(a, b), do: Nx.pow(a, b)
 
     test "pow" do
@@ -2305,6 +2321,17 @@ defmodule EXLA.Defn.ExprTest do
       assert_equal(reduce_max_pos_neg_axis(t), Nx.reduce_max(t, axes: [1, -3]))
     end
 
+    test "propagates NaN from any position" do
+      for type <- [:f16, :bf16, :f32, :f64],
+          list <- [[:nan, 2, 3], [1, :nan, 3], [1, 2, :nan]] do
+        t = Nx.tensor(list, type: type, backend: EXLA.Backend)
+        expected = Nx.tensor(:nan, type: type)
+
+        assert_equal(reduce_max(t), expected)
+        assert_equal(Nx.reduce_max(t), expected)
+      end
+    end
+
     defn reduce_max_keep(t), do: Nx.reduce_max(t, keep_axes: true)
     defn reduce_max_keep_2(t), do: Nx.reduce_max(t, axes: [0, 2], keep_axes: true)
 
@@ -2345,6 +2372,17 @@ defmodule EXLA.Defn.ExprTest do
 
     test "computes the minimum across nan" do
       assert_equal(Nx.tensor([:nan, :nan, :nan]) |> reduce_min(), Nx.tensor(:nan))
+    end
+
+    test "propagates NaN from any position" do
+      for type <- [:f16, :bf16, :f32, :f64],
+          list <- [[:nan, 2, 3], [1, :nan, 3], [1, 2, :nan]] do
+        t = Nx.tensor(list, type: type, backend: EXLA.Backend)
+        expected = Nx.tensor(:nan, type: type)
+
+        assert_equal(reduce_min(t), expected)
+        assert_equal(Nx.reduce_min(t), expected)
+      end
     end
 
     defn reduce_min_pos_axis(t), do: Nx.reduce_min(t, axes: [1])
@@ -3411,6 +3449,24 @@ defmodule EXLA.Defn.ExprTest do
     defn clip_both(value), do: Nx.clip(value, 2, 4)
     defn clip_mixed_types(value), do: Nx.clip(value, 2.0, 3)
     defn clip_with_tensor(value), do: Nx.clip(value, Nx.tensor(2.0), Nx.max(1.0, 3.0))
+    defn clip_args(value, min, max), do: Nx.clip(value, min, max)
+
+    test "propagates NaN from any argument" do
+      for type <- [:f16, :bf16, :f32, :f64] do
+        value = Nx.tensor([-1, 1, 3], type: type, backend: EXLA.Backend)
+        nan_value = Nx.tensor([:nan, 1, :nan], type: type, backend: EXLA.Backend)
+        min = Nx.tensor(0, type: type, backend: EXLA.Backend)
+        max = Nx.tensor(2, type: type, backend: EXLA.Backend)
+        nan = Nx.tensor(:nan, type: type, backend: EXLA.Backend)
+        all_nan = Nx.tensor([:nan, :nan, :nan], type: type)
+
+        for clip <- [&clip_args/3, &Nx.clip/3] do
+          assert_equal(clip.(nan_value, min, max), Nx.tensor([:nan, 1, :nan], type: type))
+          assert_equal(clip.(value, nan, max), all_nan)
+          assert_equal(clip.(value, min, nan), all_nan)
+        end
+      end
+    end
 
     test "works with both set" do
       assert_equal(

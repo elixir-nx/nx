@@ -304,6 +304,10 @@ mlir_compile(ErlNifEnv *env, fine::ResourcePtr<ExlaClient> client,
   build_options.set_num_partitions(num_partitions);
   build_options.set_use_spmd_partitioning(use_spmd);
 
+  // XLA's default min/max lowering on CPU drops NaN in max, min, clamp and
+  // their reductions.
+  build_options.mutable_debug_options()->set_xla_cpu_enable_fast_min_max(false);
+
   // Enable Shardy partitioner when using SPMD to support output sharding
   // Shardy runs propagation before the SPMD partitioner and properly handles
   // FuncResultSharding custom calls that would otherwise fail the side-effect
