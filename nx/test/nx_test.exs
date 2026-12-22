@@ -1913,26 +1913,6 @@ defmodule NxTest do
   end
 
   describe "argmin/2" do
-    test "works with non finites" do
-      t =
-        Nx.tensor([
-          [:neg_infinity, :infinity, 1],
-          [:neg_infinity, :nan, 1],
-          [:neg_infinity, :neg_infinity, 1],
-          [:neg_infinity, 0, 1],
-          [:infinity, :infinity, 1],
-          [:infinity, :nan, 1],
-          [:infinity, :neg_infinity, 1],
-          [:infinity, 0, 1],
-          [:nan, :infinity, 1],
-          [:nan, :nan, 1],
-          [:nan, :neg_infinity, 1],
-          [:nan, 0, 1]
-        ])
-
-      assert Nx.argmin(t, axis: 1) == Nx.tensor([0, 1, 0, 0, 2, 1, 1, 1, 0, 1, 0, 0])
-    end
-
     test "raises for invalid :tie_break option" do
       assert_raise(
         ArgumentError,
@@ -1941,28 +1921,6 @@ defmodule NxTest do
           Nx.argmin(Nx.tensor(1), tie_break: :blep)
         end
       )
-    end
-  end
-
-  describe "argmax" do
-    test "works with non finites" do
-      t =
-        Nx.tensor([
-          [:neg_infinity, :infinity, 1],
-          [:neg_infinity, :nan, 1],
-          [:neg_infinity, :neg_infinity, 1],
-          [:neg_infinity, 0, 1],
-          [:infinity, :infinity, 1],
-          [:infinity, :nan, 1],
-          [:infinity, :neg_infinity, 1],
-          [:infinity, 0, 1],
-          [:nan, :infinity, 1],
-          [:nan, :nan, 1],
-          [:nan, :neg_infinity, 1],
-          [:nan, 0, 1]
-        ])
-
-      assert Nx.argmax(t, axis: 1) == Nx.tensor([1, 1, 2, 2, 0, 1, 0, 0, 0, 1, 0, 0])
     end
   end
 
@@ -3363,15 +3321,6 @@ defmodule NxTest do
     end
   end
 
-  describe "median/2" do
-    test "uses optional keep axis with unsorted tensor" do
-      t = Nx.tensor([[[4, 5, 8], [1, 6, 7]], [[3, 9, 2], [7, 5, 6]]])
-
-      assert Nx.median(t, axis: -1, keep_axis: true) ==
-               Nx.tensor([[[5], [6]], [[3], [6]]])
-    end
-  end
-
   describe "complex/2" do
     @t32 Nx.tensor(1, type: :f32)
     @t64 Nx.tensor(2, type: :f64)
@@ -3472,19 +3421,6 @@ defmodule NxTest do
                    fn ->
                      Nx.pad_outer(Nx.tensor([[[0]]]), :reflect, [{0, 0}, {0, 0}, {-1, 0}])
                    end
-    end
-  end
-
-  describe "mode" do
-    test "axis" do
-      assert Nx.tensor([[1, 2, 3]]) |> Nx.mode(axis: 0) == Nx.tensor([1, 2, 3])
-      assert Nx.tensor([[1, 2, 3]]) |> Nx.mode(axis: 0, keep_axis: true) == Nx.tensor([[1, 2, 3]])
-      assert Nx.mode(Nx.tensor([[1], [2], [1], [3]]), axis: 1) == Nx.tensor([1, 2, 1, 3])
-    end
-
-    test "keep_axis" do
-      assert Nx.mode(Nx.tensor(1), keep_axis: true) == Nx.tensor([1])
-      assert Nx.mode(Nx.tensor([[[1]]]), keep_axis: true) == Nx.tensor([[[1]]])
     end
   end
 

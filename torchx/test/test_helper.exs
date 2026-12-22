@@ -60,6 +60,10 @@ mps_all_close_f64 =
 conformance_exclude =
   Nx.Testing.conformance_exclude(
     [
+      # Torchx argmax ignores NaN.
+      {"Nx.argmax/2", "works with non finites"},
+      # Torchx argmin ignores NaN.
+      {"Nx.argmin/2", "works with non finites"},
       # Torchx does not support population_count.
       "Nx.population_count/1",
       # Torchx does not support custom reductions.
