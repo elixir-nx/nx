@@ -1275,6 +1275,75 @@ defmodule Torchx.NxTest do
     end
   end
 
+  describe "window_scatter_min/max" do
+    test "same padding" do
+      t =
+        Nx.tensor([
+          [1, 2, 3, 4, 5],
+          [6, 7, 8, 9, 10],
+          [11, 12, 13, 14, 15]
+        ])
+
+      source = Nx.tensor([[1, 2], [3, 4]])
+      opts = [padding: :same, strides: [2, 3]]
+
+      assert_equal(
+        Nx.window_scatter_max(t, source, 0, {2, 3}, opts),
+        Nx.tensor([
+          [0, 0, 0, 0, 0],
+          [0, 1, 0, 0, 2],
+          [0, 3, 0, 0, 4]
+        ])
+      )
+
+      assert_equal(
+        Nx.window_scatter_min(t, source, 0, {2, 3}, opts),
+        Nx.tensor([
+          [1, 0, 2, 0, 0],
+          [0, 0, 0, 0, 0],
+          [3, 0, 4, 0, 0]
+        ])
+      )
+    end
+
+    test "never selects padding" do
+      source = Nx.tensor([10, 20])
+      opts = [padding: [{1, 1}], strides: [2]]
+
+      # Ties with the value the padding is filled with
+      t = Nx.tensor([0, 0], type: :u8)
+
+      assert_equal(
+        Nx.window_scatter_max(t, source, 0, {2}, opts),
+        Nx.tensor([10, 20])
+      )
+
+      t = Nx.tensor([255, 255, 255], type: :u8)
+
+      assert_equal(
+        Nx.window_scatter_min(t, source, 0, {3}, opts),
+        Nx.tensor([0, 10, 20])
+      )
+
+      for type <- [:s64, :u64] do
+        t = Nx.tensor([1, 2], type: type)
+
+        assert_equal(
+          Nx.window_scatter_min(t, Nx.tensor([10]), 0, {3}, padding: [{0, 1}]),
+          Nx.tensor([10, 0])
+        )
+      end
+
+      # A window that only covers padding scatters nothing
+      t = Nx.tensor([1])
+
+      assert_equal(
+        Nx.window_scatter_min(t, Nx.tensor([10, 20, 30]), 5, {1}, padding: [{1, 1}]),
+        Nx.tensor([25])
+      )
+    end
+  end
+
   describe "take_along_axis" do
     test "accepts signed and unsigned indices" do
       t = Nx.iota({10})
