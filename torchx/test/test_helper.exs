@@ -22,13 +22,26 @@ conformance_ulps =
 
 Nx.Testing.conformance(conformance_ulps)
 
+# On MPS, all_close of vectorized inputs casts to f64.
+mps_all_close_f64 =
+  if device_is_mps do
+    [
+      {"Nx.all_close/2", "different vectorized axes"},
+      {"Nx.all_close/2", "vectorized input"}
+    ]
+  else
+    []
+  end
+
 conformance_exclude =
-  Nx.Testing.conformance_exclude([
-    # Torchx does not support population_count.
-    "Nx.population_count/1",
-    # Torchx does not support custom reductions.
-    "Nx.reduce/4"
-  ])
+  Nx.Testing.conformance_exclude(
+    [
+      # Torchx does not support population_count.
+      "Nx.population_count/1",
+      # Torchx does not support custom reductions.
+      "Nx.reduce/4"
+    ] ++ mps_all_close_f64
+  )
 
 ExUnit.start(
   exclude:
