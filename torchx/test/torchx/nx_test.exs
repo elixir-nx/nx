@@ -1400,6 +1400,20 @@ defmodule Torchx.NxTest do
     end
   end
 
+  describe "all_close" do
+    test "returns a tensor on the device of its inputs" do
+      for device <- [:cpu, :cuda, :mps], Torchx.device_available?(device) do
+        backend = {TB, device: device}
+        t = Nx.tensor([1, 2, 3], backend: backend)
+        mask = Nx.tensor([1, 0, 1], type: :u8, backend: backend)
+
+        result = t |> Nx.all_close(t) |> Nx.logical_and(mask)
+
+        assert_equal(result, Nx.tensor([1, 0, 1], type: :u8, backend: backend))
+      end
+    end
+  end
+
   describe "to_binary" do
     test "for unsigned integers" do
       assert Nx.tensor(1, type: :u8) |> Nx.to_binary() == <<1::native>>
