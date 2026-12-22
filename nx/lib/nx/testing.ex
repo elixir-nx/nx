@@ -7,6 +7,20 @@ defmodule Nx.Testing do
   vectorized tensors and produce a numeric diagnostic (max absolute /
   relative difference) on failure so that bit-level disagreements
   hidden by truncated `inspect` output are still diagnosable.
+
+  ## Conformance suite
+
+  The `conformance` directory of Nx holds plain ExUnit tests that every
+  backend and compiler runs. A project adds the directory after its own
+  tests:
+
+      test_paths: ["test", "../nx/conformance"]
+
+  Its own `test/test_helper.exs` runs first, so it must start ExUnit and
+  set the default backend. Tests are tagged by what they need, such as
+  `:f64` or `:vectorized`, and `ExUnit.start/1` can exclude them by tag.
+  Use `conformance/1` and `conformance_exclude/1` to adjust or skip single
+  tests.
   """
 
   import ExUnit.Assertions
@@ -156,20 +170,28 @@ defmodule Nx.Testing do
 
     * `:atol` - The absolute tolerance. Defaults to 1.0e-4.
     * `:rtol` - The relative tolerance. Defaults to 1.0e-4.
+    * `:ulps` - A non-negative integer. Sets both `:atol` and `:rtol` to
+      `ulps * epsilon`, where epsilon is that of the real component type of
+      `left`. It cannot be combined with `:atol` or `:rtol`, and it requires
+      float or complex tensors.
     * `:equal_nan` - If `true`, NaN values are considered equal.
       Defaults to `false`.
     * `:input` - An optional value printed in the failure message,
       such as the input that produced `left` and `right`.
+
+  When none of `:atol`, `:rtol` and `:ulps` is given, the tolerances come
+  from the `{Nx.Testing, :default_tolerance}` key of the process dictionary
+  if it is set, for example `Process.put({Nx.Testing, :default_tolerance}, ulps: 4)`.
+  Without it, both tolerances are `1.0e-4`.
   """
   def assert_all_close(left, right, opts \\ []) do
-    opts = Keyword.validate!(opts, atol: 1.0e-4, rtol: 1.0e-4, equal_nan: false, input: nil)
-    atol = opts[:atol]
-    rtol = opts[:rtol]
+    opts = Keyword.validate!(opts, [:atol, :rtol, :ulps, equal_nan: false, input: nil])
     equal_nan = opts[:equal_nan]
     input = opts[:input]
 
     left_t = to_tensor(left)
     right_t = to_tensor(right)
+    {atol, rtol} = tolerances(left_t.type, right_t.type, opts)
 
     if left_t.vectorized_axes != right_t.vectorized_axes do
       flunk_vectorized_axes_mismatch(left_t, right_t)
@@ -188,6 +210,37 @@ defmodule Nx.Testing do
 
     if not equals do
       flunk_not_close(left_t, right_t, atol, rtol, input)
+    end
+  end
+
+  defp tolerances(left_type, right_type, opts) do
+    tolerance =
+      case Keyword.take(opts, [:atol, :rtol, :ulps]) do
+        [] -> Process.get({__MODULE__, :default_tolerance}, [])
+        explicit -> explicit
+      end
+
+    case Keyword.fetch(tolerance, :ulps) do
+      :error ->
+        {Keyword.get(tolerance, :atol, 1.0e-4), Keyword.get(tolerance, :rtol, 1.0e-4)}
+
+      {:ok, ulps} ->
+        unless is_integer(ulps) and ulps >= 0 do
+          raise ArgumentError,
+                "expected :ulps to be a non-negative integer, got: #{inspect(ulps)}"
+        end
+
+        if Keyword.has_key?(tolerance, :atol) or Keyword.has_key?(tolerance, :rtol) do
+          raise ArgumentError, ":ulps cannot be combined with :atol or :rtol"
+        end
+
+        unless Nx.Type.float?(left_type) and Nx.Type.float?(right_type) do
+          raise ArgumentError, ":ulps requires floating point or complex tensors"
+        end
+
+        type = Nx.Type.to_real(left_type)
+        epsilon = Nx.Constants.epsilon(type, backend: Nx.BinaryBackend) |> Nx.to_number()
+        {ulps * epsilon, ulps * epsilon}
     end
   end
 
@@ -562,4 +615,71 @@ defmodule Nx.Testing do
     do: :erlang.float_to_binary(value * 1.0, scientific: 4)
 
   defp format_number(value), do: inspect(value)
+
+  @doc """
+  Sets the options that conformance tests give to `assert_all_close/3`.
+
+  It takes `{describe, test_name, opts}` triplets, where `opts` is a keyword
+  list such as `[ulps: 4]`. Tests without a triplet get `[]`. Each call
+  replaces the earlier configuration. Call it from `test/test_helper.exs`.
+
+      Nx.Testing.conformance([
+        {"Nx.acosh/1", "near one", ulps: 8}
+      ])
+
+  A test reads its options with `setup :__conformance__`, which puts them
+  in the test context as `:conformance`.
+  """
+  def conformance(triplets) when is_list(triplets) do
+    config =
+      Enum.reduce(triplets, %{}, fn entry, config ->
+        {describe, test, opts} = conformance_entry!(entry)
+        Map.update(config, describe, %{test => opts}, &Map.put(&1, test, opts))
+      end)
+
+    :persistent_term.put({__MODULE__, :conformance}, config)
+  end
+
+  defp conformance_entry!({describe, test, opts} = entry)
+       when is_binary(describe) and is_binary(test) and is_list(opts) do
+    entry
+  end
+
+  defp conformance_entry!(entry) do
+    raise ArgumentError,
+          "expected {describe, test_name, opts} with strings and a keyword list, " <>
+            "got: #{inspect(entry)}"
+  end
+
+  @doc false
+  def __conformance__(%{describe: describe, test: test}) do
+    name = String.replace_prefix(Atom.to_string(test), "test #{describe} ", "")
+    config = :persistent_term.get({__MODULE__, :conformance}, %{})
+    [conformance: config |> Map.get(describe, %{}) |> Map.get(name, [])]
+  end
+
+  @doc """
+  Builds the `:exclude` filters of `ExUnit.start/1` for conformance tests.
+
+  An entry is a `describe` string, which excludes every test in it, or a
+  `{describe, test_name}` pair, which excludes one test.
+
+      iex> Nx.Testing.conformance_exclude([
+      ...>   "Nx.acosh/1",
+      ...>   {"Nx.erf_inv/1", "f16 values"}
+      ...> ])
+      [describe: "Nx.acosh/1", test: "test Nx.erf_inv/1 f16 values"]
+
+  ExUnit does not print why a test is excluded, so write the reason as a
+  comment next to the entry.
+  """
+  def conformance_exclude(entries) when is_list(entries) do
+    Enum.map(entries, fn
+      describe when is_binary(describe) ->
+        {:describe, describe}
+
+      {describe, test} when is_binary(describe) and is_binary(test) ->
+        {:test, "test #{describe} #{test}"}
+    end)
+  end
 end
