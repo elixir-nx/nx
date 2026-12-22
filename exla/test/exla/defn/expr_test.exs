@@ -2718,6 +2718,48 @@ defmodule EXLA.Defn.ExprTest do
         ])
       )
     end
+
+    test "argmax works with non finites" do
+      input =
+        Nx.tensor([
+          [:neg_infinity, :infinity, 1],
+          [:neg_infinity, :nan, 1],
+          [:neg_infinity, :neg_infinity, 1],
+          [:neg_infinity, 0, 1],
+          [:infinity, :infinity, 1],
+          [:infinity, :nan, 1],
+          [:infinity, :neg_infinity, 1],
+          [:infinity, 0, 1],
+          [:nan, :infinity, 1],
+          [:nan, :nan, 1],
+          [:nan, :neg_infinity, 1],
+          [:nan, 0, 1]
+        ])
+
+      # [:nan, :nan, 1] gives the first NaN here and the second one on Nx.BinaryBackend
+      assert_equal(argmax_axis(input), Nx.tensor([1, 1, 2, 2, 0, 1, 0, 0, 0, 0, 0, 0]))
+    end
+
+    test "argmin works with non finites" do
+      input =
+        Nx.tensor([
+          [:neg_infinity, :infinity, 1],
+          [:neg_infinity, :nan, 1],
+          [:neg_infinity, :neg_infinity, 1],
+          [:neg_infinity, 0, 1],
+          [:infinity, :infinity, 1],
+          [:infinity, :nan, 1],
+          [:infinity, :neg_infinity, 1],
+          [:infinity, 0, 1],
+          [:nan, :infinity, 1],
+          [:nan, :nan, 1],
+          [:nan, :neg_infinity, 1],
+          [:nan, 0, 1]
+        ])
+
+      # [:nan, :nan, 1] gives the first NaN here and the second one on Nx.BinaryBackend
+      assert_equal(argmin_axis(input), Nx.tensor([0, 1, 0, 0, 2, 1, 1, 1, 0, 0, 0, 0]))
+    end
   end
 
   describe "window sum" do
