@@ -1536,53 +1536,55 @@ defmodule EXLA.Defn do
   end
 
   defp to_operator(
-         :window_scatter_max,
+         op,
          [%Value{} = arg, %Value{} = source, %Value{} = init_value, window_dimensions, opts],
          %{type: type} = ans,
-         _state
-       ) do
+         state
+       )
+       when op in [:window_scatter_max, :window_scatter_min] do
     padding_config = opts[:padding]
     strides = opts[:strides]
+    window_dimensions = Tuple.to_list(window_dimensions)
 
-    arg = to_type(arg, type)
+    {variant, comparison} =
+      case op do
+        :window_scatter_max -> {:max, :gt}
+        :window_scatter_min -> {:min, :lt}
+      end
+
+    if Nx.Type.complex?(Value.get_typespec(arg).type) do
+      raise ArgumentError, "#{op} does not support complex inputs"
+    end
+
     source = to_type(source, type)
     init_value = to_type(init_value, type)
 
-    Value.select_and_scatter(
-      arg,
-      source,
-      init_value,
-      :gt,
-      Tuple.to_list(window_dimensions),
-      strides,
-      padding_config,
-      expr_to_typespec(ans)
-    )
-  end
-
-  defp to_operator(
-         :window_scatter_min,
-         [%Value{} = arg, %Value{} = source, %Value{} = init_value, window_dimensions, opts],
-         %{type: type} = ans,
-         _state
-       ) do
-    padding_config = opts[:padding]
-    strides = opts[:strides]
-
-    arg = to_type(arg, type)
-    source = to_type(source, type)
-    init_value = to_type(init_value, type)
-
-    Value.select_and_scatter(
-      arg,
-      source,
-      init_value,
-      :lt,
-      Tuple.to_list(window_dimensions),
-      strides,
-      padding_config,
-      expr_to_typespec(ans)
-    )
+    # select_and_scatter requires the input and the source to have the same type.
+    # Converting the input could change which element is selected.
+    if Value.get_typespec(arg).type == type do
+      Value.select_and_scatter(
+        arg,
+        source,
+        init_value,
+        comparison,
+        window_dimensions,
+        strides,
+        padding_config,
+        expr_to_typespec(ans)
+      )
+    else
+      window_scatter(
+        state.builder,
+        arg,
+        source,
+        init_value,
+        variant,
+        window_dimensions,
+        strides,
+        padding_config,
+        expr_to_typespec(ans)
+      )
+    end
   end
 
   defp to_operator(:indexed_add, [%Value{} | _] = tensors, out, _state) do
@@ -2418,6 +2420,126 @@ defmodule EXLA.Defn do
       state.precision,
       typespec
     )
+  end
+
+  # Adds each element of `source` to the position of the maximum (or minimum)
+  # of the matching window of `operand`, in a tensor filled with `init_value`.
+  # Unlike select_and_scatter, the type of `operand`, used to select, may differ
+  # from the type of `source` and `init_value`.
+  defp window_scatter(
+         %Function{} = builder,
+         %Value{} = operand,
+         %Value{} = source,
+         %Value{} = init_value,
+         variant,
+         window_dimensions,
+         window_strides,
+         padding,
+         typespec
+       )
+       when variant in [:max, :min] do
+    operand_typespec = Value.get_typespec(operand)
+    source_shape = Value.get_typespec(source).shape
+    # Flat indices of very large tensors do not fit in 32 bits
+    index_type = if Nx.size(operand_typespec.shape) > 2 ** 31, do: {:s, 64}, else: {:s, 32}
+
+    # Index -1 marks the initial value and the padding, which are never selected,
+    # so the value paired with it does not matter
+    index_init = Value.constant(builder, [-1], Typespec.tensor(index_type, {}))
+    value_init = Value.convert(index_init, Typespec.tensor(operand_typespec.type, {}))
+    indices = EXLA.Lib.iota(builder, nil, Typespec.to_type(operand_typespec, index_type))
+    reduction = create_select_computation(builder, operand_typespec.type, index_type, variant)
+
+    ones = List.duplicate(1, length(window_dimensions))
+
+    [_, selected] =
+      Value.window_reduce(
+        reduction,
+        [value_init, index_init],
+        [operand, indices],
+        window_dimensions,
+        window_strides,
+        ones,
+        ones,
+        padding,
+        [
+          Typespec.tensor(operand_typespec.type, source_shape),
+          Typespec.tensor(index_type, source_shape)
+        ]
+      )
+
+    size = Nx.size(typespec.shape)
+    window_count = Nx.size(source_shape)
+    flat_typespec = Typespec.to_shape(typespec, {size})
+
+    # A window made only of padding keeps index -1, which scatter drops
+    Value.scatter(
+      Value.broadcast_in_dim(init_value, [], flat_typespec),
+      Value.reshape(selected, Typespec.tensor(index_type, {window_count, 1})),
+      Value.reshape(source, Typespec.to_shape(typespec, {window_count})),
+      :add,
+      1,
+      [],
+      [0],
+      [0],
+      flat_typespec
+    )
+    |> Value.reshape(typespec)
+  end
+
+  # Like the select function of select_and_scatter, keeps the left element only
+  # if it is strictly better. The indices make ties go to the last element.
+  defp create_select_computation(%Function{} = function, type, index_type, variant) do
+    value_typespec = Typespec.tensor(type, {})
+    index_typespec = Typespec.tensor(index_type, {})
+    pred_typespec = Typespec.tensor({:pred, 8}, {})
+
+    {region, [lhs_value, lhs_index, rhs_value, rhs_index]} =
+      Function.push_region(function, [
+        value_typespec,
+        index_typespec,
+        value_typespec,
+        index_typespec
+      ])
+
+    comparator =
+      case variant do
+        :max -> &Value.greater/3
+        :min -> &Value.less/3
+      end
+
+    zero = Value.constant(function, [0], index_typespec)
+    lhs_valid = Value.greater_equal(lhs_index, zero, pred_typespec)
+    rhs_padding = Value.less(rhs_index, zero, pred_typespec)
+
+    lhs_wins_tie =
+      Value.bitwise_and(
+        Value.equal(lhs_value, rhs_value, pred_typespec),
+        Value.greater(lhs_index, rhs_index, pred_typespec),
+        pred_typespec
+      )
+
+    lhs_better =
+      Value.bitwise_or(
+        comparator.(lhs_value, rhs_value, pred_typespec),
+        lhs_wins_tie,
+        pred_typespec
+      )
+
+    pick_lhs =
+      Value.bitwise_and(
+        lhs_valid,
+        Value.bitwise_or(rhs_padding, lhs_better, pred_typespec),
+        pred_typespec
+      )
+
+    Value.return(function, [
+      Value.select(pick_lhs, lhs_value, rhs_value, value_typespec),
+      Value.select(pick_lhs, lhs_index, rhs_index, index_typespec)
+    ])
+
+    Function.pop_region(function)
+    region
   end
 
   defp to_type(%Value{} = op, type) do
