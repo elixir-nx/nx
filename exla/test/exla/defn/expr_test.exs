@@ -2095,6 +2095,33 @@ defmodule EXLA.Defn.ExprTest do
       assert_equal(min_grad, Nx.tensor([[1.0, 11.0], [24.0, 9.0]]))
     end
 
+    defn window_scatter_strided_row(t, source, init_value) do
+      opts = [strides: [1, 3]]
+
+      {Nx.window_scatter_max(t, source, init_value, {1, 3}, opts),
+       Nx.window_scatter_min(t, source, init_value, {1, 3}, opts)}
+    end
+
+    test "accepts sub-byte input, source and init_value" do
+      for {type, low, high, source, init_value, first_sum, second_sum} <- [
+            {:s2, -2, 1, [-1, 1], -1, -2, 0},
+            {:u2, 0, 3, [2, 1], 1, 3, 2},
+            {:s4, -8, 7, [-5, 7], -3, -8, 4},
+            {:u4, 0, 15, [13, 1], 2, 15, 3}
+          ] do
+        t = Nx.tensor([[low, high, low, high, low, low]], type: type)
+        source = Nx.tensor([source], type: type)
+
+        {max, min} = window_scatter_strided_row(t, source, Nx.tensor(init_value, type: type))
+
+        expected_max = [[init_value, first_sum, init_value, second_sum, init_value, init_value]]
+        expected_min = [[init_value, init_value, first_sum, init_value, init_value, second_sum]]
+
+        assert_equal(max, Nx.tensor(expected_max, type: type))
+        assert_equal(min, Nx.tensor(expected_min, type: type))
+      end
+    end
+
     test "windows made only of padding select nothing when the types differ" do
       t = Nx.tensor([1.0])
 

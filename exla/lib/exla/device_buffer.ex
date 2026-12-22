@@ -19,24 +19,25 @@ defmodule EXLA.DeviceBuffer do
   """
   def place_on_device(data, %EXLA.Typespec{} = typespec, client = %Client{}, device_id)
       when is_integer(device_id) and is_bitstring(data) do
-    # At the moment XLA does not support allocating a packed buffer,
-    # so we unpack subbyte elements into their own bytes
-    data =
-      case typespec.type do
-        {:u, size} when size in [2, 4] ->
-          for <<x::native-size(^size) <- data>>, into: <<>>, do: <<x::native-8>>
-
-        {:s, size} when size in [2, 4] ->
-          for <<x::native-signed-size(^size) <- data>>, into: <<>>, do: <<x::native-signed-8>>
-
-        _ ->
-          data
-      end
+    data = unpack(data, typespec.type)
 
     ref = EXLA.NIF.binary_to_device_mem(client.ref, data, typespec, device_id)
 
     %DeviceBuffer{ref: ref, client_name: client.name, device_id: device_id, typespec: typespec}
   end
+
+  # XLA does not support packed buffers for host data,
+  # so we unpack subbyte elements into their own bytes
+  @doc false
+  def unpack(data, {:u, size}) when size in [2, 4] do
+    for <<x::native-size(^size) <- data>>, into: <<>>, do: <<x::native-8>>
+  end
+
+  def unpack(data, {:s, size}) when size in [2, 4] do
+    for <<x::native-signed-size(^size) <- data>>, into: <<>>, do: <<x::native-signed-8>>
+  end
+
+  def unpack(data, _type), do: data
 
   @doc """
   Copies buffer to device with given device ID.
