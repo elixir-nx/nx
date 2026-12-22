@@ -345,6 +345,36 @@ defmodule Nx.Conformance.AggregationTest do
       assert Nx.type(result) == {:u, 8}
       assert Nx.shape(result) == {2}
     end
+
+    @tag :named_axes
+    test "each axis of a named tensor" do
+      input = Nx.tensor([[-1, 0, 1], [2, 3, 4]], names: [:x, :y])
+
+      cases = [
+        {[:x], Nx.tensor([1, 0, 1], type: :u8, names: [:y])},
+        {[:y], Nx.tensor([0, 1], type: :u8, names: [:x])}
+      ]
+
+      for {axes, expected} <- cases do
+        result = Nx.all(input, axes: axes)
+
+        assert_equal(result, expected)
+        assert Nx.type(result) == {:u, 8}
+        assert Nx.shape(result) == Nx.shape(expected)
+        assert Nx.names(result) == Nx.names(expected)
+      end
+    end
+
+    @tag :vectorized
+    test "vectorized scalar elements" do
+      input = Nx.vectorize(Nx.tensor([1, 0]), :x)
+
+      result = Nx.all(input, [])
+
+      assert_equal(result, Nx.tensor([1, 0], type: :u8) |> Nx.vectorize(:x))
+      assert Nx.type(result) == {:u, 8}
+      assert Nx.shape(result) == {}
+    end
   end
 
   describe "Nx.all_close/2" do
@@ -514,6 +544,46 @@ defmodule Nx.Conformance.AggregationTest do
       assert Nx.type(result) == {:u, 8}
       assert Nx.shape(result) == {}
     end
+
+    @tag :f32
+    @tag :nan_inf
+    test "NaN against NaN" do
+      result = Nx.all_close(Nx.tensor(:nan), Nx.tensor(:nan), [])
+
+      assert_equal(result, Nx.tensor(0, type: :u8))
+      assert Nx.type(result) == {:u, 8}
+      assert Nx.shape(result) == {}
+    end
+
+    @tag :f32
+    @tag :nan_inf
+    test "NaN against zero" do
+      result = Nx.all_close(Nx.tensor(:nan), Nx.tensor(0), [])
+
+      assert_equal(result, Nx.tensor(0, type: :u8))
+      assert Nx.type(result) == {:u, 8}
+      assert Nx.shape(result) == {}
+    end
+
+    @tag :f32
+    @tag :nan_inf
+    test "opposite infinities" do
+      result = Nx.all_close(Nx.tensor(:infinity), Nx.tensor(:neg_infinity), [])
+
+      assert_equal(result, Nx.tensor(0, type: :u8))
+      assert Nx.type(result) == {:u, 8}
+      assert Nx.shape(result) == {}
+    end
+
+    @tag :f32
+    @tag :nan_inf
+    test "a large number against infinity" do
+      result = Nx.all_close(Nx.tensor(1.0e30), Nx.tensor(:infinity), [])
+
+      assert_equal(result, Nx.tensor(0, type: :u8))
+      assert Nx.type(result) == {:u, 8}
+      assert Nx.shape(result) == {}
+    end
   end
 
   describe "Nx.any/1" do
@@ -629,6 +699,25 @@ defmodule Nx.Conformance.AggregationTest do
       assert_equal(result, Nx.tensor([0, 1], type: :u8))
       assert Nx.type(result) == {:u, 8}
       assert Nx.shape(result) == {2}
+    end
+
+    @tag :named_axes
+    test "each axis of a named tensor" do
+      input = Nx.tensor([[0, 1, 0], [0, 1, 2]], names: [:x, :y])
+
+      cases = [
+        {[:x], Nx.tensor([0, 1, 1], type: :u8, names: [:y])},
+        {[:y], Nx.tensor([1, 1], type: :u8, names: [:x])}
+      ]
+
+      for {axes, expected} <- cases do
+        result = Nx.any(input, axes: axes)
+
+        assert_equal(result, expected)
+        assert Nx.type(result) == {:u, 8}
+        assert Nx.shape(result) == Nx.shape(expected)
+        assert Nx.names(result) == Nx.names(expected)
+      end
     end
   end
 
@@ -816,6 +905,85 @@ defmodule Nx.Conformance.AggregationTest do
       assert Nx.type(result) == {:f, 32}
       assert Nx.shape(result) == {2}
     end
+
+    @tag :f32
+    test "scalar", %{conformance: opts} do
+      input = Nx.tensor(42)
+
+      result = Nx.mean(input, [])
+
+      assert_all_close(result, Nx.tensor(42.0, type: :f32), opts)
+      assert Nx.type(result) == {:f, 32}
+      assert Nx.shape(result) == {}
+    end
+
+    @tag :f32
+    test "single axis", %{conformance: opts} do
+      input = Nx.tensor([1, 2, 3])
+
+      result = Nx.mean(input, axes: [0])
+
+      assert_all_close(result, Nx.tensor(2.0, type: :f32), opts)
+      assert Nx.type(result) == {:f, 32}
+      assert Nx.shape(result) == {}
+    end
+
+    @tag :f32
+    @tag :named_axes
+    test "unsigned named input", %{conformance: opts} do
+      input = Nx.tensor([1, 2, 3], type: :u8, names: [:x])
+
+      result = Nx.mean(input, axes: [:x])
+
+      assert_all_close(result, Nx.tensor(2.0, type: :f32), opts)
+      assert Nx.type(result) == {:f, 32}
+      assert Nx.shape(result) == {}
+    end
+
+    @tag :f32
+    @tag :named_axes
+    test "each axis of a named tensor", %{conformance: opts} do
+      input = Nx.iota({2, 2, 3}, names: [:x, :y, :z])
+
+      cases = [
+        {[:x], Nx.tensor([[3.0, 4.0, 5.0], [6.0, 7.0, 8.0]], names: [:y, :z])},
+        {[:x, :z], Nx.tensor([4.0, 7.0], names: [:y])},
+        {[-1], Nx.tensor([[1.0, 4.0], [7.0, 10.0]], names: [:x, :y])}
+      ]
+
+      for {axes, expected} <- cases do
+        result = Nx.mean(input, axes: axes)
+
+        assert_all_close(result, expected, opts)
+        assert Nx.type(result) == {:f, 32}
+        assert Nx.shape(result) == Nx.shape(expected)
+        assert Nx.names(result) == Nx.names(expected)
+      end
+    end
+
+    @tag :f32
+    @tag :vectorized
+    test "vectorized axes", %{conformance: opts} do
+      input = Nx.iota({2, 5}, vectorized_axes: [x: 2])
+
+      rows = [[0.0, 1.0, 2.0, 3.0, 4.0], [5.0, 6.0, 7.0, 8.0, 9.0]]
+
+      cases = [
+        {[], Nx.tensor([rows, rows])},
+        {[0], Nx.tensor([[2.5, 3.5, 4.5, 5.5, 6.5], [2.5, 3.5, 4.5, 5.5, 6.5]])},
+        {[1], Nx.tensor([[2.0, 7.0], [2.0, 7.0]])}
+      ]
+
+      for {axes, expected} <- cases do
+        expected = Nx.vectorize(expected, :x)
+
+        result = Nx.mean(input, axes: axes)
+
+        assert_all_close(result, expected, opts)
+        assert Nx.type(result) == {:f, 32}
+        assert Nx.shape(result) == Nx.shape(expected)
+      end
+    end
   end
 
   describe "Nx.product/1" do
@@ -987,6 +1155,65 @@ defmodule Nx.Conformance.AggregationTest do
       assert_all_close(result, Nx.tensor([2.0, 12.0], type: :f32), opts)
       assert Nx.type(result) == {:f, 32}
       assert Nx.shape(result) == {2}
+    end
+
+    test "scalar" do
+      result = Nx.product(Nx.tensor(42), [])
+
+      assert_equal(result, Nx.tensor(42))
+      assert Nx.type(result) == {:s, 32}
+      assert Nx.shape(result) == {}
+    end
+
+    @tag :f32
+    test "float matrix", %{conformance: opts} do
+      input = Nx.tensor([[1.0, 2.0], [3.0, 4.0]])
+
+      result = Nx.product(input, [])
+
+      assert_all_close(result, Nx.tensor(24.0, type: :f32), opts)
+      assert Nx.type(result) == {:f, 32}
+      assert Nx.shape(result) == {}
+    end
+
+    test "unsigned input" do
+      input = Nx.tensor([[10, 20], [30, 40]], type: :u8, names: [:x, :y])
+
+      result = Nx.product(input, [])
+
+      assert_equal(result, Nx.tensor(240_000, type: :u32))
+      assert Nx.type(result) == {:u, 32}
+      assert Nx.shape(result) == {}
+    end
+
+    test "single axis" do
+      result = Nx.product(Nx.tensor([1, 2, 3]), axes: [0])
+
+      assert_equal(result, Nx.tensor(6))
+      assert Nx.type(result) == {:s, 32}
+      assert Nx.shape(result) == {}
+    end
+
+    @tag :named_axes
+    test "each axis of a named tensor" do
+      input = Nx.iota({2, 2, 3}, names: [:x, :y, :z])
+
+      cases = [
+        {[:x], Nx.tensor([[0, 7, 16], [27, 40, 55]], names: [:y, :z])},
+        {[:y], Nx.tensor([[0, 4, 10], [54, 70, 88]], names: [:x, :z])},
+        {[:z], Nx.tensor([[0, 60], [336, 990]], names: [:x, :y])},
+        {[:x, :z], Nx.tensor([0, 59400], names: [:y])},
+        {[-3], Nx.tensor([[0, 7, 16], [27, 40, 55]], names: [:y, :z])}
+      ]
+
+      for {axes, expected} <- cases do
+        result = Nx.product(input, axes: axes)
+
+        assert_equal(result, expected)
+        assert Nx.type(result) == {:s, 32}
+        assert Nx.shape(result) == Nx.shape(expected)
+        assert Nx.names(result) == Nx.names(expected)
+      end
     end
   end
 
@@ -1233,6 +1460,42 @@ defmodule Nx.Conformance.AggregationTest do
       assert_all_close(result, Nx.tensor([3.0, 4.0], type: :f32), opts)
       assert Nx.type(result) == {:f, 32}
       assert Nx.shape(result) == {2}
+    end
+
+    test "scalar" do
+      result = Nx.reduce_max(Nx.tensor(42), [])
+
+      assert_equal(result, Nx.tensor(42))
+      assert Nx.type(result) == {:s, 32}
+      assert Nx.shape(result) == {}
+    end
+
+    @tag :f32
+    test "float scalar", %{conformance: opts} do
+      result = Nx.reduce_max(Nx.tensor(42.0), [])
+
+      assert_all_close(result, Nx.tensor(42.0, type: :f32), opts)
+      assert Nx.type(result) == {:f, 32}
+      assert Nx.shape(result) == {}
+    end
+
+    @tag :named_axes
+    test "each axis of a named tensor" do
+      input = Nx.tensor([[3, 1, 4], [2, 1, 1]], names: [:x, :y])
+
+      cases = [
+        {[:x], Nx.tensor([3, 1, 4], names: [:y])},
+        {[:y], Nx.tensor([4, 2], names: [:x])}
+      ]
+
+      for {axes, expected} <- cases do
+        result = Nx.reduce_max(input, axes: axes)
+
+        assert_equal(result, expected)
+        assert Nx.type(result) == {:s, 32}
+        assert Nx.shape(result) == Nx.shape(expected)
+        assert Nx.names(result) == Nx.names(expected)
+      end
     end
   end
 
@@ -1515,6 +1778,42 @@ defmodule Nx.Conformance.AggregationTest do
       assert Nx.type(result) == {:f, 32}
       assert Nx.shape(result) == {2}
     end
+
+    test "scalar" do
+      result = Nx.reduce_min(Nx.tensor(42), [])
+
+      assert_equal(result, Nx.tensor(42))
+      assert Nx.type(result) == {:s, 32}
+      assert Nx.shape(result) == {}
+    end
+
+    @tag :f32
+    test "float scalar", %{conformance: opts} do
+      result = Nx.reduce_min(Nx.tensor(42.0), [])
+
+      assert_all_close(result, Nx.tensor(42.0, type: :f32), opts)
+      assert Nx.type(result) == {:f, 32}
+      assert Nx.shape(result) == {}
+    end
+
+    @tag :named_axes
+    test "each axis of a named tensor" do
+      input = Nx.tensor([[3, 1, 4], [2, 1, 1]], names: [:x, :y])
+
+      cases = [
+        {[:x], Nx.tensor([2, 1, 1], names: [:y])},
+        {[:y], Nx.tensor([1, 1], names: [:x])}
+      ]
+
+      for {axes, expected} <- cases do
+        result = Nx.reduce_min(input, axes: axes)
+
+        assert_equal(result, expected)
+        assert Nx.type(result) == {:s, 32}
+        assert Nx.shape(result) == Nx.shape(expected)
+        assert Nx.names(result) == Nx.names(expected)
+      end
+    end
   end
 
   describe "Nx.sum/1" do
@@ -1716,6 +2015,65 @@ defmodule Nx.Conformance.AggregationTest do
       assert_all_close(result, Nx.tensor([12.0, 15.0, 18.0, 21.0], type: :f32), opts)
       assert Nx.type(result) == {:f, 32}
       assert Nx.shape(result) == {4}
+    end
+
+    test "scalar" do
+      result = Nx.sum(Nx.tensor(42), [])
+
+      assert_equal(result, Nx.tensor(42))
+      assert Nx.type(result) == {:s, 32}
+      assert Nx.shape(result) == {}
+    end
+
+    @tag :f32
+    test "float matrix", %{conformance: opts} do
+      input = Nx.tensor([[1.0, 2.0], [3.0, 4.0]])
+
+      result = Nx.sum(input, [])
+
+      assert_all_close(result, Nx.tensor(10.0, type: :f32), opts)
+      assert Nx.type(result) == {:f, 32}
+      assert Nx.shape(result) == {}
+    end
+
+    test "s16 input" do
+      input = Nx.tensor([[101, 102], [103, 104]], type: :s16)
+
+      result = Nx.sum(input, [])
+
+      assert_equal(result, Nx.tensor(410))
+      assert Nx.type(result) == {:s, 32}
+      assert Nx.shape(result) == {}
+    end
+
+    test "single axis" do
+      result = Nx.sum(Nx.tensor([1, 2, 3]), axes: [0])
+
+      assert_equal(result, Nx.tensor(6))
+      assert Nx.type(result) == {:s, 32}
+      assert Nx.shape(result) == {}
+    end
+
+    @tag :named_axes
+    test "each axis of a named tensor" do
+      input = Nx.iota({2, 2, 3}, names: [:x, :y, :z])
+
+      cases = [
+        {[:x], Nx.tensor([[6, 8, 10], [12, 14, 16]], names: [:y, :z])},
+        {[:y], Nx.tensor([[3, 5, 7], [15, 17, 19]], names: [:x, :z])},
+        {[:z], Nx.tensor([[3, 12], [21, 30]], names: [:x, :y])},
+        {[:x, :z], Nx.tensor([24, 42], names: [:y])},
+        {[-3], Nx.tensor([[6, 8, 10], [12, 14, 16]], names: [:y, :z])}
+      ]
+
+      for {axes, expected} <- cases do
+        result = Nx.sum(input, axes: axes)
+
+        assert_equal(result, expected)
+        assert Nx.type(result) == {:s, 32}
+        assert Nx.shape(result) == Nx.shape(expected)
+        assert Nx.names(result) == Nx.names(expected)
+      end
     end
   end
 
@@ -2536,6 +2894,35 @@ defmodule Nx.Conformance.AggregationTest do
       assert Nx.type(result) == {:f, 32}
       assert Nx.shape(result) == {2}
     end
+
+    @tag :f32
+    test "integer matrix without axes", %{conformance: opts} do
+      result = Nx.logsumexp(Nx.tensor([[1, 2], [3, 4], [5, 6]]), [])
+
+      assert_all_close(result, Nx.tensor(6.4561934, type: :f32), opts)
+      assert Nx.type(result) == {:f, 32}
+      assert Nx.shape(result) == {}
+    end
+
+    @tag :f32
+    @tag :named_axes
+    test "each axis of a named tensor", %{conformance: opts} do
+      input = Nx.tensor([[1, 2], [3, 4], [5, 6]], names: [:x, :y])
+
+      cases = [
+        {[:x], Nx.tensor([5.1429315, 6.1429315], names: [:y])},
+        {[:y], Nx.tensor([2.3132617, 4.3132615, 6.3132615], names: [:x])}
+      ]
+
+      for {axes, expected} <- cases do
+        result = Nx.logsumexp(input, axes: axes)
+
+        assert_all_close(result, expected, opts)
+        assert Nx.type(result) == {:f, 32}
+        assert Nx.shape(result) == Nx.shape(expected)
+        assert Nx.names(result) == Nx.names(expected)
+      end
+    end
   end
 
   describe "Nx.argmax/1" do
@@ -2751,6 +3138,58 @@ defmodule Nx.Conformance.AggregationTest do
       assert Nx.type(result) == {:s, 32}
       assert Nx.shape(result) == {2}
     end
+
+    test "scalar" do
+      result = Nx.argmax(Nx.tensor(4), [])
+
+      assert_equal(result, Nx.tensor(0))
+      assert Nx.type(result) == {:s, 32}
+      assert Nx.shape(result) == {}
+    end
+
+    @tag :named_axes
+    test "axes and the low tie break" do
+      input =
+        Nx.tensor([[[4, 2, 3], [1, -5, 3]], [[6, 2, 3], [4, 8, 3]]], names: [:x, :y, :z])
+
+      cases = [
+        {[axis: :z], Nx.tensor([[0, 2], [0, 1]], names: [:x, :y])},
+        {[axis: :y, tie_break: :low], Nx.tensor([[0, 0, 0], [0, 1, 0]], names: [:x, :z])}
+      ]
+
+      for {opts, expected} <- cases do
+        result = Nx.argmax(input, opts)
+
+        assert_equal(result, expected)
+        assert Nx.type(result) == {:s, 32}
+        assert Nx.shape(result) == Nx.shape(expected)
+        assert Nx.names(result) == Nx.names(expected)
+      end
+    end
+
+    @tag :named_axes
+    test "high tie break with u32 indices" do
+      input =
+        Nx.tensor([[[4, 2, 3], [1, -5, 3]], [[6, 2, 3], [4, 8, 3]]], names: [:x, :y, :z])
+
+      result = Nx.argmax(input, axis: :y, tie_break: :high, type: :u32)
+
+      assert_equal(result, Nx.tensor([[0, 0, 1], [0, 1, 1]], type: :u32, names: [:x, :z]))
+      assert Nx.type(result) == {:u, 32}
+      assert Nx.shape(result) == {2, 3}
+      assert Nx.names(result) == [:x, :z]
+    end
+
+    @tag :vectorized
+    test "vectorized axis" do
+      input = Nx.tensor([[1, 2, 3], [6, 5, 4]]) |> Nx.vectorize(:x)
+
+      result = Nx.argmax(input, axis: 0)
+
+      assert_equal(result, Nx.tensor([2, 0]) |> Nx.vectorize(:x))
+      assert Nx.type(result) == {:s, 32}
+      assert Nx.shape(result) == {}
+    end
   end
 
   describe "Nx.argmin/1" do
@@ -2949,6 +3388,58 @@ defmodule Nx.Conformance.AggregationTest do
       assert Nx.type(result) == {:s, 32}
       assert Nx.shape(result) == {2}
     end
+
+    test "scalar" do
+      result = Nx.argmin(Nx.tensor(4), [])
+
+      assert_equal(result, Nx.tensor(0))
+      assert Nx.type(result) == {:s, 32}
+      assert Nx.shape(result) == {}
+    end
+
+    @tag :named_axes
+    test "axes and the low tie break" do
+      input =
+        Nx.tensor([[[4, 2, 3], [1, -5, 3]], [[6, 2, 3], [4, 8, 3]]], names: [:x, :y, :z])
+
+      cases = [
+        {[axis: :z], Nx.tensor([[1, 1], [1, 2]], names: [:x, :y])},
+        {[axis: :y, tie_break: :low], Nx.tensor([[1, 1, 0], [1, 0, 0]], names: [:x, :z])}
+      ]
+
+      for {opts, expected} <- cases do
+        result = Nx.argmin(input, opts)
+
+        assert_equal(result, expected)
+        assert Nx.type(result) == {:s, 32}
+        assert Nx.shape(result) == Nx.shape(expected)
+        assert Nx.names(result) == Nx.names(expected)
+      end
+    end
+
+    @tag :named_axes
+    test "high tie break with u32 indices" do
+      input =
+        Nx.tensor([[[4, 2, 3], [1, -5, 3]], [[6, 2, 3], [4, 8, 3]]], names: [:x, :y, :z])
+
+      result = Nx.argmin(input, axis: :y, tie_break: :high, type: :u32)
+
+      assert_equal(result, Nx.tensor([[1, 1, 1], [1, 0, 1]], type: :u32, names: [:x, :z]))
+      assert Nx.type(result) == {:u, 32}
+      assert Nx.shape(result) == {2, 3}
+      assert Nx.names(result) == [:x, :z]
+    end
+
+    @tag :vectorized
+    test "vectorized axis" do
+      input = Nx.tensor([[1, 2, 3], [6, 5, 4]]) |> Nx.vectorize(:x)
+
+      result = Nx.argmin(input, axis: 0)
+
+      assert_equal(result, Nx.tensor([0, 2]) |> Nx.vectorize(:x))
+      assert Nx.type(result) == {:s, 32}
+      assert Nx.shape(result) == {}
+    end
   end
 
   describe "Nx.median/2" do
@@ -3040,6 +3531,51 @@ defmodule Nx.Conformance.AggregationTest do
       assert_all_close(result, Nx.tensor([2.0, 0.0], type: :f32), opts)
       assert Nx.type(result) == {:f, 32}
       assert Nx.shape(result) == {2}
+    end
+
+    test "scalar" do
+      result = Nx.median(Nx.tensor(42), [])
+
+      assert_equal(result, Nx.tensor(42))
+      assert Nx.type(result) == {:s, 32}
+      assert Nx.shape(result) == {}
+    end
+
+    @tag :f32
+    test "flattened tensor", %{conformance: opts} do
+      result = Nx.median(Nx.iota({2, 3, 3}), [])
+
+      assert_all_close(result, Nx.tensor(8.5, type: :f32), opts)
+      assert Nx.type(result) == {:f, 32}
+      assert Nx.shape(result) == {}
+    end
+
+    @tag :f32
+    @tag :named_axes
+    test "each axis of a named tensor", %{conformance: opts} do
+      input = Nx.tensor([[1, 2, 3], [4, 5, 6]], names: [:x, :y])
+
+      result = Nx.median(input, axis: 0)
+
+      assert_all_close(result, Nx.tensor([2.5, 3.5, 4.5], names: [:y]), opts)
+      assert Nx.type(result) == {:f, 32}
+      assert Nx.shape(result) == {3}
+      assert Nx.names(result) == [:y]
+
+      result = Nx.median(input, axis: :y)
+
+      assert_equal(result, Nx.tensor([2, 5], names: [:x]))
+      assert Nx.type(result) == {:s, 32}
+      assert Nx.shape(result) == {2}
+      assert Nx.names(result) == [:x]
+
+      result = Nx.median(Nx.iota({2, 2, 3}, names: [:x, :y, :z]), axis: :x)
+
+      expected = Nx.tensor([[3.0, 4.0, 5.0], [6.0, 7.0, 8.0]], names: [:y, :z])
+      assert_all_close(result, expected, opts)
+      assert Nx.type(result) == {:f, 32}
+      assert Nx.shape(result) == {2, 3}
+      assert Nx.names(result) == [:y, :z]
     end
   end
 
@@ -3186,6 +3722,49 @@ defmodule Nx.Conformance.AggregationTest do
       assert_all_close(result, Nx.tensor([1.0, -8.0], type: :f32), opts)
       assert Nx.type(result) == {:f, 32}
       assert Nx.shape(result) == {2}
+    end
+
+    test "scalar" do
+      result = Nx.mode(Nx.tensor(42), [])
+
+      assert_equal(result, Nx.tensor(42))
+      assert Nx.type(result) == {:s, 32}
+      assert Nx.shape(result) == {}
+    end
+
+    test "single element matrix" do
+      result = Nx.mode(Nx.tensor([[1]]), [])
+
+      assert_equal(result, Nx.tensor(1))
+      assert Nx.type(result) == {:s, 32}
+      assert Nx.shape(result) == {}
+    end
+
+    test "matrix without an axis" do
+      input = Nx.tensor([[1, 2, 2, 3, 5], [1, 1, 76, 8, 1]])
+
+      result = Nx.mode(input, [])
+
+      assert_equal(result, Nx.tensor(1))
+      assert Nx.type(result) == {:s, 32}
+      assert Nx.shape(result) == {}
+    end
+
+    test "each axis of a matrix" do
+      input = Nx.tensor([[1, 2, 2, 3, 5], [1, 1, 76, 8, 1]])
+
+      cases = [
+        {0, Nx.tensor([1, 1, 2, 3, 1])},
+        {1, Nx.tensor([2, 1])}
+      ]
+
+      for {axis, expected} <- cases do
+        result = Nx.mode(input, axis: axis)
+
+        assert_equal(result, expected)
+        assert Nx.type(result) == {:s, 32}
+        assert Nx.shape(result) == Nx.shape(expected)
+      end
     end
   end
 end

@@ -52,6 +52,8 @@ Nx.Testing.conformance(
     {"Nx.covariance/3", "mean broadcast over the batch", ulps: 1},
     {"Nx.logsumexp/2", "exp scaling factor", ulps: 1},
     {"Nx.logsumexp/2", "vectorized input", ulps: 1},
+    {"Nx.logsumexp/2", "each axis of a named tensor", ulps: 1},
+    {"Nx.pow/2", "complex scalars", ulps: 1},
     {"Nx.acosh/1", "complex scalar", ulps: 1},
     {"Nx.exp/1", "complex values", ulps: 1},
     {"Nx.exp/1", "double precision", ulps: 1},
@@ -106,7 +108,10 @@ conformance_exclude =
     # EXLA does not support cbrt for complex.
     {"Nx.cbrt/1", "complex scalar"},
     # float32 noise in the zero entries exceeds the 1.0e-9 tolerance.
-    {"Nx.fft/2", "Bluestein clause"}
+    {"Nx.fft/2", "Bluestein clause"},
+    # XLA reduces a window in an unspecified order, which breaks a reducer that
+    # is not associative.
+    {"Nx.window_reduce/5", "sum of squares with same padding"}
   ])
 
 exclude_multi_device =

@@ -74,26 +74,6 @@ defmodule Torchx.ComplexTest do
   end
 
   describe "binary operations" do
-    test "add" do
-      assert_all_close(Nx.add(@arg, @arg2), Complex.new(0, 10))
-    end
-
-    test "subtract" do
-      assert_all_close(Nx.subtract(@arg, @arg2), Complex.new(4, -4))
-    end
-
-    test "multiply" do
-      assert_all_close(Nx.multiply(@arg, @arg2), Complex.new(-25, 8))
-    end
-
-    test "power" do
-      assert_all_close(Nx.pow(@arg, @arg2), Complex.new(5.90369e-5, 5.26792e-5))
-    end
-
-    test "divide" do
-      assert_all_close(Nx.divide(@arg, @arg2), Complex.new(0.32075, -0.37735))
-    end
-
     test "atan2" do
       assert_raise ArithmeticError, "Torchx does not support complex values for atan2", fn ->
         Nx.atan2(7, @arg)
