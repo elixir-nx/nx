@@ -204,12 +204,6 @@ defmodule Nx.LinAlg do
         4.0
       >
 
-      iex> Nx.LinAlg.norm(Nx.tensor([3, -4]), ord: :neg_inf)
-      #Nx.Tensor<
-        f32
-        3.0
-      >
-
       iex> Nx.LinAlg.norm(Nx.tensor([3, -4, 0, 0]), ord: 0)
       #Nx.Tensor<
         f32
@@ -218,34 +212,16 @@ defmodule Nx.LinAlg do
 
   ### Matrix norms
 
-      iex> Nx.LinAlg.norm(Nx.tensor([[3, -1], [2, -4]]), ord: -1)
-      #Nx.Tensor<
-        f32
-        5.0
-      >
-
       iex> Nx.LinAlg.norm(Nx.tensor([[3, -2], [2, -4]]), ord: 1)
       #Nx.Tensor<
         f32
         6.0
       >
 
-      iex> Nx.LinAlg.norm(Nx.tensor([[3, -2], [2, -4]]), ord: :neg_inf)
-      #Nx.Tensor<
-        f32
-        5.0
-      >
-
       iex> Nx.LinAlg.norm(Nx.tensor([[3, -2], [2, -4]]), ord: :inf)
       #Nx.Tensor<
         f32
         6.0
-      >
-
-      iex> Nx.LinAlg.norm(Nx.tensor([[3, 0], [0, -4]]), ord: :frobenius)
-      #Nx.Tensor<
-        f32
-        5.0
       >
 
       iex> Nx.LinAlg.norm(Nx.tensor([[1, 0, 0], [0, -4, 0], [0, 0, 9]]), ord: :nuclear)

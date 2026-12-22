@@ -12,6 +12,7 @@ defmodule Torchx.MixProject do
       version: @version,
       elixir: "~> 1.17",
       elixirc_paths: elixirc_paths(Mix.env()),
+      test_paths: ["test", "../nx/conformance"],
       deps: deps(),
       docs: docs(),
 
@@ -46,6 +47,7 @@ defmodule Torchx.MixProject do
 
   defp deps do
     [
+      # Temporary until the next Nx release ships the conformance suite.
       # {:nx, "~> 1.1.0"},
       {:nx, path: "../nx"},
       {:fine, "~> 0.2.0", runtime: false},

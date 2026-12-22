@@ -1511,7 +1511,29 @@ defmodule Nx.Defn.Grad do
     windows =
       grad_scatter_window__gather_windows(tensor, window_dimensions, strides, padding_config)
 
-    arg_idx = nx_function.(windows)
+    # Padding is never selected, so pick the same position as the forward pass
+    in_bounds =
+      1
+      |> Nx.tensor(type: :u8)
+      |> Nx.broadcast(tensor.shape)
+      |> grad_scatter_window__gather_windows(window_dimensions, strides, padding_config)
+
+    worst_value =
+      case op do
+        :window_scatter_max -> Nx.Constants.min(tensor.type)
+        :window_scatter_min -> Nx.Constants.max(tensor.type)
+      end
+
+    arg_idx = in_bounds |> Nx.select(windows, worst_value) |> nx_function.()
+
+    # The padding can only win when it ties with every value in bounds
+    selected_in_bounds =
+      in_bounds
+      |> Nx.take_along_axis(Nx.new_axis(arg_idx, -1), axis: -1)
+      |> Nx.squeeze(axes: [-1])
+
+    arg_idx =
+      Nx.select(selected_in_bounds, arg_idx, Nx.argmax(in_bounds, tie_break: :high, axis: -1))
 
     indices_to_flatten =
       tensor
@@ -1529,7 +1551,9 @@ defmodule Nx.Defn.Grad do
 
     indices = Nx.reshape(indices_to_flatten, Nx.Shared.tuple_append(source.shape, num_axes))
 
-    dsource = Nx.gather(g, indices)
+    # A window made only of padding has no gradient
+    has_elements = in_bounds |> Nx.reduce_max(axes: [-1]) |> Nx.reshape(source.shape)
+    dsource = Nx.select(has_elements, Nx.gather(g, indices), 0)
     dtensor = Nx.broadcast(0, tensor)
 
     # because we scatter by adding, we should take all entries into account here

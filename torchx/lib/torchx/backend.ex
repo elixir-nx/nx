@@ -1440,14 +1440,14 @@ defmodule Torchx.Backend do
         |> List.flatten()
 
       tensor_tx
-      |> pad_internal(input_config)
+      |> pad_internal(input_config, constant_tx)
       |> slice_negative_padding(input_config)
       |> Torchx.pad(constant_tx, config)
       |> to_nx(out)
     end
   end
 
-  defp pad_internal(t_tx, input_config) do
+  defp pad_internal(t_tx, input_config, constant_tx \\ nil) do
     pad_sizes = Enum.map(input_config, &elem(&1, 2))
 
     if Enum.all?(pad_sizes, &(&1 == 0)) do
@@ -1470,7 +1470,7 @@ defmodule Torchx.Backend do
 
       t_tx
       |> Torchx.reshape(expanded_shape)
-      |> pad_zero(pads)
+      |> pad_with_value(pads, constant_tx)
       |> Torchx.reshape(shape_after_pad)
       |> torchx_slice(
         shape_after_pad,
@@ -1480,6 +1480,9 @@ defmodule Torchx.Backend do
       )
     end
   end
+
+  defp pad_with_value(t_tx, pads, nil), do: pad_zero(t_tx, pads)
+  defp pad_with_value(t_tx, pads, constant_tx), do: Torchx.pad(t_tx, constant_tx, pads)
 
   defp pad_zero({device, _} = t_tx, pads) do
     pad_value = Torchx.scalar_tensor(0, Torchx.scalar_type(t_tx), device)
@@ -1856,8 +1859,15 @@ defmodule Torchx.Backend do
 
   @impl true
   def window_scatter_min(out, tensor, source, init_value, window_dims_tuple, opts) do
+    {device, _} = from_nx(tensor)
+
+    # LibTorch stores u64 as signed, where the u64 maximum reads as -1
+    worst_type = if tensor.type == {:u, 64}, do: {:s, 64}, else: tensor.type
+    worst_value = Nx.Constants.max(worst_type, backend: {Torchx.Backend, device: device})
+
     window_scatter_function(
       &Nx.argmin(&1, axis: -1, tie_break: :high),
+      worst_value,
       out,
       tensor,
       source,
@@ -1869,8 +1879,13 @@ defmodule Torchx.Backend do
 
   @impl true
   def window_scatter_max(out, tensor, source, init_value, window_dims_tuple, opts) do
+    {device, _} = from_nx(tensor)
+
+    worst_value = Nx.Constants.min(tensor.type, backend: {Torchx.Backend, device: device})
+
     window_scatter_function(
-      &Nx.argmax(&1, axis: -1),
+      &Nx.argmax(&1, axis: -1, tie_break: :high),
+      worst_value,
       out,
       tensor,
       source,
@@ -1880,11 +1895,19 @@ defmodule Torchx.Backend do
     )
   end
 
-  defp window_scatter_function(function, out, tensor, source, init_value, window_dims_tuple, opts) do
-    unfold_flat = fn tensor ->
+  defp window_scatter_function(
+         function,
+         worst_value,
+         out,
+         tensor,
+         source,
+         init_value,
+         window_dims_tuple,
+         opts
+       ) do
+    unfold_flat = fn tensor, pad_constant, type ->
       {device, _} = t_tx = from_nx(tensor)
       window_dilations = List.duplicate(1, tuple_size(window_dims_tuple))
-      pad_constant = Torchx.scalar_tensor(0, Torchx.scalar_type(t_tx), device)
 
       unfolded =
         t_tx
@@ -1894,7 +1917,7 @@ defmodule Torchx.Backend do
           window_dims_tuple,
           opts[:strides],
           window_dilations,
-          to_torch_type(out.type, device)
+          to_torch_type(type, device)
         )
         |> Torchx.to_nx()
 
@@ -1912,12 +1935,34 @@ defmodule Torchx.Backend do
       Nx.reshape(unfolded, flat_shape)
     end
 
-    arg_idx =
-      tensor
-      |> then(unfold_flat)
-      |> then(function)
-
     {device, _} = from_nx(tensor)
+    index_zero = Torchx.scalar_tensor(0, to_torch_type({:s, 64}, device), device)
+    mask_zero = Torchx.scalar_tensor(0, to_torch_type({:u, 8}, device), device)
+
+    in_bounds =
+      1
+      |> Nx.tensor(type: :u8, backend: {Torchx.Backend, device: device})
+      |> Nx.broadcast(tensor.shape)
+      |> unfold_flat.(mask_zero, {:u, 8})
+
+    # Replace the padding after unfolding, because padding with a 64-bit extreme
+    # loses the value on MPS
+    value_zero = Torchx.scalar_tensor(0, to_torch_type(tensor.type, device), device)
+    values = unfold_flat.(tensor, value_zero, tensor.type)
+    arg_idx = in_bounds |> Nx.select(values, worst_value) |> then(function)
+
+    # The padding can only win when it ties with every element in bounds.
+    # Pick the last of those instead.
+    selected_in_bounds =
+      in_bounds
+      |> Nx.take_along_axis(Nx.new_axis(arg_idx, -1), axis: -1)
+      |> Nx.squeeze(axes: [-1])
+
+    last_in_bounds = Nx.argmax(in_bounds, axis: -1, tie_break: :high)
+    arg_idx = Nx.select(selected_in_bounds, arg_idx, last_in_bounds)
+
+    # A window made only of padding scatters nothing
+    has_elements = Nx.reduce_max(in_bounds, axes: [-1])
 
     indices_to_flatten =
       tensor
@@ -1926,7 +1971,7 @@ defmodule Torchx.Backend do
         tensor
         |> Nx.shape()
         |> Nx.iota(axis: axis, backend: {Torchx.Backend, device: device})
-        |> then(unfold_flat)
+        |> unfold_flat.(index_zero, {:s, 64})
         |> Nx.take_along_axis(Nx.new_axis(arg_idx, -1), axis: -1)
       end)
       |> Nx.concatenate(axis: -1)
@@ -1935,10 +1980,11 @@ defmodule Torchx.Backend do
     num_rows = div(Nx.size(indices_to_flatten), num_axes)
     indices = Nx.reshape(indices_to_flatten, {num_rows, num_axes})
 
-    flat_source = Nx.flatten(source)
+    flat_source = has_elements |> Nx.select(source, 0) |> Nx.flatten()
 
     init_value
     |> Nx.backend_transfer({Torchx.Backend, device: device})
+    |> Nx.as_type(out.type)
     |> Nx.broadcast(out.shape)
     |> Nx.indexed_add(indices, flat_source)
     |> Nx.as_type(out.type)

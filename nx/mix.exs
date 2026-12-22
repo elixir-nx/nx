@@ -10,6 +10,7 @@ defmodule Nx.MixProject do
       version: @version,
       elixir: "~> 1.17",
       elixirc_paths: elixirc_paths(Mix.env()),
+      test_paths: ["test", "conformance"],
       deps: deps(),
       docs: docs(),
       name: "Nx",
@@ -40,7 +41,7 @@ defmodule Nx.MixProject do
 
   defp deps do
     [
-      {:complex, "~> 1.0"},
+      {:complex, "~> 1.2"},
       {:telemetry, "~> 0.4.0 or ~> 1.0"},
       {:ex_doc, "~> 0.29", only: :docs},
       {:makeup, "~> 1.2.1", only: :docs},
@@ -52,6 +53,7 @@ defmodule Nx.MixProject do
     [
       maintainers: ["Sean Moriarity", "José Valim", "Paulo Valente"],
       licenses: ["Apache-2.0"],
+      files: ~w(lib conformance .formatter.exs mix.exs README.md CHANGELOG.md LICENSE),
       links: %{"GitHub" => @source_url}
     ]
   end

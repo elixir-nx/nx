@@ -795,6 +795,12 @@ defmodule Torchx.NxTest do
   end
 
   describe "pad" do
+    test "uses the pad value between elements and at the edges" do
+      Nx.tensor([1, 2, 3])
+      |> Nx.pad(0.5, [{1, 0, 2}])
+      |> assert_equal(Nx.tensor([0.5, 1.0, 0.5, 0.5, 2.0, 0.5, 0.5, 3.0]))
+    end
+
     test "pads in the merged type of tensor and pad value" do
       Nx.tensor([1])
       |> Nx.pad(0.5, [{1, 0, 0}])
@@ -1269,6 +1275,112 @@ defmodule Torchx.NxTest do
     end
   end
 
+  describe "window_scatter_min/max" do
+    test "same padding" do
+      t =
+        Nx.tensor([
+          [1, 2, 3, 4, 5],
+          [6, 7, 8, 9, 10],
+          [11, 12, 13, 14, 15]
+        ])
+
+      source = Nx.tensor([[1, 2], [3, 4]])
+      opts = [padding: :same, strides: [2, 3]]
+
+      assert_equal(
+        Nx.window_scatter_max(t, source, 0, {2, 3}, opts),
+        Nx.tensor([
+          [0, 0, 0, 0, 0],
+          [0, 1, 0, 0, 2],
+          [0, 3, 0, 0, 4]
+        ])
+      )
+
+      assert_equal(
+        Nx.window_scatter_min(t, source, 0, {2, 3}, opts),
+        Nx.tensor([
+          [1, 0, 2, 0, 0],
+          [0, 0, 0, 0, 0],
+          [3, 0, 4, 0, 0]
+        ])
+      )
+    end
+
+    test "never selects padding" do
+      source = Nx.tensor([10, 20])
+      opts = [padding: [{1, 1}], strides: [2]]
+
+      # Ties with the value the padding is filled with
+      t = Nx.tensor([0, 0], type: :u8)
+
+      assert_equal(
+        Nx.window_scatter_max(t, source, 0, {2}, opts),
+        Nx.tensor([10, 20])
+      )
+
+      t = Nx.tensor([255, 255, 255], type: :u8)
+
+      assert_equal(
+        Nx.window_scatter_min(t, source, 0, {3}, opts),
+        Nx.tensor([0, 10, 20])
+      )
+
+      for type <- [:s64, :u64] do
+        t = Nx.tensor([1, 2], type: type)
+
+        assert_equal(
+          Nx.window_scatter_min(t, Nx.tensor([10]), 0, {3}, padding: [{0, 1}]),
+          Nx.tensor([10, 0])
+        )
+      end
+
+      # A window that only covers padding scatters nothing
+      t = Nx.tensor([1])
+
+      assert_equal(
+        Nx.window_scatter_min(t, Nx.tensor([10, 20, 30]), 5, {1}, padding: [{1, 1}]),
+        Nx.tensor([25])
+      )
+    end
+
+    test "selects the last of equal values" do
+      t = Nx.tensor([5, 5, 5, 5])
+      source = Nx.tensor([1, 2])
+      expected = Nx.tensor([0, 1, 0, 2])
+
+      assert_equal(Nx.window_scatter_max(t, source, 0, {2}, strides: [2]), expected)
+      assert_equal(Nx.window_scatter_min(t, source, 0, {2}, strides: [2]), expected)
+    end
+
+    test "scatters floats with an integer init value" do
+      t = Nx.tensor([3.0, 1.0, 2.0, 4.0])
+      source = Nx.tensor([1.5, 2.5])
+
+      assert_equal(
+        Nx.window_scatter_max(t, source, 0, {2}, strides: [2]),
+        Nx.tensor([1.5, 0.0, 0.0, 2.5])
+      )
+
+      assert_equal(
+        Nx.window_scatter_min(t, source, 0, {2}, strides: [2]),
+        Nx.tensor([0.0, 1.5, 2.5, 0.0])
+      )
+    end
+
+    test "addresses positions that do not fit in the output type" do
+      # Every value ties, so the last position, 299, is selected
+      t = Nx.broadcast(Nx.tensor(1, type: :u8), {300})
+      source = Nx.tensor([7], type: :u8)
+      init = Nx.tensor(0, type: :u8)
+
+      result = Nx.window_scatter_max(t, source, init, {300})
+
+      assert Nx.type(result) == {:u, 8}
+      assert_equal(result[299], Nx.tensor(7, type: :u8))
+      assert_equal(Nx.sum(result), Nx.tensor(7))
+    end
+  end
+
   describe "take_along_axis" do
     test "accepts signed and unsigned indices" do
       t = Nx.iota({10})
@@ -1285,6 +1397,20 @@ defmodule Torchx.NxTest do
       result = Nx.iota({1, 2, 3, 1})
 
       assert_equal(result, Nx.squeeze(t, axes: [1, 2]))
+    end
+  end
+
+  describe "all_close" do
+    test "returns a tensor on the device of its inputs" do
+      for device <- [:cpu, :cuda, :mps], Torchx.device_available?(device) do
+        backend = {TB, device: device}
+        t = Nx.tensor([1, 2, 3], backend: backend)
+        mask = Nx.tensor([1, 0, 1], type: :u8, backend: backend)
+
+        result = t |> Nx.all_close(t) |> Nx.logical_and(mask)
+
+        assert_equal(result, Nx.tensor([1, 0, 1], type: :u8, backend: backend))
+      end
     end
   end
 

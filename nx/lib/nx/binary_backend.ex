@@ -972,14 +972,7 @@ defmodule Nx.BinaryBackend do
   end
 
   @impl true
-  def sign(out, tensor), do: element_wise_unary_op(out, tensor, &element_sign/1)
-
-  defp element_sign(:nan), do: :nan
-  defp element_sign(:infinity), do: 1
-  defp element_sign(:neg_infinity), do: -1
-  defp element_sign(n) when n < 0, do: -1
-  defp element_sign(n) when n > 0, do: 1
-  defp element_sign(n), do: n
+  def sign(out, tensor), do: element_wise_unary_op(out, tensor, &Complex.sign/1)
 
   # https://en.wikipedia.org/wiki/Hamming_weight
   # There are algorithms with faster worst case but they are size specific.
@@ -1558,11 +1551,11 @@ defmodule Nx.BinaryBackend do
       out,
       tensor,
       source,
-      &Nx.greater_equal/2,
+      &element_greater_equal(nil, &1, &2),
       window_dimensions,
       opts,
       init_value,
-      &Nx.add/2
+      &element_add(out.type, &1, &2)
     )
   end
 
@@ -1572,12 +1565,18 @@ defmodule Nx.BinaryBackend do
       out,
       tensor,
       source,
-      &Nx.less_equal/2,
+      &element_less_equal(nil, &1, &2),
       window_dimensions,
       opts,
       init_value,
-      &Nx.add/2
+      &element_add(out.type, &1, &2)
     )
+  end
+
+  defp in_bounds?(index, dims) do
+    Enum.zip_reduce(index, dims, true, fn idx, dim, acc ->
+      acc and idx >= 0 and idx < dim
+    end)
   end
 
   defp select_and_scatter(
@@ -1599,8 +1598,11 @@ defmodule Nx.BinaryBackend do
     low_pads = Enum.map(padding, fn {lo, _hi} -> lo end)
     original_dims = Tuple.to_list(Nx.shape(t))
 
+    # Padded positions are skipped below, so the pad value only has to keep the type of `t`
+    pad_value = Nx.tensor(0, type: Nx.type(t), backend: Nx.BinaryBackend)
+
     %T{shape: padded_shape, type: {_, size} = type} =
-      tensor = Nx.pad(t, init_value, Enum.map(padding, &tuple_append(&1, 0)))
+      tensor = Nx.pad(t, pad_value, Enum.map(padding, &tuple_append(&1, 0)))
 
     input_data = to_binary(tensor)
     input_weighted_shape = weighted_shape(padded_shape, size, window_dimensions)
@@ -1608,6 +1610,15 @@ defmodule Nx.BinaryBackend do
 
     %T{type: {_, source_size} = source_type} = source
     source_data = to_binary(source)
+
+    # The position of each window element relative to the anchor, in row-major order
+    window_offsets =
+      window_dimensions
+      |> Tuple.to_list()
+      |> Enum.reverse()
+      |> Enum.reduce([[]], fn dim, offsets ->
+        for i <- 0..(dim - 1), offset <- offsets, do: [i | offset]
+      end)
 
     {output_windows, _} =
       Enum.map_reduce(input_anchors, source_data, fn anchor, source_rest ->
@@ -1618,41 +1629,47 @@ defmodule Nx.BinaryBackend do
             weighted_traverse(input_weighted_shape, input_data, size, offset)
           )
 
-        # Get the index where `select_fn` is true
-        {_, index, _} =
+        values =
           match_types [type] do
-            <<match!(first_elem, 0), _::bitstring>> = window
-
-            for <<match!(x, 0) <- window>>, reduce: {0, 0, read!(first_elem, 0)} do
-              {cur_index, selected_index, acc} ->
-                if select_fn.(read!(x, 0), acc) == Nx.tensor(1, type: {:u, 8}) do
-                  {cur_index + 1, cur_index, read!(x, 0)}
-                else
-                  {cur_index + 1, selected_index, acc}
-                end
-            end
+            for <<match!(x, 0) <- window>>, do: read!(x, 0)
           end
 
-        offset_from_anchor =
-          flattened_index_to_offset(index, Tuple.to_list(window_dimensions), 0, [])
+        # Pair each element with its index in the unpadded tensor and drop
+        # the ones that fall in the padding, which can never be selected
+        candidates =
+          for {value, offset_from_anchor} <- Enum.zip(values, window_offsets),
+              absolute_index =
+                Enum.zip_with([anchor, offset_from_anchor, low_pads], fn [start, off, low] ->
+                  start + off - low
+                end),
+              in_bounds?(absolute_index, original_dims) do
+            {value, absolute_index}
+          end
 
-        # Compute absolute index in padded space, then adjust back to
-        # original (unpadded) coordinates by subtracting low-padding
-        padded_absolute_index = Enum.zip_with(anchor, offset_from_anchor, &+/2)
-        absolute_index = Enum.zip_with(padded_absolute_index, low_pads, &-/2)
+        # A window made only of padding selects nothing
+        absolute_index =
+          case candidates do
+            [] ->
+              nil
+
+            [first | rest] ->
+              rest
+              |> Enum.reduce(first, fn {value, _} = candidate, {acc, _} = selected ->
+                if select_fn.(value, acc) == 1 do
+                  candidate
+                else
+                  selected
+                end
+              end)
+              |> elem(1)
+          end
 
         <<from_source::size(^source_size)-bitstring, source_rest::bitstring>> = source_rest
         source_value = binary_to_number(from_source, source_type)
         {{source_value, absolute_index}, source_rest}
       end)
 
-    # Filter out indices that fall in the padding region (outside original tensor bounds)
-    output_windows =
-      Enum.filter(output_windows, fn {_value, index} ->
-        Enum.zip_reduce(index, original_dims, true, fn idx, dim, acc ->
-          acc and idx >= 0 and idx < dim
-        end)
-      end)
+    output_windows = Enum.reject(output_windows, fn {_value, index} -> is_nil(index) end)
 
     output_weighted_shape = weighted_shape(output_shape, output_size)
 
@@ -1663,8 +1680,7 @@ defmodule Nx.BinaryBackend do
       |> Enum.group_by(&elem(&1, 1), &elem(&1, 0))
       |> Enum.map(fn {index, value} ->
         offset = weighted_offset(output_weighted_shape, index)
-        tensor = Enum.reduce(value, init_value, scatter_fn)
-        {offset, scalar_to_number(tensor)}
+        {offset, Enum.reduce(value, init_value, scatter_fn)}
       end)
       |> Enum.sort_by(&elem(&1, 0))
 
@@ -1691,22 +1707,6 @@ defmodule Nx.BinaryBackend do
     output_data = <<unpadded_output_data::bitstring, vals_left::bitstring>>
 
     from_binary(out, output_data)
-  end
-
-  defp flattened_index_to_offset(leftover, [dim | []], _, acc),
-    do: Enum.reverse([rem(leftover, dim) | acc])
-
-  defp flattened_index_to_offset(leftover, [dim | rest], n, acc) do
-    if leftover < Nx.size(List.to_tuple(rest)) do
-      flattened_index_to_offset(leftover, rest, 0, [n | acc])
-    else
-      flattened_index_to_offset(
-        leftover - Nx.size(List.to_tuple(rest)),
-        [dim | rest],
-        n + 1,
-        acc
-      )
-    end
   end
 
   @impl true
