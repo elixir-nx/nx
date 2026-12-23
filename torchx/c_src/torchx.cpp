@@ -981,11 +981,16 @@ view_as_real(ErlNifEnv *env, fine::ResourcePtr<TorchTensor> a, bool donate) {
 REGISTER_TENSOR_NIF(view_as_real);
 
 // conjugate needs special handling - conj() returns a view, must clone. A
-// donated input is conjugated in place instead.
+// donated input is conjugated in place instead. conj_physical_ has no MPS
+// kernel, so the input is also passed as the output of conj_physical_out.
 fine::Ok<fine::ResourcePtr<TorchTensor>>
 conjugate(ErlNifEnv *env, fine::ResourcePtr<TorchTensor> a, bool donate) {
   if (donate && a->is_writable()) {
-    get_tensor(a).conj_physical_();
+    auto &t = get_tensor(a);
+    // A real tensor is its own conjugate, and the MPS kernel rejects it.
+    if (t.is_complex()) {
+      at::conj_physical_out(t, t);
+    }
     return tensor_ok(a->take());
   }
   at::Tensor conjugated = get_tensor(a).conj();

@@ -144,24 +144,6 @@ mps_all_close_f64 =
     []
   end
 
-# MPS does not support conjugate for complex.
-mps_conjugate = if device_is_mps, do: [{"Nx.conjugate/1", "integer"}], else: []
-
-# MPS does not support conjugate for complex, which these linear algebra tests need.
-mps_linalg_conjugate =
-  if device_is_mps do
-    [
-      {"Nx.LinAlg.cholesky/1", "random positive definite matrices reconstruct"},
-      {"Nx.LinAlg.determinant/1", "complex anti-diagonal matrix"},
-      {"Nx.LinAlg.invert/1", "complex matrix"},
-      {"Nx.LinAlg.lu/1", "random factorizable matrices reconstruct"},
-      {"Nx.LinAlg.matrix_power/2", "complex matrix with negative exponent"},
-      {"Nx.LinAlg.solve/2", "complex matrix"}
-    ]
-  else
-    []
-  end
-
 # MPS index_put does not support complex or s64.
 mps_index_put =
   if device_is_mps do
@@ -264,8 +246,6 @@ conformance_exclude =
       {"Nx.LinAlg.triangular_solve/3", "f16 matrices"}
     ] ++
       mps_all_close_f64 ++
-      mps_conjugate ++
-      mps_linalg_conjugate ++
       mps_index_put ++ cpu_round ++ x86_non_finite_to_integer
   )
 
