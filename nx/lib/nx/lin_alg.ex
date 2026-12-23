@@ -1412,6 +1412,15 @@ defmodule Nx.LinAlg do
       If `true`, `u` and `vt` are of shape (M, M), (N, N). Otherwise,
       the shapes are (M, K) and (K, N), where K = min(M, N).
 
+    * `:eps` - `float`. Defaults to the machine epsilon of the output type.
+      Only applies when `full_matrices?` is `false`. The default
+      implementation rounds singular values at or below
+      `max(M, N) * eps * s_max` to zero, along with the matching columns
+      of `u` (rows of `vt` when M < N). Unlike the `:eps` of `pinv/2`,
+      this cutoff is relative to the largest singular value. The gradient
+      is NaN when any singular value is rounded, so set it to `0` to keep
+      every singular value and its vectors when differentiating.
+
   Note not all options apply to all backends, as backends may have
   specific optimizations that render these mechanisms unnecessary.
 
@@ -1495,8 +1504,14 @@ defmodule Nx.LinAlg do
       >
   """
   def svd(tensor, opts \\ []) do
-    opts = keyword!(opts, max_iter: 100, full_matrices?: true)
+    opts = keyword!(opts, max_iter: 100, full_matrices?: true, eps: nil)
     _ = opts[:max_iter] || raise ArgumentError, "missing option :max_iter"
+
+    eps = opts[:eps]
+
+    unless is_nil(eps) or (is_number(eps) and eps >= 0) do
+      raise ArgumentError, "expected :eps to be a non-negative number, got: #{inspect(eps)}"
+    end
 
     %T{vectorized_axes: vectorized_axes} = tensor = Nx.to_tensor(tensor)
 

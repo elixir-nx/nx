@@ -227,6 +227,91 @@ defmodule Nx.LinAlgTest do
   end
 
   describe "svd" do
+    test "keeps singular values below the default cutoff with eps: 0" do
+      a = Nx.tensor([[1.0, 0], [0, 1.0e-8]])
+      {u, s, vt} = Nx.LinAlg.svd(a, full_matrices?: false, eps: 0)
+
+      assert_all_close(Nx.divide(s[1], 1.0e-8), Nx.tensor(1.0))
+      assert_all_close(Nx.dot(Nx.transpose(u), u), Nx.eye(2))
+      assert_all_close(Nx.dot(vt, Nx.transpose(vt)), Nx.eye(2))
+
+      {_, rounded, _} = Nx.LinAlg.svd(a, full_matrices?: false)
+      assert_equal(rounded[1], Nx.tensor(0.0))
+    end
+
+    test "resolves small singular directions in a batch containing a zero matrix" do
+      for type <- [:f32, :f64] do
+        eps = Nx.to_number(Nx.Constants.epsilon(type))
+        # The last two rows are orthogonal, with lengths 5 eps and 2.5 eps.
+        a = Nx.tensor([[1, 0, 0], [0, 3 * eps, 4 * eps], [0, -2 * eps, 1.5 * eps]], type: type)
+        batch = Nx.stack([a, Nx.broadcast(Nx.tensor(0, type: type), {3, 3})])
+
+        {u, s, vt} =
+          Nx.LinAlg.svd(batch, full_matrices?: false, eps: 0)
+
+        assert_all_close(Nx.divide(s[0][1..2], eps), Nx.tensor([5.0, 2.5], type: type))
+        assert_equal(s[1], Nx.broadcast(Nx.tensor(0, type: type), {3}))
+
+        for i <- [0, 1] do
+          assert_all_close(Nx.dot(Nx.transpose(u[i]), u[i]), Nx.eye(3, type: type))
+          assert_all_close(Nx.dot(vt[i], Nx.transpose(vt[i])), Nx.eye(3, type: type))
+          restored = Nx.dot(Nx.multiply(u[i], s[i]), vt[i])
+          tail = Nx.slice(restored, [1, 1], [2, 2])
+          expected = Nx.slice(batch[i], [1, 1], [2, 2])
+          assert_all_close(Nx.divide(tail, eps), Nx.divide(expected, eps))
+        end
+      end
+    end
+
+    test "preserves coupled directions near the Gram precision limit" do
+      for type <- [:f32, :f64], {factor, coupling} <- [{0.8, 1.0}, {1.2, 0.4}] do
+        t = factor * :math.sqrt(Nx.to_number(Nx.Constants.epsilon(type)))
+        a = Nx.tensor([[1, 0, 0], [0, t, coupling * t], [0, 0, t]], type: type)
+        {u, s, vt} = Nx.LinAlg.svd(a, full_matrices?: false, eps: 0)
+        tail = Nx.slice(Nx.dot(Nx.multiply(u, s), vt), [1, 1], [2, 2])
+        assert_all_close(Nx.divide(tail, t), Nx.tensor([[1, coupling], [0, 1]], type: type))
+      end
+    end
+
+    test "resolves small singular values of a rotated matrix" do
+      key = Nx.Random.key(1)
+      {x, key} = Nx.Random.normal(key, shape: {8, 4}, type: :f64)
+      {y, _key} = Nx.Random.normal(key, shape: {4, 4}, type: :f64)
+      {u0, _} = Nx.LinAlg.qr(x)
+      {v0, _} = Nx.LinAlg.qr(y)
+      expected = Nx.tensor([1.0, 0.5, 3.0e-9, 1.0e-9], type: :f64)
+      a = Nx.dot(Nx.multiply(u0, expected), Nx.transpose(v0))
+
+      for opts <- [[], [eps: 0]] do
+        {u, s, vt} = Nx.LinAlg.svd(a, [full_matrices?: false] ++ opts)
+
+        assert_all_close(Nx.divide(s, expected), Nx.broadcast(1.0, {4}), atol: 1.0e-6)
+        assert_all_close(Nx.dot(Nx.multiply(u, s), vt), a, atol: 1.0e-14, rtol: 0)
+      end
+    end
+
+    test "rounds singular values at or below a relative :eps" do
+      a = Nx.tensor([[1.0, 0], [0, 1.0e-3]])
+
+      # The cutoff is max(m, n) * eps * s_max = 2 * eps.
+      {u, s, _vt} = Nx.LinAlg.svd(a, full_matrices?: false, eps: 1.0e-3)
+      assert_equal(s[1], Nx.tensor(0.0))
+      assert_equal(u[[.., 1]], Nx.tensor([0.0, 0.0]))
+
+      {_u, s, _vt} = Nx.LinAlg.svd(a, full_matrices?: false, eps: 1.0e-4)
+      assert_all_close(s, Nx.tensor([1.0, 1.0e-3]))
+    end
+
+    test "raises on an invalid :eps" do
+      a = Nx.tensor([[1.0, 0], [0, 1.0]])
+
+      for eps <- [-1.0, Nx.tensor(0.0)] do
+        assert_raise ArgumentError, ~r/expected :eps to be a non-negative number/, fn ->
+          Nx.LinAlg.svd(a, full_matrices?: false, eps: eps)
+        end
+      end
+    end
+
     test "finds the singular values of tall matrices" do
       t = Nx.tensor([[1.0, 2.0, 3.0], [4.0, 5.0, 6.0], [7.0, 8.0, 9.0], [10.0, 11.0, 12.0]])
 
