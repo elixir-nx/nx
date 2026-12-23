@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Bug fixes
+
+  * [Nx.Defn.Evaluator] Choose the backend for `put_slice` from the slice as well as the target, matching `Nx.put_slice/3`
+
 ## v1.1.0 (2026-11-27)
 
 ### Enhancements

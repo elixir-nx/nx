@@ -519,8 +519,7 @@ defmodule Nx.Defn.Evaluator do
           {Nx.Shared.list_impl!(hd(args)), [ans | args]}
 
         op in @indices_ops ->
-          [tensor, indices | _] = args
-          {Nx.Shared.list_impl!([tensor | indices]), [ans | args]}
+          {Nx.Shared.list_impl!(List.flatten(args)), [ans | args]}
 
         match?({:tuple, _}, ans.type) ->
           {Nx.Shared.list_impl!(args), args}

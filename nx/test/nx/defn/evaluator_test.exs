@@ -950,4 +950,18 @@ defmodule Nx.Defn.EvaluatorTest do
       end
     end
   end
+
+  describe "put_slice/3" do
+    defn put_slice(t, s), do: Nx.put_slice(t, [0], s)
+
+    test "runs on the backend of the slice" do
+      tensor = Nx.tensor([0.0, 0.0])
+      slice = Nx.tensor([5.0]) |> RecordingBackend.wrap()
+
+      result = put_slice(tensor, slice)
+
+      assert %Nx.Tensor{data: %RecordingBackend{}} = result
+      Nx.Testing.assert_equal(RecordingBackend.unwrap(result), Nx.tensor([5.0, 0.0]))
+    end
+  end
 end
