@@ -4,7 +4,7 @@
 
 ### Enhancements
 
-  * Use LibTorch 2.14.1 by default. Building the NIF now needs a C++20 compiler
+  * Use LibTorch 2.16.0 by default. Building the NIF now needs a C++20 compiler
 
 ### Bug fixes
 
