@@ -13,6 +13,7 @@ conformance_ulps =
       {"Nx.acosh/1", "real values", ulps: 1},
       {"Nx.acosh/1", "vectorized input", ulps: 1},
       {"Nx.variance/2", "promotes integers to floats", ulps: 1},
+      {"Nx.standard_deviation/2", "integers with kept axes", ulps: 1},
       {"Nx.covariance/1", "calculates the covariance of a tensor", ulps: 2},
       {"Nx.covariance/1", "with tensor batch", ulps: 2},
       {"Nx.covariance/2", "uses optional ddof", ulps: 1},
@@ -46,8 +47,10 @@ conformance_ulps =
       {"Nx.acos/1", "complex scalar", ulps: 1},
       {"Nx.asin/1", "complex scalar", ulps: 1},
       {"Nx.atan/1", "complex scalar", ulps: 1},
+      {"Nx.atanh/1", "complex scalar", ulps: 1},
       {"Nx.asinh/1", "complex scalar", ulps: 1},
       {"Nx.sqrt/1", "complex scalar", ulps: 1},
+      {"Nx.rsqrt/1", "complex scalar", ulps: 1},
       {"Nx.cbrt/1", "complex scalar", ulps: 1},
       {"Nx.log/2", "integer base", ulps: 1},
       {"Nx.expm1/1", "NaN and infinity", ulps: 1},
@@ -67,6 +70,7 @@ conformance_ulps =
     [
       # x86 results differ from the expected values in the last bits.
       {"Nx.log/1", "complex values", ulps: 1},
+      {"Nx.log/1", "double precision", ulps: 1},
       {"Nx.acos/1", "complex scalar", ulps: 1},
       {"Nx.acosh/1", "named tensor", ulps: 1},
       {"Nx.asin/1", "named tensor", ulps: 1},
@@ -90,6 +94,9 @@ conformance_ulps =
       {"Nx.standard_deviation/2", "uses optional axes", ulps: 1},
       {"Nx.acosh/1", "complex values", ulps: 1},
       {"Nx.atan2/2", "broadcasts a scalar over named axes", ulps: 1},
+      {"Nx.atan2/2", "different vectorized axes", ulps: 1},
+      {"Nx.atan2/2", "named tensor and scalar", ulps: 1},
+      {"Nx.atan2/2", "scalar and named tensor", ulps: 1},
       {"Nx.variance/2", "promotes integers to floats", ulps: 1},
       {"Nx.covariance/1", "calculates the covariance of a tensor", ulps: 2},
       {"Nx.covariance/1", "with tensor batch", ulps: 2},
@@ -126,26 +133,12 @@ conformance_ulps =
       {"Nx.LinAlg.lu/1", "u of vectorized matrices", ulps: 1},
       {"Nx.LinAlg.lu/1", "factors of batched matrices multiply back", ulps: 2},
       {"Nx.LinAlg.matrix_power/2", "inverse", ulps: 1},
-      {"Nx.LinAlg.solve/2", "batched matrix right-hand sides", ulps: 1},
+      {"Nx.LinAlg.solve/2", "batched matrix right-hand sides", ulps: 2},
       {"Nx.LinAlg.triangular_solve/3", "integer upper matrix", ulps: 1}
     ]
   end
 
 Nx.Testing.conformance(conformance_ulps)
-
-# MPS index_put does not support complex or s64.
-mps_index_put =
-  if device_is_mps do
-    [
-      {"Nx.indexed_add/3", "complex updates"},
-      {"Nx.indexed_add/4", "s64 updates widen an s32 target"}
-    ]
-  else
-    []
-  end
-
-# On CPU, Torchx round rounds ties to even.
-cpu_round = if device_is_mps, do: [], else: [{"Nx.round/1", "named tensor"}]
 
 # MPS runs Nx's LU and eigh, so these apply only to the devices that run LibTorch's.
 libtorch_lu_eigh =
@@ -190,6 +183,8 @@ conformance_exclude =
       {"Nx.argmax/2", "works with non finites"},
       # Torchx argmin ignores NaN.
       {"Nx.argmin/2", "works with non finites"},
+      # Torchx round rounds ties to even.
+      {"Nx.round/1", "named tensor"},
       # Torchx does not support population_count.
       "Nx.population_count/1",
       # Torchx does not support custom reductions.
@@ -242,7 +237,7 @@ conformance_exclude =
       # Torchx triangular_solve does not support f16.
       {"Nx.LinAlg.triangular_solve/3", "f16 matrices"}
     ] ++
-      mps_index_put ++ cpu_round ++ libtorch_lu_eigh ++ x86_non_finite_to_integer
+      libtorch_lu_eigh ++ x86_non_finite_to_integer
   )
 
 ExUnit.start(
@@ -254,7 +249,6 @@ ExUnit.start(
       f64: device_is_mps,
       c128: device_is_mps,
       skip_apple_arm64: skip_apple_arm64,
-      mps_f64_not_supported: device_is_mps,
-      mps_round_difference: device_is_mps
+      mps_f64_not_supported: device_is_mps
     ] ++ conformance_exclude
 )

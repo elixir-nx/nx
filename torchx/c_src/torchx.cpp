@@ -10,6 +10,7 @@
 #include "ipc.hpp"
 #include "torchx_cuda.hpp"
 #include "torchx_nif_util.h"
+#include <algorithm>
 #include <cstring>
 #include <iostream>
 #include <mutex>
@@ -576,6 +577,20 @@ concatenate(ErlNifEnv *env,
   for (const auto &t : tensor_list) {
     tensors.push_back(get_tensor(t));
   }
+
+  // On MPS, cat raises for a mix of real and complex inputs, so they are cast
+  // to one type first.
+  if (std::any_of(tensors.begin(), tensors.end(),
+                  [](const torch::Tensor &t) { return t.is_complex(); })) {
+    auto type = tensors.front().scalar_type();
+    for (const auto &t : tensors) {
+      type = torch::promote_types(type, t.scalar_type());
+    }
+    for (auto &t : tensors) {
+      t = t.to(type);
+    }
+  }
+
   return tensor_ok(torch::cat(tensors, dim));
 }
 

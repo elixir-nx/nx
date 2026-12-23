@@ -38,17 +38,21 @@ to `2.4.0` or later.
 If you want torch with CUDA support, please use `LIBTORCH_TARGET` to choose
 CUDA versions. The current supported targets are:
 
-| Torch Version   | Supported Targets                                              |
-| --------------- | -------------------------------------------------------------- |
-| 2.7.0           | cpu, cu118 (CUDA 11.8), cu126 (CUDA 12.6), cu128 (CUDA 12.8)   |
-| 2.8.0           | cpu, cu126 (CUDA 12.6), cu128 (CUDA 12.8), cu129 (CUDA 12.9)   |
-| 2.9.0           | cpu, cu126 (CUDA 12.6), cu128 (CUDA 12.8), cu130 (CUDA 13.0)   |
+| Torch Version   | Supported Targets                                                              |
+| --------------- | ------------------------------------------------------------------------------ |
+| 2.7.0           | cpu, cu118 (CUDA 11.8), cu126 (CUDA 12.6), cu128 (CUDA 12.8)                   |
+| 2.8.0           | cpu, cu126 (CUDA 12.6), cu128 (CUDA 12.8), cu129 (CUDA 12.9)                   |
+| 2.9.0 - 2.11.0  | cpu, cu126 (CUDA 12.6), cu128 (CUDA 12.8), cu130 (CUDA 13.0)                   |
+| 2.12.0 - 2.14.1 | cpu, cu126 (CUDA 12.6), cu130 (CUDA 13.0), cu132 (CUDA 13.2)                   |
+| 2.15.0          | cpu, cu132 (CUDA 13.2), cu134 (CUDA 13.4)                                      |
+| 2.16.0 or later | cpu, cu132 (CUDA 13.2), cu134 (CUDA 13.4), cu135 (CUDA 13.5)                   |
 
 Once downloaded, we will compile `Torchx` bindings. You will need `make`/`nmake`,
-`cmake` (3.12+) and a `C++` compiler. If building on Windows, you will need:
+`cmake` (3.12+) and a `C++20` compiler (GCC 11.3+ on Linux). If building on
+Windows, you will need:
 
-- [Microsoft Build Tools 2019](https://visualstudio.microsoft.com/downloads/)
-- [Microsoft Visual C++ 2019 Redistributable](https://visualstudio.microsoft.com/downloads/)
+- [Microsoft Build Tools 2022](https://visualstudio.microsoft.com/downloads/)
+- [Microsoft Visual C++ 2015-2022 Redistributable](https://visualstudio.microsoft.com/downloads/)
 - [CMake](https://cmake.org/)
 
 You can also compile LibTorch from scratch, using the official instructions,

@@ -451,6 +451,41 @@ defmodule Torchx.NxTest do
       assert_equal(out, Nx.tensor([[1, 1], [2, 2], [3, 3]]))
     end
 
+    test "indexed_add accumulates repeated indices" do
+      indices = Nx.tensor([[0], [2], [0]])
+
+      for type <-
+            [u: 8, s: 8, s: 16, u: 16, u: 32, s: 32, s: 64, u: 64] ++
+              [f: 16, bf: 16, f: 32, c: 64] do
+        target = Nx.tensor([1, 1, 1], type: type)
+        updates = Nx.tensor([1, 2, 3], type: type)
+
+        assert_equal(
+          Nx.indexed_add(target, indices, updates),
+          Nx.tensor([5, 1, 3], type: type)
+        )
+      end
+
+      # This value has no exact f64 representation.
+      target = Nx.tensor([9_007_199_254_740_993], type: :s64)
+      updates = Nx.tensor([1], type: :s64)
+      result = Nx.indexed_add(target, Nx.tensor([[0]]), updates)
+
+      assert Nx.to_flat_list(result) == [9_007_199_254_740_994]
+    end
+
+    test "concatenate and stack mix real and complex tensors" do
+      complex = Nx.tensor([Complex.new(0, 1)])
+
+      for type <- [:u8, :s32, :f32] do
+        real = Nx.tensor([1], type: type)
+        expected = Nx.tensor([Complex.new(1, 0), Complex.new(0, 1)])
+
+        assert_equal(Nx.concatenate([real, complex]), expected)
+        assert_equal(Nx.stack([real[0], complex[0]]), expected)
+      end
+    end
+
     test "dot with vectors" do
       t1 = Nx.tensor([1, 2, 3])
       t2 = Nx.tensor([4, 5, 6])
@@ -634,9 +669,6 @@ defmodule Torchx.NxTest do
       )
     end
 
-    # TODO: MPS uses different rounding rules (half-to-even vs half-away-from-zero)
-    # Need to investigate if this can be fixed or if tests need to account for it
-    @tag :mps_round_difference
     test "round/1" do
       assert_all_close(
         Nx.tensor([-2.0, -0.0, 0.0, 2.0]),
