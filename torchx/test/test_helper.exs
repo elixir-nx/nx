@@ -133,17 +133,6 @@ conformance_ulps =
 
 Nx.Testing.conformance(conformance_ulps)
 
-# On MPS, all_close of vectorized inputs casts to f64.
-mps_all_close_f64 =
-  if device_is_mps do
-    [
-      {"Nx.all_close/2", "different vectorized axes"},
-      {"Nx.all_close/2", "vectorized input"}
-    ]
-  else
-    []
-  end
-
 # MPS index_put does not support complex or s64.
 mps_index_put =
   if device_is_mps do
@@ -253,7 +242,6 @@ conformance_exclude =
       # Torchx triangular_solve does not support f16.
       {"Nx.LinAlg.triangular_solve/3", "f16 matrices"}
     ] ++
-      mps_all_close_f64 ++
       mps_index_put ++ cpu_round ++ libtorch_lu_eigh ++ x86_non_finite_to_integer
   )
 

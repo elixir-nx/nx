@@ -239,6 +239,18 @@ defmodule NxTest do
       x = Nx.left_shift(a, b)
       assert Nx.all_close(x, x) |> Nx.to_number() == 1
     end
+
+    test "vectorized integers under jit with the evaluator" do
+      x = Nx.tensor([[0, 1], [2, 3]], type: :u8) |> Nx.vectorize(:x)
+      y = Nx.tensor([[0, 1], [2, 4], [1, 2]], type: :u8) |> Nx.vectorize(:y)
+      fun = Nx.Defn.jit(&Nx.all_close(&1, &2, atol: 1, rtol: 0), compiler: Nx.Defn.Evaluator)
+
+      expected =
+        Nx.tensor([[1, 0, 1], [0, 1, 1]], type: :u8, names: [:x, :y])
+        |> Nx.vectorize([:x, :y])
+
+      assert_equal(fun.(x, y), expected)
+    end
   end
 
   describe "inspect" do

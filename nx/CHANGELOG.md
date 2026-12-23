@@ -5,6 +5,7 @@
 ### Bug fixes
 
   * [Nx.Defn.Evaluator] Do not mark values returned by a function, a `while` body or a block body as donatable, which made backends that reuse buffers raise on a later read
+  * [Nx] Compare integers in `Nx.all_close/3` without wrapping their difference, and support vectorized integers on backends without f64
 
 ## v1.1.0 (2026-11-27)
 
