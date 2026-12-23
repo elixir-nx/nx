@@ -88,6 +88,11 @@ defmodule Nx.Defn.RecomputeCheckpointTest do
     end
   end
 
+  defn two_uses_in_map(x) do
+    y = recompute_checkpoint(x, &counted_exp/1)
+    %{sum: Nx.sum(y), max: Nx.reduce_max(y)}
+  end
+
   defn carried_by_while(x) do
     y = recompute_checkpoint(x, &counted_exp/1)
 
@@ -226,6 +231,14 @@ defmodule Nx.Defn.RecomputeCheckpointTest do
     test "runs the function for every use when built inside a cond branch" do
       x = Nx.tensor([0.1, 0.2, 0.3])
       assert_all_close(built_in_cond(x), two_uses_plain(x))
+      assert runs(:exp) == 2
+    end
+
+    test "runs the function once for every use when the uses are in a map" do
+      x = Nx.tensor([0.1, 0.2, 0.3])
+      assert %{sum: sum, max: max} = two_uses_in_map(x)
+      assert_all_close(sum, Nx.sum(Nx.exp(x)))
+      assert_all_close(max, Nx.reduce_max(Nx.exp(x)))
       assert runs(:exp) == 2
     end
 

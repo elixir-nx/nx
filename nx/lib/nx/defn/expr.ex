@@ -938,9 +938,45 @@ defmodule Nx.Defn.Expr do
   # cannot merge two copies, and cannot run a copy before the operation that
   # reads it could run.
   def expand_recompute_checkpoints(output) do
-    {output, _cache} = Composite.traverse(output, %{}, &expand/2)
-    output
+    # Every compilation goes through here, and most expressions have no
+    # recompute_checkpoint. Looking for one first only reads the expression,
+    # where expanding rebuilds every node.
+    case find_recompute_checkpoint(output, {false, %{}}) do
+      {true, _seen} ->
+        {output, _cache} = Composite.traverse(output, %{}, &expand/2)
+        output
+
+      {false, _seen} ->
+        output
+    end
   end
+
+  # Walks every term a node holds, whatever the operation, so the bodies of
+  # control flow and of blocks are covered too. The accumulator is whether a
+  # recompute_checkpoint was found and the nodes seen so far.
+  defp find_recompute_checkpoint(_term, {true, _seen} = acc), do: acc
+
+  defp find_recompute_checkpoint(%T{data: %Expr{id: id, op: op, args: args}}, {false, seen}) do
+    cond do
+      is_map_key(seen, id) -> {false, seen}
+      op == :block and match?([%Nx.Block.RecomputeCheckpoint{} | _], args) -> {true, seen}
+      true -> find_recompute_checkpoint(args, {false, Map.put(seen, id, true)})
+    end
+  end
+
+  defp find_recompute_checkpoint([head | tail], acc),
+    do: find_recompute_checkpoint(tail, find_recompute_checkpoint(head, acc))
+
+  defp find_recompute_checkpoint(tuple, acc) when is_tuple(tuple),
+    do: find_recompute_checkpoint(Tuple.to_list(tuple), acc)
+
+  defp find_recompute_checkpoint(%T{}, acc), do: acc
+
+  # A container other than a tuple.
+  defp find_recompute_checkpoint(map, acc) when is_map(map),
+    do: find_recompute_checkpoint(Map.values(map), acc)
+
+  defp find_recompute_checkpoint(_term, acc), do: acc
 
   defp expand(%T{data: %Expr{id: id}} = expr, cache) do
     case cache do

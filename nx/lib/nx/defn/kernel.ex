@@ -292,9 +292,6 @@ defmodule Nx.Defn.Kernel do
     end
 
     Kernel.if Enum.any?(Nx.Defn.Composite.flatten_list(arguments), &is_struct(&1, Nx.Tensor)) do
-      # Tells the defn compiler that the expression has a block to expand.
-      Process.put(Nx.Block.RecomputeCheckpoint, true)
-
       Nx.block(%Nx.Block.RecomputeCheckpoint{}, [List.to_tuple(arguments)], nil, fn _struct,
                                                                                     arguments ->
         recompute_checkpoint_result(apply(fun, Tuple.to_list(arguments)))
