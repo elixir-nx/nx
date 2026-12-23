@@ -26,18 +26,11 @@ defmodule Nx.LinAlg.SVD do
 
     tensor = Nx.revectorize(input_tensor, [vector: :auto], target_shape: target_shape)
 
-    # Without rounding, QR already returns an orthogonal basis for zero inputs.
     {u, s, vt} =
-      case {opts[:full_matrices?], opts[:eps]} do
-        {false, eps} when eps == 0 ->
-          svd_non_zero(tensor, opts)
-
-        _ ->
-          if Nx.all(tensor == 0) do
-            svd_all_zeros(tensor, opts)
-          else
-            svd_non_zero(tensor, opts)
-          end
+      if Nx.all(tensor == 0) do
+        svd_all_zeros(tensor, opts)
+      else
+        svd_non_zero(tensor, opts)
       end
 
     # we can force [] as the vectorized axes because we are guaranteed that the input is devectorized
