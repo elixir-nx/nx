@@ -10,8 +10,10 @@
 #include "ipc.hpp"
 #include "torchx_cuda.hpp"
 #include "torchx_nif_util.h"
+#include <algorithm>
 #include <cstring>
 #include <iostream>
+#include <mutex>
 #include <numeric>
 #include <stdexcept>
 #include <variant>
@@ -40,13 +42,32 @@ FINE_RESOURCE(TorchTensor);
                              " failed with unknown error");                    \
   }
 
+// The MPS backend of LibTorch before 2.15 crashes the VM when two threads use it
+// at once, so only one call that touches MPS runs at a time.
+#if defined(MAC_ARM64) && TORCH_VERSION_MAJOR == 2 && TORCH_VERSION_MINOR < 15
+static std::mutex mps_mutex;
+#define TORCHX_MPS_LOCK std::lock_guard<std::mutex> mps_lock(mps_mutex)
+#else
+#define TORCHX_MPS_LOCK
+#endif
+
+// Registers the _io variant, which serves every device other than the CPU.
+#define REGISTER_IO_NIF(NAME, SYMBOL)                                          \
+  static ERL_NIF_TERM SYMBOL##_io_nif(ErlNifEnv *env, int argc,                \
+                                      const ERL_NIF_TERM argv[]) {             \
+    TORCHX_MPS_LOCK;                                                           \
+    return fine::nif(env, argc, argv, SYMBOL);                                 \
+  }                                                                            \
+  auto __nif_registration_##SYMBOL##_io = fine::Registration::register_nif(    \
+      {#NAME "_io", fine::nif_arity(SYMBOL), SYMBOL##_io_nif,                  \
+       ERL_NIF_DIRTY_JOB_IO_BOUND})
+
 // Macro to register both _cpu and _io variants of a function
 // Following EXLA's pattern - create wrapper functions
 #define REGISTER_TENSOR_NIF(NAME)                                              \
   auto NAME##_cpu = NAME;                                                      \
-  auto NAME##_io = NAME;                                                       \
   FINE_NIF(NAME##_cpu, ERL_NIF_DIRTY_JOB_CPU_BOUND);                           \
-  FINE_NIF(NAME##_io, ERL_NIF_DIRTY_JOB_IO_BOUND)
+  REGISTER_IO_NIF(NAME, NAME)
 
 // Macro to register both _cpu and _io variants for a specific arity
 // Creates a unified NIF handler that dispatches to the function
@@ -59,10 +80,7 @@ FINE_RESOURCE(TorchTensor);
   auto __nif_registration_##SYMBOL##_cpu = fine::Registration::register_nif(   \
       {#NAME "_cpu", fine::nif_arity(SYMBOL), SYMBOL##_nif,                    \
        ERL_NIF_DIRTY_JOB_CPU_BOUND});                                          \
-  auto __nif_registration_##SYMBOL##_io = fine::Registration::register_nif(    \
-      {#NAME "_io", fine::nif_arity(SYMBOL), SYMBOL##_nif,                     \
-       ERL_NIF_DIRTY_JOB_IO_BOUND});                                           \
-  static_assert(true, "require a semicolon after the macro")
+  REGISTER_IO_NIF(NAME, SYMBOL)
 
 // Helper to get tensor from resource, with proper error checking
 torch::Tensor &get_tensor(fine::ResourcePtr<TorchTensor> tensor_res) {
@@ -291,6 +309,7 @@ to_pointer(ErlNifEnv *env, fine::ResourcePtr<TorchTensor> tensor_res,
   {
     auto &t = get_tensor(tensor_res);
     if (!t.is_contiguous() || t.storage_offset() != 0) {
+      TORCHX_MPS_LOCK;
       tensor_res->replace(t.contiguous());
     }
   }
@@ -558,6 +577,20 @@ concatenate(ErlNifEnv *env,
   for (const auto &t : tensor_list) {
     tensors.push_back(get_tensor(t));
   }
+
+  // On MPS, cat raises for a mix of real and complex inputs, so they are cast
+  // to one type first.
+  if (std::any_of(tensors.begin(), tensors.end(),
+                  [](const torch::Tensor &t) { return t.is_complex(); })) {
+    auto type = tensors.front().scalar_type();
+    for (const auto &t : tensors) {
+      type = torch::promote_types(type, t.scalar_type());
+    }
+    for (auto &t : tensors) {
+      t = t.to(type);
+    }
+  }
+
   return tensor_ok(torch::cat(tensors, dim));
 }
 
@@ -981,11 +1014,16 @@ view_as_real(ErlNifEnv *env, fine::ResourcePtr<TorchTensor> a, bool donate) {
 REGISTER_TENSOR_NIF(view_as_real);
 
 // conjugate needs special handling - conj() returns a view, must clone. A
-// donated input is conjugated in place instead.
+// donated input is conjugated in place instead. conj_physical_ has no MPS
+// kernel, so the input is also passed as the output of conj_physical_out.
 fine::Ok<fine::ResourcePtr<TorchTensor>>
 conjugate(ErlNifEnv *env, fine::ResourcePtr<TorchTensor> a, bool donate) {
   if (donate && a->is_writable()) {
-    get_tensor(a).conj_physical_();
+    auto &t = get_tensor(a);
+    // A real tensor is its own conjugate, and the MPS kernel rejects it.
+    if (t.is_complex()) {
+      at::conj_physical_out(t, t);
+    }
     return tensor_ok(a->take());
   }
   at::Tensor conjugated = get_tensor(a).conj();

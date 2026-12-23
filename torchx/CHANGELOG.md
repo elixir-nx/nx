@@ -2,9 +2,20 @@
 
 ## Unreleased
 
+### Enhancements
+
+  * Use LibTorch 2.16.0 by default. Building the NIF now needs a C++20 compiler
+
 ### Bug fixes
 
+  * Support `Nx.indexed_add/3` on MPS for all integer and complex types
+  * Round halves to even in `Nx.round/1` on MPS, as on the CPU
   * Return the result of `Nx.all_close/3` on the device of its inputs. It was left on the CPU, so combining it with a tensor on another device raised
+  * Keep the inputs of `Nx.LinAlg.triangular_solve/3` on MPS. They were deallocated, so reading them after the call raised
+  * Keep the init value of `Nx.window_scatter_max/5` and `Nx.window_scatter_min/5`. It was deallocated, so reading it after the call raised
+  * Conjugate donated tensors on MPS instead of raising, which also broke `Nx.conjugate/1` of integers and linear algebra on complex inputs
+  * Compare integers in `Nx.all_close/3` in f64 instead of f32, running on the CPU for MPS tensors
+  * Fix crashes when several processes use MPS at once
 
 ## v1.1.0 (2026-11-27)
 

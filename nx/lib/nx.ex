@@ -9075,22 +9075,38 @@ defmodule Nx do
 
     [%T{vectorized_axes: vectorized_axes} = a, b] = broadcast_vectors([a, b], align_ranks: true)
 
-    if vectorized_axes != [] do
-      vectorized_all_close(a, b, opts)
+    # Vectorized floats skip the block, as some backends implement it for scalar outputs only.
+    # Integers need it because it lets the backend choose where to compute in f64.
+    if vectorized_axes != [] and
+         not (Nx.Type.integer?(a.type) and Nx.Type.integer?(b.type)) do
+      vectorized_all_close(a, b, 0, opts)
     else
-      out = %{a | names: [], shape: {}, type: {:u, 8}}
+      sizes = Keyword.values(vectorized_axes)
+      vectorized_rank = length(sizes)
 
-      block(struct!(Nx.Block.AllClose, opts), [a, b], out, fn %Nx.Block.AllClose{} = o, a, b ->
-        vectorized_all_close(a, b,
+      out = %{
+        a
+        | names: List.duplicate(nil, vectorized_rank),
+          shape: List.to_tuple(sizes),
+          type: {:u, 8},
+          vectorized_axes: []
+      }
+
+      args = [devectorize(a, keep_names: false), devectorize(b, keep_names: false)]
+
+      block(struct!(Nx.Block.AllClose, opts), args, out, fn %Nx.Block.AllClose{} = o, a, b ->
+        vectorized_all_close(a, b, vectorized_rank,
           equal_nan: o.equal_nan,
           rtol: o.rtol,
           atol: o.atol
         )
       end)
+      |> vectorize(vectorized_axes)
     end
   end
 
-  defp vectorized_all_close(a, b, opts) do
+  # Reduces all axes of a and b except the first `kept_rank` ones.
+  defp vectorized_all_close(a, b, kept_rank, opts) do
     atol = opts[:atol]
     rtol = opts[:rtol]
 
@@ -9098,13 +9114,13 @@ defmodule Nx do
       if Nx.Type.integer?(a.type) and Nx.Type.integer?(b.type) do
         # abs(min_signed) overflows in the same width (e.g. s8 -128); widen before abs for rtol*abs(b)
         abs_b = Nx.abs(Nx.as_type(b, {:f, 64}))
-        less_equal(Nx.abs(subtract(a, b)), add(atol, multiply(rtol, abs_b)))
+        less_equal(integer_distance(a, b), add(atol, multiply(rtol, abs_b)))
       else
         less_equal(Nx.abs(subtract(a, b)), add(atol, multiply(rtol, Nx.abs(b))))
       end
 
     if Nx.Type.integer?(a.type) and Nx.Type.integer?(b.type) do
-      all(finite_entries)
+      all_trailing_axes(finite_entries, kept_rank)
     else
       # inf - inf is a nan, however, they are equal,
       # so we explicitly check for equal entries.
@@ -9116,11 +9132,37 @@ defmodule Nx do
         nan_a = is_nan(a)
         nan_b = is_nan(b)
         nan_entries = logical_and(nan_a, nan_b)
-        all(select(nan_entries, 1, inf_entries))
+        all_trailing_axes(select(nan_entries, 1, inf_entries), kept_rank)
       else
-        all(inf_entries)
+        all_trailing_axes(inf_entries, kept_rank)
       end
     end
+  end
+
+  defp all_trailing_axes(entries, kept_rank) do
+    case Enum.to_list(kept_rank..(rank(entries) - 1)//1) do
+      # Some backends read an empty list of axes as all axes.
+      [] -> entries
+      axes -> all(entries, axes: axes)
+    end
+  end
+
+  # absolute(a - b) in f64, without wrapping in the integer type.
+  # Integers of up to 32 bits are exact in f64.
+  defp integer_distance(%{type: {_, a_size}} = a, %{type: {_, b_size}} = b)
+       when a_size <= 32 and b_size <= 32 do
+    Nx.abs(subtract(as_type(a, {:f, 64}), as_type(b, {:f, 64})))
+  end
+
+  # 64-bit integers are not exact in f64, so subtract before converting.
+  defp integer_distance(a, b) do
+    type = Nx.Type.merge(a.type, b.type)
+    a = as_type(a, type)
+    b = as_type(b, type)
+    distance = as_type(subtract(Nx.max(a, b), Nx.min(a, b)), {:f, 64})
+
+    # A distance above the s64 maximum wraps to a negative number.
+    select(less(distance, 0), add(distance, 18_446_744_073_709_551_616.0), distance)
   end
 
   @doc """

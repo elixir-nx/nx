@@ -13,6 +13,7 @@ conformance_ulps =
       {"Nx.acosh/1", "real values", ulps: 1},
       {"Nx.acosh/1", "vectorized input", ulps: 1},
       {"Nx.variance/2", "promotes integers to floats", ulps: 1},
+      {"Nx.standard_deviation/2", "integers with kept axes", ulps: 1},
       {"Nx.covariance/1", "calculates the covariance of a tensor", ulps: 2},
       {"Nx.covariance/1", "with tensor batch", ulps: 2},
       {"Nx.covariance/2", "uses optional ddof", ulps: 1},
@@ -46,8 +47,10 @@ conformance_ulps =
       {"Nx.acos/1", "complex scalar", ulps: 1},
       {"Nx.asin/1", "complex scalar", ulps: 1},
       {"Nx.atan/1", "complex scalar", ulps: 1},
+      {"Nx.atanh/1", "complex scalar", ulps: 1},
       {"Nx.asinh/1", "complex scalar", ulps: 1},
       {"Nx.sqrt/1", "complex scalar", ulps: 1},
+      {"Nx.rsqrt/1", "complex scalar", ulps: 1},
       {"Nx.cbrt/1", "complex scalar", ulps: 1},
       {"Nx.log/2", "integer base", ulps: 1},
       {"Nx.expm1/1", "NaN and infinity", ulps: 1},
@@ -67,6 +70,7 @@ conformance_ulps =
     [
       # x86 results differ from the expected values in the last bits.
       {"Nx.log/1", "complex values", ulps: 1},
+      {"Nx.log/1", "double precision", ulps: 1},
       {"Nx.acos/1", "complex scalar", ulps: 1},
       {"Nx.acosh/1", "named tensor", ulps: 1},
       {"Nx.asin/1", "named tensor", ulps: 1},
@@ -90,6 +94,9 @@ conformance_ulps =
       {"Nx.standard_deviation/2", "uses optional axes", ulps: 1},
       {"Nx.acosh/1", "complex values", ulps: 1},
       {"Nx.atan2/2", "broadcasts a scalar over named axes", ulps: 1},
+      {"Nx.atan2/2", "different vectorized axes", ulps: 1},
+      {"Nx.atan2/2", "named tensor and scalar", ulps: 1},
+      {"Nx.atan2/2", "scalar and named tensor", ulps: 1},
       {"Nx.variance/2", "promotes integers to floats", ulps: 1},
       {"Nx.covariance/1", "calculates the covariance of a tensor", ulps: 2},
       {"Nx.covariance/1", "with tensor batch", ulps: 2},
@@ -126,63 +133,37 @@ conformance_ulps =
       {"Nx.LinAlg.lu/1", "u of vectorized matrices", ulps: 1},
       {"Nx.LinAlg.lu/1", "factors of batched matrices multiply back", ulps: 2},
       {"Nx.LinAlg.matrix_power/2", "inverse", ulps: 1},
-      {"Nx.LinAlg.solve/2", "batched matrix right-hand sides", ulps: 1},
+      {"Nx.LinAlg.solve/2", "batched matrix right-hand sides", ulps: 2},
       {"Nx.LinAlg.triangular_solve/3", "integer upper matrix", ulps: 1}
     ]
   end
 
 Nx.Testing.conformance(conformance_ulps)
 
-# On MPS, all_close of vectorized inputs casts to f64.
-mps_all_close_f64 =
+# MPS runs Nx's LU and eigh, so these apply only to the devices that run LibTorch's.
+libtorch_lu_eigh =
   if device_is_mps do
+    []
+  else
     [
-      {"Nx.all_close/2", "different vectorized axes"},
-      {"Nx.all_close/2", "vectorized input"}
+      # Torchx lu returns the permutation matrix as f32.
+      {"Nx.LinAlg.lu/1", "p of a 3x3 matrix"},
+      {"Nx.LinAlg.lu/1", "p of a singular matrix"},
+      {"Nx.LinAlg.lu/1", "p of batched matrices"},
+      {"Nx.LinAlg.lu/1", "p of vectorized matrices"},
+      # Torchx eigh orders eigenvalues differently.
+      {"Nx.LinAlg.eigh/2", "eigenvalues of vectorized matrices"},
+      {"Nx.LinAlg.eigh/2", "eigenvectors of vectorized matrices"},
+      {"Nx.LinAlg.eigh/2", "Hermitian matrix"},
+      {"Nx.LinAlg.eigh/2", "random matrices with different eigenvalues"},
+      {"Nx.LinAlg.eigh/2", "random matrices with close eigenvalues"},
+      {"Nx.LinAlg.eigh/2", "converges to f64 precision"},
+      {"Nx.LinAlg.eigh/2", "default eps reaches the precision of the input type"},
+      {"Nx.LinAlg.eigh/2", "keeps eigenvalues that are small only in absolute terms"},
+      # Torchx eigh orthogonality error is about 1.0e-6 on 32x32 float32 matrices.
+      {"Nx.LinAlg.eigh/2", "orthonormal eigenvectors for larger matrices"}
     ]
-  else
-    []
   end
-
-# MPS does not support conjugate for complex.
-mps_conjugate = if device_is_mps, do: [{"Nx.conjugate/1", "integer"}], else: []
-
-# MPS does not support conjugate for complex, which these linear algebra tests need.
-mps_linalg_conjugate =
-  if device_is_mps do
-    [
-      {"Nx.LinAlg.cholesky/1", "random positive definite matrices reconstruct"},
-      {"Nx.LinAlg.determinant/1", "complex anti-diagonal matrix"},
-      {"Nx.LinAlg.invert/1", "complex matrix"},
-      {"Nx.LinAlg.lu/1", "random factorizable matrices reconstruct"},
-      {"Nx.LinAlg.matrix_power/2", "complex matrix with negative exponent"},
-      {"Nx.LinAlg.solve/2", "complex matrix"}
-    ]
-  else
-    []
-  end
-
-# On MPS, eigh of close eigenvalues raises "Tensor has been deallocated".
-mps_eigh =
-  if device_is_mps do
-    [{"Nx.LinAlg.eigh/2", "orthonormal eigenvectors when eigenvalues are close"}]
-  else
-    []
-  end
-
-# MPS index_put does not support complex or s64.
-mps_index_put =
-  if device_is_mps do
-    [
-      {"Nx.indexed_add/3", "complex updates"},
-      {"Nx.indexed_add/4", "s64 updates widen an s32 target"}
-    ]
-  else
-    []
-  end
-
-# On CPU, Torchx round rounds ties to even.
-cpu_round = if device_is_mps, do: [], else: [{"Nx.round/1", "named tensor"}]
 
 # On x86, Torchx converts non-finite floats to integers differently.
 x86_non_finite_to_integer =
@@ -202,6 +183,8 @@ conformance_exclude =
       {"Nx.argmax/2", "works with non finites"},
       # Torchx argmin ignores NaN.
       {"Nx.argmin/2", "works with non finites"},
+      # Torchx round rounds ties to even.
+      {"Nx.round/1", "named tensor"},
       # Torchx does not support population_count.
       "Nx.population_count/1",
       # Torchx does not support custom reductions.
@@ -228,23 +211,6 @@ conformance_exclude =
       {"Nx.conv/2", "vectorized inputs"},
       # Torchx to_binary pads sub-byte tensors to whole bytes.
       {"Nx.from_binary/2", "round-trips sub-byte tensors whose binary is not byte-aligned"},
-      # Torchx lu returns the permutation matrix as f32.
-      {"Nx.LinAlg.lu/1", "p of a 3x3 matrix"},
-      {"Nx.LinAlg.lu/1", "p of a singular matrix"},
-      {"Nx.LinAlg.lu/1", "p of batched matrices"},
-      {"Nx.LinAlg.lu/1", "p of vectorized matrices"},
-      # Torchx eigh orders eigenvalues differently.
-      {"Nx.LinAlg.eigh/2", "eigenvalues of vectorized matrices"},
-      {"Nx.LinAlg.eigh/2", "eigenvectors of vectorized matrices"},
-      {"Nx.LinAlg.eigh/2", "Hermitian matrix"},
-      {"Nx.LinAlg.eigh/2", "random matrices with different eigenvalues"},
-      {"Nx.LinAlg.eigh/2", "random matrices with close eigenvalues"},
-      {"Nx.LinAlg.eigh/2", "converges to f64 precision"},
-      {"Nx.LinAlg.eigh/2", "default eps reaches the precision of the input type"},
-      # Torchx eigh returns different small eigenvalues.
-      {"Nx.LinAlg.eigh/2", "keeps eigenvalues that are small only in absolute terms"},
-      # Torchx eigh orthogonality error is about 1.0e-6 on 32x32 float32 matrices.
-      {"Nx.LinAlg.eigh/2", "orthonormal eigenvectors for larger matrices"},
       # Torchx pinv returns large values for zero singular values.
       {"Nx.LinAlg.pinv/2", "zero singular values"},
       # Torchx svd returns singular vectors with different signs.
@@ -271,10 +237,7 @@ conformance_exclude =
       # Torchx triangular_solve does not support f16.
       {"Nx.LinAlg.triangular_solve/3", "f16 matrices"}
     ] ++
-      mps_all_close_f64 ++
-      mps_conjugate ++
-      mps_linalg_conjugate ++
-      mps_eigh ++ mps_index_put ++ cpu_round ++ x86_non_finite_to_integer
+      libtorch_lu_eigh ++ x86_non_finite_to_integer
   )
 
 ExUnit.start(
@@ -286,7 +249,6 @@ ExUnit.start(
       f64: device_is_mps,
       c128: device_is_mps,
       skip_apple_arm64: skip_apple_arm64,
-      mps_f64_not_supported: device_is_mps,
-      mps_round_difference: device_is_mps
+      mps_f64_not_supported: device_is_mps
     ] ++ conformance_exclude
 )

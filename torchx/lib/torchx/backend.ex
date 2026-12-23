@@ -118,7 +118,11 @@ defmodule Torchx.Backend do
           top_k_impl(output, t, struct.k)
 
         {Nx.Block.AllClose, [a, b]} ->
-          all_close_impl(output, a, b, struct)
+          if Nx.Type.integer?(a.type) and Nx.Type.integer?(b.type) do
+            integer_all_close_impl(a, b, struct, fun)
+          else
+            all_close_impl(output, a, b, struct)
+          end
 
         {Nx.Block.CumulativeSum, [t]} ->
           cumulative_block_impl(output, t, struct, &Torchx.cumulative_sum/2)
@@ -808,6 +812,22 @@ defmodule Torchx.Backend do
     a_tx
     |> Torchx.all_close(b_tx, rtol, atol, !!equal_nan)
     |> to_nx(out)
+  end
+
+  # torch::allclose compares integers in f32, so run the default function, which uses f64.
+  defp integer_all_close_impl(a, b, struct, fun) do
+    {device, _} = from_nx(a)
+
+    if device == :mps do
+      # MPS does not support f64.
+      a = backend_copy(a, __MODULE__, device: :cpu)
+      b = backend_copy(b, __MODULE__, device: :cpu)
+      result = integer_all_close_impl(a, b, struct, fun)
+      backend_copy(result, __MODULE__, device: :mps)
+    else
+      # Number literals in the default function are created on the default backend.
+      Nx.with_default_backend({__MODULE__, device: device}, fn -> fun.(struct, a, b) end)
+    end
   end
 
   defp aggregate_whole_tensor(t, fun) when is_function(fun, 1) do
@@ -1528,8 +1548,8 @@ defmodule Torchx.Backend do
     {device, _} = from_nx(a)
 
     if device == :mps do
-      a_cpu = backend_transfer(a, Torchx.Backend, device: :cpu)
-      b_cpu = backend_transfer(b, Torchx.Backend, device: :cpu)
+      a_cpu = backend_copy(a, Torchx.Backend, device: :cpu)
+      b_cpu = backend_copy(b, Torchx.Backend, device: :cpu)
       res_cpu = triangular_solve_impl(out, a_cpu, b_cpu, opts)
       backend_transfer(res_cpu, Torchx.Backend, device: :mps)
     else
@@ -1983,7 +2003,7 @@ defmodule Torchx.Backend do
     flat_source = has_elements |> Nx.select(source, 0) |> Nx.flatten()
 
     init_value
-    |> Nx.backend_transfer({Torchx.Backend, device: device})
+    |> Nx.backend_copy({Torchx.Backend, device: device})
     |> Nx.as_type(out.type)
     |> Nx.broadcast(out.shape)
     |> Nx.indexed_add(indices, flat_source)

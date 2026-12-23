@@ -47,6 +47,40 @@ defmodule Nx.Defn.DonationTest do
     Nx.exp(y)
   end
 
+  defn returned(x) do
+    y = Nx.add(x, 1)
+    {y, Nx.exp(y)}
+  end
+
+  defn while_returned(x) do
+    {a, n, _} =
+      while {a = x, _n = x, i = 0}, i < 2 do
+        y = Nx.add(a, 1)
+        {y, Nx.exp(y), i + 1}
+      end
+
+    {a, n}
+  end
+
+  defn while_duplicated(x) do
+    {a, b, _} =
+      while {a = x, _b = x, i = 0}, i < 2 do
+        c = Nx.add(a, 1)
+        {c, c, i + 1}
+      end
+
+    {Nx.multiply(b, 2), Nx.add(a, 1)}
+  end
+
+  defn block_returned(x), do: returned_from_block(x)
+
+  deftransformp returned_from_block(x) do
+    Nx.block(%Nx.Block.Phase{}, [x], {x, x}, fn _, x ->
+      y = Nx.add(x, 1)
+      {y, Nx.exp(y)}
+    end)
+  end
+
   defp record(fun, args) do
     RecordingBackend.reset()
 
@@ -223,6 +257,35 @@ defmodule Nx.Defn.DonationTest do
 
       assert flags_of(recorded, :exp) == [[false], [false]]
       assert_all_close(result, Nx.tensor([:math.exp(:math.exp(0.0))]))
+    end
+
+    test "a value returned by the function is not donatable" do
+      {{y, _}, recorded} = record(&returned/1, [Nx.tensor([1.0, 2.0])])
+
+      assert flags_of(recorded, :exp) == [[false]]
+      assert Nx.to_flat_list(y) == [2.0, 3.0]
+    end
+
+    test "a value returned by a while body is not donatable" do
+      {{a, _}, recorded} = record(&while_returned/1, [Nx.tensor([1.0, 2.0])])
+
+      assert flags_of(recorded, :exp) == [[false], [false]]
+      assert Nx.to_flat_list(a) == [3.0, 4.0]
+    end
+
+    test "a value returned twice by a while body is not donatable" do
+      {{b, a}, recorded} = record(&while_duplicated/1, [Nx.tensor([1.0, 2.0])])
+
+      assert flags_of(recorded, :multiply) == [[false, false]]
+      assert Nx.to_flat_list(b) == [6.0, 8.0]
+      assert Nx.to_flat_list(a) == [4.0, 5.0]
+    end
+
+    test "a value returned by a block body is not donatable" do
+      {{y, _}, recorded} = record(&block_returned/1, [Nx.tensor([1.0, 2.0])])
+
+      assert flags_of(recorded, :exp) == [[false]]
+      assert Nx.to_flat_list(y) == [2.0, 3.0]
     end
 
     test "values seen by hooks are not donatable" do
