@@ -106,17 +106,19 @@ defmodule Nx.Defn.Evaluator do
     {expr, Enum.reverse(output), cache, aliased_ids}
   end
 
-  # Collects the ids whose buffer may still be reachable through another
-  # node's result. Branches of a cond, the initial value of a while, and the
-  # inputs of io_call, runtime_call and block can return or keep their input
-  # under a different id, so the use count of the original id undercounts the
-  # references to its buffer.
+  # Collects the ids whose buffer may be read after the last use counted for
+  # them. The values returned by the function, a while body or a block body are
+  # still needed after their last use in the graph. Branches of a cond, the
+  # initial value of a while, and the inputs of io_call, runtime_call and block
+  # can return or keep their input under a different id, so the use count of the
+  # original id undercounts the references to its buffer.
   #
   # This is a separate pass because `init_compute_cache/2` builds one cache per
   # scope, and the cond clause above splits and merges those caches by id. The
   # aliased ids are global to all scopes, so keeping them in a cache would need
   # a new kind of entry that this merging has to skip.
-  defp aliased_ids(expr), do: expr |> collect_aliased({%{}, %{}}) |> elem(1)
+  defp aliased_ids(expr),
+    do: expr |> collect_aliased({%{}, add_leaf_ids(expr, %{})}) |> elem(1)
 
   defp collect_aliased(composite, acc) do
     Composite.reduce(composite, acc, &collect_aliased_node/2)
@@ -154,13 +156,14 @@ defmodule Nx.Defn.Evaluator do
     Enum.reduce([last | clause_bodies], aliased, &add_leaf_ids/2)
   end
 
-  defp add_aliased(:while, [initial | _], aliased), do: add_leaf_ids(initial, aliased)
+  defp add_aliased(:while, [initial, _arg, _pred, body], aliased),
+    do: add_leaf_ids(body, add_leaf_ids(initial, aliased))
 
   defp add_aliased(op, [tensor_expr | _], aliased) when op in [:io_call, :runtime_call],
     do: add_leaf_ids(tensor_expr, aliased)
 
-  defp add_aliased(:block, [_struct, in_args | _], aliased),
-    do: Enum.reduce(in_args, aliased, &add_leaf_ids/2)
+  defp add_aliased(:block, [_struct, in_args, body, _callback], aliased),
+    do: Enum.reduce([body | in_args], aliased, &add_leaf_ids/2)
 
   defp add_aliased(_op, _args, aliased), do: aliased
 

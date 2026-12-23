@@ -162,14 +162,6 @@ mps_linalg_conjugate =
     []
   end
 
-# On MPS, eigh of close eigenvalues raises "Tensor has been deallocated".
-mps_eigh =
-  if device_is_mps do
-    [{"Nx.LinAlg.eigh/2", "orthonormal eigenvectors when eigenvalues are close"}]
-  else
-    []
-  end
-
 # MPS index_put does not support complex or s64.
 mps_index_put =
   if device_is_mps do
@@ -274,7 +266,7 @@ conformance_exclude =
       mps_all_close_f64 ++
       mps_conjugate ++
       mps_linalg_conjugate ++
-      mps_eigh ++ mps_index_put ++ cpu_round ++ x86_non_finite_to_integer
+      mps_index_put ++ cpu_round ++ x86_non_finite_to_integer
   )
 
 ExUnit.start(
