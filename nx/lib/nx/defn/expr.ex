@@ -930,6 +930,207 @@ defmodule Nx.Defn.Expr do
     end
   end
 
+  @doc false
+  # Gives every operation that reads the result of a recompute_checkpoint
+  # block its own copy of the block. A copy reads its inputs through a
+  # barrier shared with the other operands of the operation, and the
+  # operation reads those operands from the barrier too. A compiler then
+  # cannot merge two copies, and cannot run a copy before the operation that
+  # reads it could run.
+  def expand_recompute_checkpoints(output) do
+    # Every compilation goes through here, and most expressions have no
+    # recompute_checkpoint. Looking for one first only reads the expression,
+    # where expanding rebuilds every node.
+    case find_recompute_checkpoint(output, {false, %{}}) do
+      {true, _seen} ->
+        {output, _cache} = Composite.traverse(output, %{}, &expand/2)
+        output
+
+      {false, _seen} ->
+        output
+    end
+  end
+
+  # Walks every term a node holds, whatever the operation, so the bodies of
+  # control flow and of blocks are covered too. The accumulator is whether a
+  # recompute_checkpoint was found and the nodes seen so far.
+  defp find_recompute_checkpoint(_term, {true, _seen} = acc), do: acc
+
+  defp find_recompute_checkpoint(%T{data: %Expr{id: id, op: op, args: args}}, {false, seen}) do
+    cond do
+      is_map_key(seen, id) -> {false, seen}
+      op == :block and match?([%Nx.Block.RecomputeCheckpoint{} | _], args) -> {true, seen}
+      true -> find_recompute_checkpoint(args, {false, Map.put(seen, id, true)})
+    end
+  end
+
+  defp find_recompute_checkpoint([head | tail], acc),
+    do: find_recompute_checkpoint(tail, find_recompute_checkpoint(head, acc))
+
+  defp find_recompute_checkpoint(tuple, acc) when is_tuple(tuple),
+    do: find_recompute_checkpoint(Tuple.to_list(tuple), acc)
+
+  defp find_recompute_checkpoint(%T{}, acc), do: acc
+
+  # A container other than a tuple.
+  defp find_recompute_checkpoint(map, acc) when is_map(map),
+    do: find_recompute_checkpoint(Map.values(map), acc)
+
+  defp find_recompute_checkpoint(_term, acc), do: acc
+
+  defp expand(%T{data: %Expr{id: id}} = expr, cache) do
+    case cache do
+      %{^id => data} ->
+        {%{expr | data: data}, cache}
+
+      %{} ->
+        {expanded, cache} = expand_node(expr, cache)
+        {expanded, Map.put(cache, id, expanded.data)}
+    end
+  end
+
+  # The branches of a cond and the body of a function are their own regions,
+  # so what they read is not an operand of the node.
+  defp expand_node(%T{data: %Expr{op: :cond, args: [clauses, last]}} = expr, cache) do
+    {clauses, cache} =
+      Enum.map_reduce(clauses, cache, fn {pred, body}, cache ->
+        {pred, cache} = expand(pred, cache)
+        {body, cache} = Composite.traverse(body, cache, &expand/2)
+        {{pred, body}, cache}
+      end)
+
+    {last, cache} = Composite.traverse(last, cache, &expand/2)
+    {put_in(expr.data.args, [clauses, last]), cache}
+  end
+
+  defp expand_node(%T{data: %Expr{op: :fun, args: [args, body, mfa]}} = expr, cache) do
+    {body, cache} = Composite.traverse(body, cache, &expand/2)
+    {put_in(expr.data.args, [args, body, mfa]), cache}
+  end
+
+  defp expand_node(expr, cache) do
+    {expr, cache} = expand_body(expr, cache)
+    {recomputed, plain} = expr |> scope_operands() |> Enum.split_with(&recompute_checkpoint?/1)
+    {expanded, cache} = Enum.map_reduce(plain, cache, &expand/2)
+
+    {copies, expanded, cache} =
+      Enum.reduce(recomputed, {[], expanded, cache}, fn operand, {copies, ties, cache} ->
+        {copy, ties, cache} = copy_recompute_checkpoint(operand, ties, cache)
+        {[copy | copies], ties, cache}
+      end)
+
+    replacements = Enum.zip(recomputed, Enum.reverse(copies)) ++ Enum.zip(plain, expanded)
+    {replace_operands(expr, replacements), cache}
+  end
+
+  defp expand_body(%T{data: %Expr{op: :while, args: [initial, arg, pred, body]}} = expr, cache) do
+    {pred, cache} = expand(pred, cache)
+    {body, cache} = Composite.traverse(body, cache, &expand/2)
+    {put_in(expr.data.args, [initial, arg, pred, body]), cache}
+  end
+
+  defp expand_body(%T{data: %Expr{op: :block, args: [struct, in_args, body, fun]}} = expr, cache) do
+    {body, cache} = Composite.traverse(body, cache, &expand/2)
+    {put_in(expr.data.args, [struct, in_args, body, fun]), cache}
+  end
+
+  defp expand_body(expr, cache), do: {expr, cache}
+
+  # Copies a recompute_checkpoint block for one operation. `ties` are the
+  # other operands of that operation. Returns the copy and the ties as they
+  # come out of the barrier.
+  defp copy_recompute_checkpoint(
+         %T{data: %Expr{op: :elem, args: [tuple, index]}} = expr,
+         ties,
+         cache
+       ) do
+    {tuple, ties, cache} = copy_recompute_checkpoint(tuple, ties, cache)
+    {%{expr | data: %{expr.data | id: id(), args: [tuple, index]}}, ties, cache}
+  end
+
+  defp copy_recompute_checkpoint(%T{data: %Expr{op: :block}} = expr, ties, cache) do
+    {expr, cache} = expand_body(expr, cache)
+    inputs = scope_operands(expr)
+    {recomputed, plain} = Enum.split_with(inputs, &recompute_checkpoint?/1)
+    {expanded, cache} = Enum.map_reduce(plain, cache, &expand/2)
+
+    # An input that is a recompute_checkpoint block is copied too, tied to
+    # the same operands and to the other inputs of this block.
+    {copies, tied, cache} =
+      Enum.reduce(recomputed, {[], ties ++ expanded, cache}, fn input, {copies, tied, cache} ->
+        {copy, tied, cache} = copy_recompute_checkpoint(input, tied, cache)
+        {[copy | copies], tied, cache}
+      end)
+
+    {ties, expanded} = Enum.split(tied, length(ties))
+    current = Enum.reverse(copies) ++ expanded
+    {current, ties} = (current ++ ties) |> barrier() |> Enum.split(length(current))
+
+    copy = replace_operands(expr, Enum.zip(recomputed ++ plain, current))
+    {put_in(copy.data.id, id()), ties, cache}
+  end
+
+  defp recompute_checkpoint?(%T{
+         data: %Expr{op: :block, args: [%Nx.Block.RecomputeCheckpoint{} | _]}
+       }),
+       do: true
+
+  defp recompute_checkpoint?(%T{data: %Expr{op: :elem, args: [tuple, _index]}}),
+    do: recompute_checkpoint?(tuple)
+
+  defp recompute_checkpoint?(_expr), do: false
+
+  defp scope_operands(expr) do
+    {_args, operands} =
+      Nx.Defn.Tree.apply_args(expr, :scope, [], fn
+        %T{data: %Expr{}} = arg, acc -> {arg, [arg | acc]}
+        arg, acc -> {arg, acc}
+      end)
+
+    operands |> Enum.reverse() |> Enum.uniq_by(& &1.data.id)
+  end
+
+  defp replace_operands(expr, replacements) do
+    replacements = Map.new(replacements, fn {operand, new} -> {operand.data.id, new.data} end)
+
+    {args, nil} =
+      Nx.Defn.Tree.apply_args(expr, :scope, nil, fn
+        %T{data: %Expr{id: id}} = arg, nil ->
+          {%{arg | data: Map.get(replacements, id, arg.data)}, nil}
+
+        arg, nil ->
+          {arg, nil}
+      end)
+
+    put_in(expr.data.args, args)
+  end
+
+  # Constants and tuples are left out of the barrier.
+  defp barrier(tensors) do
+    through? = fn %T{type: type, data: %Expr{op: op}} ->
+      op != :constant and not match?({:tuple, _}, type)
+    end
+
+    barriered =
+      case Enum.filter(tensors, through?) do
+        [] -> []
+        [tensor] -> [metadata(tensor, %{barrier: true})]
+        several -> several |> List.to_tuple() |> metadata(%{barrier: true}) |> Tuple.to_list()
+      end
+
+    {tensors, []} =
+      Enum.map_reduce(tensors, barriered, fn tensor, barriered ->
+        if through?.(tensor) do
+          [%T{data: data} | barriered] = barriered
+          {%{tensor | data: data}, barriered}
+        else
+          {tensor, barriered}
+        end
+      end)
+
+    tensors
+  end
+
   # Builds a block callback of the given arity from a function that receives the
   # struct and the list of arguments.
   @doc false

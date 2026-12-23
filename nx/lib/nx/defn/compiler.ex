@@ -189,6 +189,7 @@ defmodule Nx.Defn.Compiler do
       fun
       |> apply(args)
       |> Nx.Defn.Composite.traverse(&Nx.Defn.Expr.tensor/1)
+      |> Nx.Defn.Expr.expand_recompute_checkpoints()
     after
       if previous_backend do
         Process.put(Nx.Shared.backend_pdict_key(), previous_backend)
