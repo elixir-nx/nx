@@ -27,6 +27,23 @@ defmodule Torchx.DeviceTest do
     end
   end
 
+  describe "concurrency" do
+    test "runs operations from several processes at once" do
+      1..64
+      |> Task.async_stream(
+        fn i ->
+          Nx.default_backend({TB, device: @device})
+
+          for _ <- 1..200 do
+            assert Nx.to_flat_list(Nx.add(Nx.iota({3}), i)) == [i, i + 1, i + 2]
+          end
+        end,
+        timeout: :infinity
+      )
+      |> Stream.run()
+    end
+  end
+
   describe "deletion" do
     test "delete multiple times" do
       t = Nx.tensor([1, 2, 3], backend: {TB, device: @device})
