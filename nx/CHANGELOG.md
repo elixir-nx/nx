@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Enhancements
+
+  * [Nx.Defn.Expr] Compose adjacent transposes into one node at graph-build time; cancelling pairs produce no node at all
+  * [Nx.Defn.Expr] Collapse adjacent reshapes into one node at graph-build time; chains that return to the original shape produce no node at all
+
 ### Bug fixes
 
   * [Nx.Defn.Evaluator] Choose the backend for `put_slice` from the slice as well as the target, matching `Nx.put_slice/3`
