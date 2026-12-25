@@ -520,7 +520,7 @@ defmodule Torchx.Backend do
       start_indices
       |> Enum.zip(lengths)
       |> Enum.with_index(fn {start, len}, axis ->
-        min(to_number(start), elem(input_shape, axis) - len)
+        min(max(to_number(start), 0), elem(input_shape, axis) - len)
       end)
 
     Torchx.slice(t, starts, lengths, strides, donate)

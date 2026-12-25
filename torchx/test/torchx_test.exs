@@ -37,6 +37,15 @@ defmodule TorchxTest do
   end
 
   describe "slice/4" do
+    test "slice clips negative integer starts to zero" do
+      assert_equal(Nx.slice(Nx.iota({5}), [-1], [2]), Nx.tensor([0, 1]))
+    end
+
+    test "slice clips tensor starts before applying strides" do
+      result = Nx.slice(Nx.iota({5}), [Nx.tensor(-4)], [3], strides: [2])
+      assert_equal(result, Nx.tensor([0, 2]))
+    end
+
     test "out of bound indices" do
       tensor = Nx.iota({6, 5, 4})
 
