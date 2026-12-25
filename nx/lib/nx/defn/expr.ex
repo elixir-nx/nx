@@ -1207,7 +1207,19 @@ defmodule Nx.Defn.Expr do
     if c = maybe_constant(tensor) do
       constant(out, c)
     else
-      expr(out, tensor.data.context, :reshape, [tensor])
+      # Collapse a direct pair of reshapes into one.
+      # Row-major reshape is associative: reshape(reshape(x, s1), s2) = reshape(x, s2).
+      # We also collapse when the intermediate op is itself a reshape, skipping it
+      # and linking directly to its input.
+      with %T{data: %Expr{op: :reshape, args: [x]}} <- tensor do
+        if x.shape == out.shape and x.names == out.names do
+          x
+        else
+          expr(out, x.data.context, :reshape, [x])
+        end
+      else
+        _ -> expr(out, tensor.data.context, :reshape, [tensor])
+      end
     end
   end
 

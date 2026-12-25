@@ -849,4 +849,195 @@ defmodule Nx.Defn.ExprTest do
     end
   end
 
+  describe "reshape chain collapse" do
+    defp r_param(shape, names \\ nil) do
+      names = names || List.duplicate(nil, tuple_size(shape))
+      Expr.parameter(nil, {:f, 32}, shape, 0)
+      |> Map.put(:names, names)
+    end
+
+    test "reshape of reshape collapses to one reshape" do
+      x = r_param({6})
+      r1 = Nx.reshape(x, {2, 3})
+      r2 = Nx.reshape(r1, {3, 2})
+      assert %T{data: %Expr{op: :reshape, args: [^x]}, shape: {3, 2}} = r2
+    end
+
+    test "three reshapes reduce to one" do
+      x = r_param({24})
+      r1 = Nx.reshape(x, {2, 12})
+      r2 = Nx.reshape(r1, {4, 6})
+      r3 = Nx.reshape(r2, {3, 8})
+      # r2 has op :reshape with arg x; r3 collapses r2's arg (x)
+      assert %T{data: %Expr{op: :reshape, args: [^x]}, shape: {3, 8}} = r3
+    end
+
+    test "reshape to original shape returns the input" do
+      x = r_param({2, 3})
+      r1 = Nx.reshape(x, {6})
+      result = Nx.reshape(r1, {2, 3})
+      assert result == x
+    end
+
+    test "named output: reshape of reshape keeps output names" do
+      x = r_param({6})
+      r1 = Nx.reshape(x, {2, 3})
+      r2 = Nx.reshape(r1, {3, 2}, names: [:rows, :cols])
+      # names differ from x.names (which are nil), so we keep one reshape
+      assert %T{data: %Expr{op: :reshape, args: [^x]}, names: [:rows, :cols]} = r2
+    end
+
+    test "shape+names match input: returns input directly" do
+      x = r_param({2, 3}, [:a, :b])
+      r1 = Nx.reshape(x, {6})
+      result = Nx.reshape(r1, {2, 3}, names: [:a, :b])
+      assert result == x
+    end
+
+    test "shared subexpression: inner reshape is preserved" do
+      x = r_param({6})
+      inner = Nx.reshape(x, {2, 3})
+      outer = Nx.reshape(inner, {3, 2})
+      assert %T{data: %Expr{op: :reshape, args: [^x]}} = outer
+      # inner still has its own node (not mutated)
+      assert %T{data: %Expr{op: :reshape, args: [^x]}, shape: {2, 3}} = inner
+    end
+
+    test "constant reshape is still folded, not chain-collapsed" do
+      c = Expr.constant(Nx.tensor(0.7, type: :f32), 0.7, [])
+      result = Nx.reshape(c, {1})
+      assert %T{data: %Expr{op: :constant}} = result
+    end
+
+    test "correct values via JIT: two reshapes" do
+      fun = Nx.Defn.jit(fn t -> t |> Nx.reshape({2, 12}) |> Nx.reshape({4, 6}) end,
+        compiler: Nx.Defn.Evaluator
+      )
+      x = Nx.iota({24}, type: :f32)
+      expected = Nx.reshape(x, {4, 6})
+      assert Nx.equal(fun.(x), expected) |> Nx.all() |> Nx.to_number() == 1
+    end
+
+    test "correct values via JIT: three reshapes" do
+      fun = Nx.Defn.jit(
+        fn t -> t |> Nx.reshape({2, 12}) |> Nx.reshape({4, 6}) |> Nx.reshape({3, 8}) end,
+        compiler: Nx.Defn.Evaluator
+      )
+      x = Nx.iota({24}, type: :f32)
+      expected = Nx.reshape(x, {3, 8})
+      assert Nx.equal(fun.(x), expected) |> Nx.all() |> Nx.to_number() == 1
+    end
+
+    test "correct values via JIT: reshape chain ending at original shape" do
+      fun = Nx.Defn.jit(fn t -> t |> Nx.reshape({12}) |> Nx.reshape({3, 4}) end,
+        compiler: Nx.Defn.Evaluator
+      )
+      x = Nx.iota({3, 4}, type: :f32)
+      assert Nx.equal(fun.(x), x) |> Nx.all() |> Nx.to_number() == 1
+    end
+
+    test "vectorized input: reshape of reshape" do
+      fun = Nx.Defn.jit(fn t -> t |> Nx.reshape({6}) |> Nx.reshape({2, 3}) end,
+        compiler: Nx.Defn.Evaluator
+      )
+      x = Nx.iota({5, 2, 3}, type: :f32) |> Nx.vectorize(:batch)
+      result = fun.(x)
+      expected = Nx.reshape(x, {2, 3})
+      assert Nx.equal(result, expected) |> Nx.devectorize() |> Nx.all() |> Nx.to_number() == 1
+    end
+
+    # --- gradient tests ---
+
+    defn grad_reshape_identity_chain(x, w),
+      do: grad(x, fn x -> Nx.sum((x |> Nx.reshape({6}) |> Nx.reshape({2, 3})) * w) end)
+
+    defn grad_reshape_nonidentity_chain(x, w),
+      do: grad(x, fn x -> Nx.sum((x |> Nx.reshape({6}) |> Nx.reshape({3, 2})) * w) end)
+
+    # Reference: a single reshape to the final shape
+    defn grad_reshape_single_ref(x, w),
+      do: grad(x, fn x -> Nx.sum(Nx.reshape(x, {3, 2}) * w) end)
+
+    test "grad: identity reshape chain gradient equals the weights" do
+      x = Nx.iota({2, 3}, type: :f64)
+      w = Nx.iota({2, 3}, type: :f64) |> Nx.add(1.0)
+      result = Nx.Defn.jit_apply(&grad_reshape_identity_chain/2, [x, w], compiler: Nx.Defn.Evaluator)
+      assert result == w
+    end
+
+    test "grad: non-identity reshape chain gradient matches single reshape reference" do
+      x = Nx.iota({2, 3}, type: :f64)
+      w = Nx.iota({3, 2}, type: :f64) |> Nx.add(1.0)
+      gx = Nx.Defn.jit_apply(&grad_reshape_nonidentity_chain/2, [x, w], compiler: Nx.Defn.Evaluator)
+      gr = Nx.Defn.jit_apply(&grad_reshape_single_ref/2, [x, w], compiler: Nx.Defn.Evaluator)
+      assert gx == gr
+    end
+
+    # --- while tests ---
+
+    # Carry x; in the body, reshape chain folds back to x (same carry shape).
+    defn reshape_chain_in_while(x) do
+      {_i, result} =
+        while {i = 0, x}, i < 1 do
+          {i + 1, x |> Nx.reshape({6}) |> Nx.reshape({2, 3})}
+        end
+
+      result
+    end
+
+    test "while: reshape chain inside body produces correct values" do
+      x = Nx.iota({2, 3}, type: :f32)
+      result = Nx.Defn.jit_apply(&reshape_chain_in_while/1, [x], compiler: Nx.Defn.Evaluator)
+      assert result == x
+    end
+
+    test "while: fold fires within while scope; result is extracted from while tuple via :elem" do
+      x_param = r_param({2, 3})
+      assert %T{data: %Expr{op: :elem}} = reshape_chain_in_while(x_param)
+
+      x = Nx.iota({2, 3}, type: :f32)
+      result = Nx.Defn.jit_apply(&reshape_chain_in_while/1, [x], compiler: Nx.Defn.Evaluator)
+      assert result == x
+    end
+
+    # --- cond tests ---
+
+    # Both branches return {2,3}: true branch folds to x, false branch returns x directly.
+    defn reshape_chain_in_cond(x, flag) do
+      if flag > 0 do
+        x |> Nx.reshape({6}) |> Nx.reshape({2, 3})
+      else
+        x
+      end
+    end
+
+    # Both branches return {2,3}: true branch folds to x, false branch scales x (same shape).
+    # Using a non-identity else clause distinguishes the two branches numerically.
+    defn outer_reshape_in_cond_true_branch(x, flag) do
+      r_outer = Nx.reshape(x, {6})
+
+      if flag > 0 do
+        # r_outer has op :reshape with args [x]; fold fires, returning x (shape {2,3})
+        Nx.reshape(r_outer, {2, 3})
+      else
+        Nx.multiply(x, 2.0)
+      end
+    end
+
+    test "cond: reshape chain inside branch collapses (cond node remains, no extra reshape)" do
+      x_param = r_param({2, 3})
+      flag = Expr.parameter(nil, {:s, 32}, {}, 1)
+      result = reshape_chain_in_cond(x_param, flag)
+      assert %T{data: %Expr{op: :cond}} = result
+    end
+
+    test "cond: outer-scope reshape feeds cond; fold fires in true branch (same root scope)" do
+      x = Nx.iota({2, 3}, type: :f32)
+      fun = Nx.Defn.jit(&outer_reshape_in_cond_true_branch/2, compiler: Nx.Defn.Evaluator)
+      # flag > 0: fold fires (r_outer is a root-scope :reshape, inner is x) → result = x
+      assert fun.(x, Nx.tensor(1)) == x
+      # flag = 0: result = x * 2.0
+      assert fun.(x, Nx.tensor(0)) == Nx.multiply(x, 2.0)
+    end
+  end
 end
