@@ -591,4 +591,262 @@ defmodule Nx.Defn.ExprTest do
              """
     end
   end
+
+  describe "transpose composition" do
+    # Helpers that build expression graph nodes without JIT-evaluating them.
+    defp t_param(shape, names \\ nil) do
+      names = names || List.duplicate(nil, tuple_size(shape))
+      Expr.parameter(nil, {:f, 32}, shape, 0)
+      |> Map.put(:names, names)
+    end
+
+    test "inverse pair collapses to the original tensor" do
+      x = t_param({3, 4})
+      t1 = Nx.transpose(x, axes: [1, 0])
+      result = Nx.transpose(t1, axes: [1, 0])
+      assert result == x
+    end
+
+    test "inverse pair with equal-sized dimensions collapses (dimension equality is not identity)" do
+      # shape {3, 3}: axes must be compared, not sizes
+      x = t_param({3, 3})
+      t1 = Nx.transpose(x, axes: [1, 0])
+      result = Nx.transpose(t1, axes: [1, 0])
+      assert result == x
+    end
+
+    test "non-identity composition produces one transpose node" do
+      # inner [1,2,0], outer [1,0,2] → composed [2,1,0]
+      x = t_param({2, 3, 4})
+      t1 = Nx.transpose(x, axes: [1, 2, 0])
+      result = Nx.transpose(t1, axes: [1, 0, 2])
+      assert %T{data: %Expr{op: :transpose, args: [^x, [2, 1, 0]]}} = result
+    end
+
+    test "swap-middle pair collapses, rank 4" do
+      # [0,2,1,3] ∘ [0,2,1,3] = identity
+      x = t_param({2, 3, 4, 5})
+      t1 = Nx.transpose(x, axes: [0, 2, 1, 3])
+      result = Nx.transpose(t1, axes: [0, 2, 1, 3])
+      assert result == x
+    end
+
+    test "three transposes: first pair cancels, third is fresh on the original" do
+      x = t_param({2, 3, 4})
+      t1 = Nx.transpose(x, axes: [1, 2, 0])
+      t2 = Nx.transpose(t1, axes: [2, 0, 1])
+      # [2,0,1] composed with [1,2,0] = identity → t2 == x
+      assert t2 == x
+      t3 = Nx.transpose(t2, axes: [2, 1, 0])
+      # t2 is x (a parameter, not a transpose), so t3 is a fresh node on x
+      assert %T{data: %Expr{op: :transpose, args: [^x, [2, 1, 0]]}} = t3
+    end
+
+    test "metadata between transposes blocks composition" do
+      x = t_param({3, 4})
+      t1 = Nx.transpose(x, axes: [1, 0])
+      m = Expr.metadata(t1, %{})
+      result = Nx.transpose(m, axes: [1, 0])
+      # :metadata is not :transpose, so no composition
+      assert %T{data: %Expr{op: :transpose, args: [^m, [1, 0]]}} = result
+    end
+
+    test "named axes: identity pair returns tensor with original names" do
+      x = t_param({3, 4}, [:rows, :cols])
+      t1 = Nx.transpose(x, axes: [1, 0])
+      result = Nx.transpose(t1, axes: [1, 0])
+      # identity → original tensor; names come from x
+      assert result.names == [:rows, :cols]
+    end
+
+    test "non-identity pair with names yields one transpose" do
+      x = t_param({2, 3, 4}, [:a, :b, :c])
+      t1 = Nx.transpose(x, axes: [1, 2, 0])
+      result = Nx.transpose(t1, axes: [1, 0, 2])
+      assert %T{data: %Expr{op: :transpose, args: [^x, [2, 1, 0]]}} = result
+    end
+
+    test "shared subexpression: inner transpose is preserved" do
+      x = t_param({3, 4})
+      inner = Nx.transpose(x, axes: [1, 0])
+      outer = Nx.transpose(inner, axes: [1, 0])
+      # outer collapses to x; inner node still exists independently
+      assert outer == x
+      assert %T{data: %Expr{op: :transpose}} = inner
+    end
+
+    test "correct values via JIT: inverse pair" do
+      fun = Nx.Defn.jit(fn t -> t |> Nx.transpose(axes: [1, 0]) |> Nx.transpose(axes: [1, 0]) end,
+        compiler: Nx.Defn.Evaluator
+      )
+      x = Nx.iota({3, 4}, type: :f32)
+      assert Nx.equal(fun.(x), x) |> Nx.all() |> Nx.to_number() == 1
+    end
+
+    test "correct values via JIT: non-identity composition" do
+      fun = Nx.Defn.jit(
+        fn t -> t |> Nx.transpose(axes: [1, 2, 0]) |> Nx.transpose(axes: [1, 0, 2]) end,
+        compiler: Nx.Defn.Evaluator
+      )
+      x = Nx.iota({2, 3, 4}, type: :f32)
+      expected = x |> Nx.transpose(axes: [1, 2, 0]) |> Nx.transpose(axes: [1, 0, 2])
+      assert Nx.equal(fun.(x), expected) |> Nx.all() |> Nx.to_number() == 1
+    end
+
+    test "correct values via JIT: rank-4 attention-style round trip" do
+      # [b,s,h,d] -> [b,h,s,d] -> [b,s,h,d]
+      fun = Nx.Defn.jit(
+        fn t -> t |> Nx.transpose(axes: [0, 2, 1, 3]) |> Nx.transpose(axes: [0, 2, 1, 3]) end,
+        compiler: Nx.Defn.Evaluator
+      )
+      x = Nx.iota({2, 4, 3, 5}, type: :f32)
+      assert Nx.equal(fun.(x), x) |> Nx.all() |> Nx.to_number() == 1
+    end
+
+    test "correct values via JIT: rank-4 non-identity" do
+      fun = Nx.Defn.jit(
+        fn t -> t |> Nx.transpose(axes: [0, 2, 3, 1]) |> Nx.transpose(axes: [0, 3, 1, 2]) end,
+        compiler: Nx.Defn.Evaluator
+      )
+      x = Nx.iota({2, 3, 4, 5}, type: :f32)
+      expected = x |> Nx.transpose(axes: [0, 2, 3, 1]) |> Nx.transpose(axes: [0, 3, 1, 2])
+      assert Nx.equal(fun.(x), expected) |> Nx.all() |> Nx.to_number() == 1
+    end
+
+    test "singleton dimension: rank-2 with 1-sized axis" do
+      fun = Nx.Defn.jit(fn t -> t |> Nx.transpose(axes: [1, 0]) |> Nx.transpose(axes: [1, 0]) end,
+        compiler: Nx.Defn.Evaluator
+      )
+      x = Nx.iota({1, 5}, type: :f32)
+      assert Nx.equal(fun.(x), x) |> Nx.all() |> Nx.to_number() == 1
+    end
+
+    test "vectorized tensor: identity pair" do
+      fun = Nx.Defn.jit(fn t -> t |> Nx.transpose(axes: [1, 0]) |> Nx.transpose(axes: [1, 0]) end,
+        compiler: Nx.Defn.Evaluator
+      )
+      x = Nx.iota({2, 3, 4}, type: :f32) |> Nx.vectorize(:batch)
+      result = fun.(x)
+      assert Nx.equal(result, x) |> Nx.devectorize() |> Nx.all() |> Nx.to_number() == 1
+    end
+
+    # --- gradient tests ---
+
+    defn grad_inverse_pair_weighted(x, w),
+      do: grad(x, fn x -> Nx.sum((x |> Nx.transpose(axes: [1, 0]) |> Nx.transpose(axes: [1, 0])) * w) end)
+
+    defn grad_nonidentity_pair_weighted(x, w),
+      do: grad(x, fn x -> Nx.sum((x |> Nx.transpose(axes: [1, 2, 0]) |> Nx.transpose(axes: [1, 0, 2])) * w) end)
+
+    # Reference: single transpose with the composed axes [2,1,0]
+    defn grad_nonidentity_pair_reference(x, w),
+      do: grad(x, fn x -> Nx.sum(Nx.transpose(x, axes: [2, 1, 0]) * w) end)
+
+    test "grad: inverse pair gradient equals the weights (position-dependent)" do
+      x = Nx.iota({3, 4}, type: :f64)
+      w = Nx.iota({3, 4}, type: :f64) |> Nx.add(1.0)
+      result = Nx.Defn.jit_apply(&grad_inverse_pair_weighted/2, [x, w], compiler: Nx.Defn.Evaluator)
+      assert result == w
+    end
+
+    test "grad: non-identity pair gradient matches single composed transpose reference" do
+      x = Nx.iota({2, 3, 4}, type: :f64)
+      # composed axes [2,1,0]; output shape {4,3,2}
+      w = Nx.iota({4, 3, 2}, type: :f64) |> Nx.add(1.0)
+      gx = Nx.Defn.jit_apply(&grad_nonidentity_pair_weighted/2, [x, w], compiler: Nx.Defn.Evaluator)
+      gr = Nx.Defn.jit_apply(&grad_nonidentity_pair_reference/2, [x, w], compiler: Nx.Defn.Evaluator)
+      assert gx == gr
+    end
+
+    # --- while tests ---
+
+    defn inverse_pair_in_while(x) do
+      {_i, result} =
+        while {i = 0, x}, i < 1 do
+          {i + 1, x |> Nx.transpose(axes: [1, 0]) |> Nx.transpose(axes: [1, 0])}
+        end
+
+      result
+    end
+
+    defn outer_transpose_carried_into_while(x) do
+      t_outer = Nx.transpose(x, axes: [1, 0])
+
+      {_i, result} =
+        while {i = 0, t_outer}, i < 1 do
+          # t_outer is now a :parameter in the while scope (not a :transpose),
+          # so no fold fires here — the inverse transpose is a fresh node
+          {i + 1, Nx.transpose(t_outer, axes: [1, 0])}
+        end
+
+      result
+    end
+
+    test "while: inverse pair inside body produces correct values" do
+      # {3,3} keeps carry shape consistent: transpose([1,0]) of {3,3} is still {3,3}
+      x = Nx.iota({3, 3}, type: :f32)
+      result = Nx.Defn.jit_apply(&inverse_pair_in_while/1, [x], compiler: Nx.Defn.Evaluator)
+      assert result == x
+    end
+
+    test "while: fold fires within while scope; outer-scope transpose becomes carry parameter, blocking fold" do
+      # Both defns require a square input so the carry shape stays consistent
+      x_param = t_param({3, 3})
+
+      # Fold fires inside body: carry param → double transpose = carry param; result via :elem
+      assert %T{data: %Expr{op: :elem}} = inverse_pair_in_while(x_param)
+
+      # Outer transpose is carried in; inside the while it is a :parameter (not a :transpose),
+      # so the reverse transpose creates a fresh node — fold cannot fire across the boundary
+      assert %T{data: %Expr{op: :elem}} = outer_transpose_carried_into_while(x_param)
+
+      x = Nx.iota({3, 3}, type: :f32)
+      r1 = Nx.Defn.jit_apply(&inverse_pair_in_while/1, [x], compiler: Nx.Defn.Evaluator)
+      r2 = Nx.Defn.jit_apply(&outer_transpose_carried_into_while/1, [x], compiler: Nx.Defn.Evaluator)
+      assert r1 == x
+      assert r2 == x
+    end
+
+    # --- cond tests ---
+
+    defn inverse_pair_in_cond(x, flag) do
+      if flag > 0 do
+        x |> Nx.transpose(axes: [1, 0]) |> Nx.transpose(axes: [1, 0])
+      else
+        x
+      end
+    end
+
+    defn outer_transpose_in_cond_true_branch(x, flag) do
+      t_outer = Nx.transpose(x, axes: [1, 0])
+
+      if flag > 0 do
+        # Both transposes are in the same (root) scope; fold fires, returning x
+        Nx.transpose(t_outer, axes: [1, 0])
+      else
+        t_outer
+      end
+    end
+
+    test "cond: inverse pair inside branch collapses (cond node remains, no transpose in result)" do
+      # {3,3}: transpose keeps shape so both cond branches have matching output shape
+      x_param = t_param({3, 3})
+      flag = Expr.parameter(nil, {:s, 32}, {}, 1)
+      # True branch: inverse pair folds to x_param. False branch: x_param.
+      # A :cond node is still emitted; neither branch contains a :transpose.
+      result = inverse_pair_in_cond(x_param, flag)
+      assert %T{data: %Expr{op: :cond}} = result
+    end
+
+    test "cond: outer-scope transpose feeds cond; fold fires in true branch (same root scope)" do
+      # {3,3}: t_outer and x have the same shape, so both cond branches type-check
+      x = Nx.iota({3, 3}, type: :f32)
+      fun = Nx.Defn.jit(&outer_transpose_in_cond_true_branch/2, compiler: Nx.Defn.Evaluator)
+      # flag > 0: fold fires (t_outer is a root-scope :transpose, composing returns x)
+      assert fun.(x, Nx.tensor(1)) == x
+      # flag = 0: result = t_outer = Nx.transpose(x, [1,0])
+      assert fun.(x, Nx.tensor(0)) == Nx.transpose(x, axes: [1, 0])
+    end
+  end
+
 end

@@ -1238,7 +1238,31 @@ defmodule Nx.Defn.Expr do
   @impl true
   def transpose(out, tensor, axes) do
     tensor = to_expr(tensor)
-    expr(out, tensor.data.context, :transpose, [tensor, axes])
+
+    # Compose a direct pair of transposes into one node.
+    #
+    # We only look through a direct :transpose parent. Any other op — in
+    # particular :metadata (hooks, stop_grad, custom_grad) — sits between the
+    # two nodes and blocks the match by design.
+    #
+    # Context check: within any control-flow scope (while body, cond branch)
+    # all ops share the same scope context. Cross-scope captures inside while
+    # are caught and rejected by while/2 itself, so two adjacent transposes
+    # always share a context. No explicit check is needed here, mirroring the
+    # squeeze and broadcast rewrites.
+    with %T{data: %Expr{op: :transpose, args: [inner, inner_axes]}} <- tensor do
+      composed = Enum.map(axes, &Enum.at(inner_axes, &1))
+      identity = Enum.to_list(0..(length(axes) - 1)//1)
+
+      if composed == identity and inner.shape == out.shape and
+           inner.type == out.type and inner.names == out.names do
+        inner
+      else
+        expr(out, inner.data.context, :transpose, [inner, composed])
+      end
+    else
+      _ -> expr(out, tensor.data.context, :transpose, [tensor, axes])
+    end
   end
 
   @impl true
