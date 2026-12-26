@@ -2310,9 +2310,7 @@ defmodule Nx.LinAlg do
 
   deftransformp least_squares_impl(a, b, opts) do
     type = Nx.Type.to_floating(a.type)
-
-    # The names of A may clash with the vectorized axes of b.
-    a = a |> Nx.as_type(type) |> Nx.rename([nil, nil])
+    a = Nx.as_type(a, type)
 
     case opts[:eps] do
       # The options of a block cannot be tensors.

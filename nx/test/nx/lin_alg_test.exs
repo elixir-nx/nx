@@ -626,11 +626,13 @@ defmodule Nx.LinAlgTest do
       assert_all_close(Nx.devectorize(db, keep_names: false), Nx.stack(expected))
     end
 
-    test "accepts names of A that match the vectorized axes of b" do
+    test "raises when names of A match the vectorized axes of b" do
       a = Nx.tensor([[1.0, 2], [3, 4], [5, 7]], names: [:i, :j])
-      b = Nx.tensor([[1.0, 2, 3], [2, 4, 6]])
-      x = Nx.LinAlg.least_squares(a, Nx.vectorize(b, :i))
-      assert_all_close(x, Nx.tensor([[-1 / 14, 0.5], [-1 / 7, 1]]) |> Nx.vectorize(:i))
+      b = Nx.vectorize(Nx.tensor([[1.0, 2, 3], [2, 4, 6]]), :i)
+
+      assert_raise ArgumentError, ~r/cannot use name :i for new vectorized axes/, fn ->
+        Nx.LinAlg.least_squares(a, b)
+      end
     end
 
     test "differentiates vectorized inputs computed by other operations" do
