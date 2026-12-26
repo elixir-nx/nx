@@ -1154,7 +1154,9 @@ defmodule Nx.LinAlg do
   Calculates the Moore-Penrose inverse, or the pseudoinverse, of a matrix.
 
   ## Options
-    * `:eps` - Rounding error threshold used to assume values as 0. Defaults to `1.0e-10`
+    * `:eps` - Rounding error threshold used to assume values as 0. Defaults to `1.0e-10`.
+      If `nil`, singular values at or below
+      `max(m, n) * machine_epsilon * largest_singular_value` are assumed as 0 instead.
 
   ## Examples
 
@@ -1209,7 +1211,13 @@ defmodule Nx.LinAlg do
   defn pinv(tensor, opts \\ []) do
     opts = keyword!(opts, eps: 1.0e-10)
 
-    if Nx.all(Nx.abs(tensor) <= opts[:eps]) do
+    threshold =
+      case opts[:eps] do
+        nil -> 0
+        eps -> eps
+      end
+
+    if Nx.all(Nx.abs(tensor) <= threshold) do
       pinv_zero(tensor)
     else
       pinv_non_zero(tensor, opts)
@@ -1253,7 +1261,18 @@ defmodule Nx.LinAlg do
         v = adjoint(vt)
         ut = adjoint(u)
 
-        s_idx = Nx.abs(s) < opts[:eps]
+        s_idx =
+          case opts[:eps] do
+            nil ->
+              size = Kernel.max(Nx.axis_size(tensor, -2), Nx.axis_size(tensor, -1))
+              s_max = Nx.reduce_max(s, axes: [-1], keep_axes: true)
+              s <= size * Nx.Constants.epsilon(Nx.type(s)) * s_max
+
+            # An eps that underflows the type still discards zero singular values.
+            eps ->
+              Nx.abs(s) < eps or s == 0
+          end
+
         adjusted_s = Nx.select(s_idx, 1, s)
 
         s_inv_matrix = Nx.select(s_idx, 0, 1 / adjusted_s)
