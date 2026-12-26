@@ -298,12 +298,7 @@ defmodule Nx.Shared do
     do: [
       exp: {"exponential", quote(do: Complex.exp(var!(x))), "$$exp(z) = e^z$$"},
       expm1:
-        {"exponential minus one",
-         quote do
-           var!(x)
-           |> Complex.exp()
-           |> Complex.subtract(1)
-         end, "$$expm1(z) = e^z - 1$$"},
+        {"exponential minus one", quote(do: Complex.expm1(var!(x))), "$$expm1(z) = e^z - 1$$"},
       log:
         {"natural log", quote(do: Complex.log(var!(x))),
          ~S"""
@@ -312,8 +307,7 @@ defmodule Nx.Shared do
          $$log(z) = ln(r) + i\theta,\quad\text{if }z = re^{i\theta} \in \Complex$$
          """},
       log1p:
-        {"natural log plus one", quote(do: Complex.log(Complex.add(var!(x), 1))),
-         "$$log1p(z) = log(z + 1)$$"},
+        {"natural log plus one", quote(do: Complex.log1p(var!(x))), "$$log1p(z) = log(z + 1)$$"},
       sigmoid:
         {"sigmoid",
          quote do
