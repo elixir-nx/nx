@@ -30,7 +30,11 @@ defmodule Nx.Shape do
     dim = :erlang.element(pos, shape)
 
     cond do
-      is_integer(dim) and (dim > 0 or (dim == 0 and kind == :shape)) ->
+      is_integer(dim) and (dim > 0 or (dim == 0 and kind in [:shape, :template])) ->
+        validate!(shape, pos - 1, kind)
+
+      is_struct(dim, Nx.Dim) and kind == :template ->
+        Nx.Dim.validate!(dim)
         validate!(shape, pos - 1, kind)
 
       is_struct(dim, Nx.Tensor) ->
@@ -70,15 +74,15 @@ defmodule Nx.Shape do
     shape
     |> Tuple.to_list()
     |> Enum.zip_with(names, fn
-      number, nil ->
-        Inspect.Algebra.concat([open, Integer.to_string(number), close])
+      dim, nil ->
+        Inspect.Algebra.concat([open, to_string(dim), close])
 
-      number, name ->
+      dim, name ->
         Inspect.Algebra.concat([
           open,
           Atom.to_string(name),
           ": ",
-          Integer.to_string(number),
+          to_string(dim),
           close
         ])
     end)
@@ -950,7 +954,15 @@ defmodule Nx.Shape do
 
       _ ->
         Enum.reduce(count_up(r, 0) -- axes, 1, fn target_axis, update_axis ->
-          if elem(updates_shape, update_axis) > elem(target_shape, target_axis) do
+          target_dim = elem(target_shape, target_axis)
+          update_dim = elem(updates_shape, update_axis)
+
+          if is_struct(target_dim, Nx.Dim) or is_struct(update_dim, Nx.Dim) do
+            raise ArgumentError,
+                  "indexed update does not support symbolic dimensions in shape #{inspect(target_shape)}"
+          end
+
+          if update_dim > target_dim do
             raise ArgumentError,
                   "axis (#{update_axis}) of updates (#{inspect(updates_shape)}) must be less than " <>
                     "or equal to the axis (#{target_axis}) of #{inspect(target_shape)})"
@@ -1215,7 +1227,14 @@ defmodule Nx.Shape do
       |> Enum.drop(offset)
       |> Enum.with_index()
 
-    for {1, i} <- axes, do: i
+    for {dim, i} <- axes do
+      if is_struct(dim, Nx.Dim) do
+        raise ArgumentError, "cannot infer squeeze axes for symbolic shape #{inspect(shape)}"
+      end
+
+      if dim == 1, do: i
+    end
+    |> Enum.reject(&is_nil/1)
   end
 
   @doc """
@@ -1272,6 +1291,11 @@ defmodule Nx.Shape do
             "stride at axis #{pos} must be greater than or equal to 1, got: #{inspect(s)}"
     end
 
+    if is_struct(dim, Nx.Dim) do
+      raise ArgumentError,
+            "slice does not support symbolic dimension #{inspect(dim)} at axis #{pos}"
+    end
+
     if len > dim do
       raise ArgumentError,
             "length at axis #{pos} must be less than or equal to axis size of #{dim} " <>
@@ -1326,6 +1350,11 @@ defmodule Nx.Shape do
       names ->
         {shape, names}
     end
+  end
+
+  defp do_put_slice([s | _], _, [slice | _], _, _, _)
+       when is_struct(s, Nx.Dim) or is_struct(slice, Nx.Dim) do
+    raise ArgumentError, "put_slice does not support symbolic dimensions"
   end
 
   defp do_put_slice([s | _], _, [slice | _], _, _, _) when slice > s do
@@ -1520,6 +1549,11 @@ defmodule Nx.Shape do
     ** (ArgumentError) expected shape of rank 2 to be given, got shape of rank: 3
   """
   def validate_diag_offset!(shape, offset)
+
+  def validate_diag_offset!({len, breadth}, _offset)
+      when is_struct(len, Nx.Dim) or is_struct(breadth, Nx.Dim) do
+    raise ArgumentError, "diagonal offset does not support symbolic dimensions"
+  end
 
   def validate_diag_offset!({len, breadth}, offset) do
     cond do
@@ -1966,6 +2000,10 @@ defmodule Nx.Shape do
     {put_rows_and_columns.(m1, n1), put_rows_and_columns.(m2, n2)}
   end
 
+  def qr({m, n}, _opts) when is_struct(m, Nx.Dim) or is_struct(n, Nx.Dim) do
+    raise ArgumentError, "qr does not support symbolic dimensions in shape #{inspect({m, n})}"
+  end
+
   def qr({m, n}, opts) do
     mode = opts[:mode]
 
@@ -2017,6 +2055,11 @@ defmodule Nx.Shape do
   def svd(shape, opts) when tuple_size(shape) > 1 do
     rank = tuple_size(shape)
     {m, n} = {elem(shape, rank - 2), elem(shape, rank - 1)}
+
+    if is_struct(m, Nx.Dim) or is_struct(n, Nx.Dim) do
+      raise ArgumentError, "svd does not support symbolic dimensions in shape #{inspect(shape)}"
+    end
+
     {unchanged_shape, _} = Tuple.to_list(shape) |> Enum.split(-2)
     k = min(m, n)
 
@@ -2221,6 +2264,11 @@ defmodule Nx.Shape do
       tuple ->
         rank = tuple_size(tuple)
         last_axis = elem(tuple, rank - 1)
+
+        if is_struct(last_axis, Nx.Dim) do
+          raise ArgumentError,
+                "top_k does not support symbolic dimension #{inspect(last_axis)} on the last axis"
+        end
 
         if last_axis < k do
           raise ArgumentError,

@@ -61,6 +61,20 @@ defmodule Nx.Defn.Evaluator do
   end
 
   @impl true
+  def __compile_dynamic__(key, vars, fun, _dims, opts) do
+    fn args_list, bindings ->
+      concrete_vars =
+        Enum.map(vars, fn var ->
+          Composite.traverse(var, fn %Nx.Tensor{shape: shape} = t ->
+            %{t | shape: Nx.Dim.resolve_shape(shape, bindings)}
+          end)
+        end)
+
+      __jit__(key, concrete_vars, fun, args_list, opts)
+    end
+  end
+
+  @impl true
   def __compile__(_key, vars, fun, opts) do
     hooks = Keyword.get(opts, :hooks, %{})
 
