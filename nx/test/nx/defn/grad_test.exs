@@ -3069,6 +3069,64 @@ defmodule Nx.Defn.GradTest do
       )
     end
 
+    defn svd_composed_s_grad(t, opts \\ []) do
+      grad(t, fn x ->
+        {_u, s, _vt} = Nx.LinAlg.svd(Nx.multiply(x, 2), opts)
+        Nx.sum(Nx.exp(s) + Nx.sin(s))
+      end)
+    end
+
+    test "grad with only singular values consumed is finite when they are repeated" do
+      assert_all_close(svd_s_only_grad(Nx.eye(2)), Nx.eye(2))
+
+      # The gradient of a sum of f(s) is u . diag(f'(s)) . vt
+      rotation = Nx.tensor([[0.6, -0.8], [0.8, 0.6]], type: :f64)
+      expected = Nx.multiply(rotation, 2 * (:math.exp(2) + :math.cos(2)))
+      assert_all_close(svd_composed_s_grad(rotation), expected)
+
+      zeros = Nx.broadcast(Nx.tensor(0.0, type: :f64), {2, 1})
+      tall = Nx.concatenate([rotation, Nx.transpose(zeros)])
+      tall_expected = Nx.concatenate([expected, Nx.transpose(zeros)])
+
+      for opts <- [[full_matrices?: true], [full_matrices?: false]] do
+        assert_all_close(svd_composed_s_grad(tall, opts), tall_expected)
+
+        assert_all_close(
+          svd_composed_s_grad(Nx.transpose(tall), opts),
+          Nx.transpose(tall_expected)
+        )
+      end
+    end
+
+    test "grad with only singular values consumed handles repeated values in a batch" do
+      t = Nx.tensor([[[1.0, 0.0], [0.0, 1.0]], [[3.0, 0.0], [1.0, 2.0]]])
+      expected = Nx.stack([svd_composed_s_grad(t[0]), svd_composed_s_grad(t[1])])
+
+      assert_all_close(svd_composed_s_grad(t), expected)
+
+      vectorized = svd_composed_s_grad(Nx.vectorize(t, :batch))
+      assert_all_close(Nx.devectorize(vectorized, keep_names: false), expected)
+    end
+
+    test "grad of the nuclear norm is finite for repeated and zero singular values" do
+      nuclear_grad = &Nx.Defn.grad(&1, fn t -> Nx.LinAlg.norm(t, ord: :nuclear) end)
+
+      assert_all_close(nuclear_grad.(Nx.eye(3)), Nx.eye(3))
+      assert_all_close(nuclear_grad.(Nx.broadcast(1.0, {2, 2})), Nx.broadcast(0.5, {2, 2}))
+    end
+
+    test "grad through singular vectors is NaN when singular values are repeated" do
+      # log(1) = 0, so the cotangents of u and vt are zero even though both are used.
+      # The gradient of the sum of log(a) at the identity is a matrix of ones.
+      grad =
+        Nx.Defn.grad(Nx.eye(2), fn t ->
+          {u, s, vt} = Nx.LinAlg.svd(t)
+          u |> Nx.multiply(Nx.log(s)) |> Nx.dot(vt) |> Nx.sum()
+        end)
+
+      assert Nx.to_number(Nx.all(Nx.is_nan(grad))) == 1
+    end
+
     defn svd_thin_sum_grad(t) do
       grad(t, fn x ->
         {u, s, vt} = Nx.LinAlg.svd(x, full_matrices?: false)

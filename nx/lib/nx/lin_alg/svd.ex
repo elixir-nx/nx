@@ -392,6 +392,16 @@ defmodule Nx.LinAlg.SVD do
     [dispatch_svd_grad({u, s_input, vt}, input, g)]
   end
 
+  # Singular vectors: the VJP divides by the gaps between singular values and by
+  # the singular values, so it is NaN when they are repeated or zero. Repeated
+  # values are not masked: U diag(s) Vᴴ and U diag(1 / s) Vᴴ can have the same
+  # cotangents at A = I and opposite gradients, so any finite value would be wrong
+  # for one of them.
+  #
+  # Singular values only: those divisions cancel out. The unused outputs are
+  # recognized by their constant cotangents, and not by comparing values at runtime,
+  # because the cotangent of a singular vector in use can also evaluate to zero.
+  #
   # Tall / square: https://j-towns.github.io/papers/svd-derivative.pdf
   # Wide: SVD(Aᴴ) swaps U and V, so reuse the tall VJP and adjoint da.
   deftransformp dispatch_svd_grad({u, s_input, vt}, input, {du, ds, dvt}) do
@@ -399,18 +409,37 @@ defmodule Nx.LinAlg.SVD do
     m = elem(Nx.shape(input), rank - 2)
     n = elem(Nx.shape(input), rank - 1)
 
-    if m < n do
-      da_h =
-        svd_grad_tall(
-          {Nx.LinAlg.adjoint(vt), s_input, Nx.LinAlg.adjoint(u)},
-          Nx.LinAlg.adjoint(input),
-          {Nx.LinAlg.adjoint(dvt), ds, Nx.LinAlg.adjoint(du)}
-        )
+    cond do
+      zero_constant?(du) and zero_constant?(dvt) ->
+        svd_grad_singular_values(u, vt, ds)
 
-      Nx.LinAlg.adjoint(da_h)
-    else
-      svd_grad_tall({u, s_input, vt}, input, {du, ds, dvt})
+      m < n ->
+        da_h =
+          svd_grad_tall(
+            {Nx.LinAlg.adjoint(vt), s_input, Nx.LinAlg.adjoint(u)},
+            Nx.LinAlg.adjoint(input),
+            {Nx.LinAlg.adjoint(dvt), ds, Nx.LinAlg.adjoint(du)}
+          )
+
+        Nx.LinAlg.adjoint(da_h)
+
+      true ->
+        svd_grad_tall({u, s_input, vt}, input, {du, ds, dvt})
     end
+  end
+
+  deftransformp zero_constant?(t) do
+    match?(%Nx.Tensor{data: %Nx.Defn.Expr{op: :constant, args: [value]}} when value == 0, t)
+  end
+
+  defnp svd_grad_singular_values(u, vt, ds) do
+    k = Nx.axis_size(ds, -1)
+    batch_axes = batch_axes(u)
+
+    u = slice_last_matrix(u, Nx.axis_size(u, -2), k)
+    vt = slice_last_matrix(vt, k, Nx.axis_size(vt, -1))
+
+    Nx.dot(u * Nx.new_axis(ds, -2), [-1], batch_axes, vt, [-2], batch_axes)
   end
 
   defnp svd_grad_tall({u, s_input, vt}, input, {du, ds, dvt}) do
