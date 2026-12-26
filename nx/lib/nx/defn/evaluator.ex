@@ -109,9 +109,10 @@ defmodule Nx.Defn.Evaluator do
   # Collects the ids whose buffer may be read after the last use counted for
   # them. The values returned by the function, a while body or a block body are
   # still needed after their last use in the graph. Branches of a cond, the
-  # initial value of a while, and the inputs of io_call, runtime_call and block
-  # can return or keep their input under a different id, so the use count of the
-  # original id undercounts the references to its buffer.
+  # initial value of a while, the inputs of io_call, runtime_call and block, and
+  # the tuple read by elem (such as a tuple given to stop_grad) can return or
+  # keep their input under a different id, so the use count of the original id
+  # undercounts the references to its buffer.
   #
   # This is a separate pass because `init_compute_cache/2` builds one cache per
   # scope, and the cond clause above splits and merges those caches by id. The
@@ -164,6 +165,8 @@ defmodule Nx.Defn.Evaluator do
 
   defp add_aliased(:block, [_struct, in_args, body, _callback], aliased),
     do: Enum.reduce([body | in_args], aliased, &add_leaf_ids/2)
+
+  defp add_aliased(:elem, [tuple, _index], aliased), do: add_leaf_ids(tuple, aliased)
 
   defp add_aliased(_op, _args, aliased), do: aliased
 

@@ -72,6 +72,12 @@ defmodule Nx.Defn.DonationTest do
     {Nx.multiply(b, 2), Nx.add(a, 1)}
   end
 
+  defn tuple_element(x) do
+    y = Nx.add(x, 1)
+    {s, _} = stop_grad({y, Nx.exp(x)})
+    Nx.subtract(Nx.subtract(Nx.exp(s), Nx.negate(y)), s)
+  end
+
   defn block_returned(x), do: returned_from_block(x)
 
   deftransformp returned_from_block(x) do
@@ -286,6 +292,13 @@ defmodule Nx.Defn.DonationTest do
 
       assert flags_of(recorded, :exp) == [[false]]
       assert Nx.to_flat_list(y) == [2.0, 3.0]
+    end
+
+    test "a value read through a tuple element is not donatable" do
+      {result, recorded} = record(&tuple_element/1, [Nx.tensor([1.0, 2.0])])
+
+      assert flags_of(recorded, :negate) == [[false]]
+      assert_all_close(result, Nx.exp(Nx.tensor([2.0, 3.0])))
     end
 
     test "values seen by hooks are not donatable" do
