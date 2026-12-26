@@ -1131,6 +1131,9 @@ defmodule Nx.Conformance.ShapeTest do
 
       # every pair is agreed on, but together they form a cycle
       assert order.([[:x, :y], [:y, :z], [:z, :x]]) == [:x, :y, :z]
+
+      # w appears first, but it has to come after z, which is in the cycle
+      assert order.([[:w], [:x, :y], [:y, :z], [:z, :x], [:z, :w]]) == [:x, :y, :z, :w]
     end
 
     @tag :vectorized

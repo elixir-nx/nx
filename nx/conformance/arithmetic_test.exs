@@ -962,6 +962,18 @@ defmodule Nx.Conformance.ArithmeticTest do
       )
     end
 
+    # Rotating three axes is not its own inverse, unlike swapping two.
+    @tag :vectorized
+    test "vectorized [x, y, z] and [y, z, x]" do
+      left = Nx.broadcast(0, {2, 2, 2}) |> Nx.vectorize([:x, :y, :z])
+      right = Nx.iota({2, 2, 2}) |> Nx.vectorize([:y, :z, :x])
+
+      assert_equal(
+        Nx.add(left, right),
+        Nx.tensor([[[0, 2], [4, 6]], [[1, 3], [5, 7]]]) |> Nx.vectorize([:x, :y, :z])
+      )
+    end
+
     # left[z][x] is 10000 * z + 1000 * x and right[z][y][x] is 100 * z + 10 * y + x.
     @tag :vectorized
     test "vectorized [z, x] and [z, y, x] give [z, y, x] for both argument orders" do

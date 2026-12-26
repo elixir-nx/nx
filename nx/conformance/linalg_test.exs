@@ -693,13 +693,42 @@ defmodule Nx.Conformance.LinalgTest do
       b = Nx.tensor([[[1, 2], [2, 4]], [[3, 4], [4, 8]], [[5, 6], [6, 12]]])
       b = Nx.vectorize(b, [:y, :x])
 
-      assert_all_close(
-        Nx.LinAlg.least_squares(a, b),
+      expected =
         Nx.tensor([
           [[1.0, 2.0], [3.0, 4.0], [5.0, 6.0]],
           [[1.0, 1.0], [2.0, 2.0], [3.0, 3.0]]
         ])
+        |> Nx.vectorize([:x, :y])
+
+      for opts <- [[], [eps: 0.01]] do
+        assert_all_close(Nx.LinAlg.least_squares(a, b, opts), expected, atol: 1.0e-5)
+      end
+    end
+
+    # A tensor eps does not go through the block.
+    @tag :vectorized
+    @tag :f32
+    @tag :jit
+    test "compiled with a tensor eps and the axis of the matrix last" do
+      least_squares = Nx.Defn.jit(fn a, b, eps -> Nx.LinAlg.least_squares(a, b, eps: eps) end)
+      a = Nx.tensor([[[1, 0], [0, 1]], [[2, 0], [0, 4]]]) |> Nx.vectorize(:x)
+      b = Nx.tensor([[[1, 2], [2, 4]], [[3, 4], [4, 8]]]) |> Nx.vectorize([:y, :x])
+
+      assert_all_close(
+        least_squares.(a, b, 0.01),
+        Nx.tensor([[[1.0, 2.0], [3.0, 4.0]], [[1.0, 1.0], [2.0, 2.0]]])
         |> Nx.vectorize([:x, :y]),
+        atol: 1.0e-5
+      )
+
+      b = Nx.tensor([4, 8])
+      # The second eps for each matrix is above some of its singular values.
+      eps = Nx.tensor([[0.01, 0.01], [2.0, 3.0]]) |> Nx.vectorize([:e, :x])
+
+      assert_all_close(
+        least_squares.(a, b, eps),
+        Nx.tensor([[[4.0, 8.0], [0.0, 0.0]], [[2.0, 2.0], [0.0, 2.0]]])
+        |> Nx.vectorize([:x, :e]),
         atol: 1.0e-5
       )
     end

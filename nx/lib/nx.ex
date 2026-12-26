@@ -5451,8 +5451,8 @@ defmodule Nx do
   The resulting tensors all have the same vectorized axes in the same order.
   If one axis comes before another in every input that has both, it also comes
   before it in the result. That is why `:y` comes first in the example above.
-  Otherwise, axes are ordered by first appearance in the input list, and inputs
-  with a different order are transposed.
+  When more than one axis can come next, the one that appears first in the input
+  list does. Inputs with a different order are transposed.
 
   The example below has no input with both axes, so the order of the list is used.
 
@@ -5908,16 +5908,30 @@ defmodule Nx do
 
   # An axis comes after another if it does so in every input that has both, which
   # avoids transposing inputs that agree with each other. Order of appearance decides
-  # between the other pairs. It also breaks cycles such as [x, y], [y, z], [z, x].
+  # between the axes that can come next. In a cycle such as [x, y], [y, z], [z, x], any
+  # of its axes can come next, but the axes that must follow the cycle cannot.
   defp order_vectorized_axes([], _input_orders), do: []
 
   defp order_vectorized_axes(names, input_orders) do
     next =
-      Enum.find(names, hd(names), fn name ->
-        not Enum.any?(names, &always_before?(&1, name, input_orders))
+      Enum.find(names, fn name ->
+        name
+        |> preceding_axes(names, input_orders, [])
+        |> Enum.all?(&(name in preceding_axes(&1, names, input_orders, [])))
       end)
 
     [next | order_vectorized_axes(List.delete(names, next), input_orders)]
+  end
+
+  # Includes indirect predecessors: x precedes z given [x, y] and [y, z].
+  defp preceding_axes(name, names, input_orders, acc) do
+    Enum.reduce(names, acc, fn other, acc ->
+      if other not in acc and always_before?(other, name, input_orders) do
+        preceding_axes(other, names, input_orders, [other | acc])
+      else
+        acc
+      end
+    end)
   end
 
   defp always_before?(left, right, input_orders) do

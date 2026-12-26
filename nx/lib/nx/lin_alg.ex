@@ -2315,7 +2315,9 @@ defmodule Nx.LinAlg do
     case opts[:eps] do
       # The options of a block cannot be tensors.
       %T{} = eps ->
+        eps = Nx.move_vectorized_axes_to_front(eps, Keyword.keys(a.vectorized_axes))
         [a, eps] = Nx.broadcast_vectors([a, eps])
+        b = Nx.move_vectorized_axes_to_front(Nx.to_tensor(b), Keyword.keys(a.vectorized_axes))
         Nx.LinAlg.LeastSquares.least_squares(a, b, eps: eps)
 
       eps ->
