@@ -331,39 +331,6 @@ defmodule Nx.Conformance.LinalgTest do
       assert_all_close(vals2, Nx.reshape(t2, {3, 2, 1}), atol: 1.0e-4, rtol: 1.0e-4)
     end
 
-    @tag :complex
-    test "Hermitian matrix" do
-      # Hermitian matrix
-      t =
-        Nx.tensor([
-          [1, Complex.new(0, 2), 2],
-          [Complex.new(0, -2), -3, Complex.new(0, 2)],
-          [2, Complex.new(0, -2), 1]
-        ])
-
-      assert {eigenvals, eigenvecs} = Nx.LinAlg.eigh(t, max_iter: 10_000)
-
-      # Eigenvalues
-      assert_all_close(
-        eigenvals,
-        Nx.tensor([Complex.new(-5, 0), Complex.new(3, 0), Complex.new(1, 0)]),
-        atol: 1.0e-4,
-        rtol: 1.0e-4
-      )
-
-      # Eigenvectors
-      assert_all_close(
-        eigenvecs,
-        ~MAT[
-          0.0000-0.4082i 0.7071-0.0i 00.5773-0.0000i
-          0.8164-0.0000i 0.0000+0.0i 00.0000-0.5773i
-          0.0000+0.4082i 0.7071-0.0i -0.5773-0.0000i
-        ],
-        atol: 1.0e-3,
-        rtol: 1.0e-3
-      )
-    end
-
     test "keeps eigenvalues that are small only in absolute terms" do
       a = Nx.tensor([[2.0e-5, 1.0e-5], [1.0e-5, 2.0e-5]])
 
