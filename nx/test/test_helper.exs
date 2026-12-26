@@ -14,7 +14,10 @@ Nx.Testing.conformance([
   {"Nx.sinh/1", "named tensor", ulps: 1},
   {"Nx.tan/1", "named tensor", ulps: 1},
   {"Nx.tan/1", "scalar", ulps: 1},
-  {"Nx.acosh/1", "complex values", ulps: 1}
+  {"Nx.acosh/1", "complex values", ulps: 1},
+  # The expected values are correctly rounded; Complex can be one ulp away.
+  {"Nx.expm1/1", "near zero or one", ulps: 1},
+  {"Nx.log1p/1", "near zero or one", ulps: 1}
 ])
 
 ExUnit.start(assert_receive_timeout: 1000)

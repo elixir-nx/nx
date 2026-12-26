@@ -1284,6 +1284,43 @@ defmodule NxTest do
     end
   end
 
+  describe "expm1/1 and log1p/1" do
+    # The lost digits are smaller than the absolute tolerance used elsewhere,
+    # so only a relative tolerance catches them.
+    test "keep full relative precision near zero" do
+      input = Nx.tensor([1.0e-10, -1.0e-10, 1.0e-5, -1.0e-5, 1.0e-3, -1.0e-3], type: :f64)
+
+      expm1 =
+        Nx.tensor(
+          [
+            1.00000000005e-10,
+            -9.999999999500001e-11,
+            1.0000050000166668e-5,
+            -9.999950000166666e-6,
+            0.0010005001667083417,
+            -0.0009995001666250085
+          ],
+          type: :f64
+        )
+
+      log1p =
+        Nx.tensor(
+          [
+            9.999999999500001e-11,
+            -1.00000000005e-10,
+            9.999950000333332e-6,
+            -1.0000050000333337e-5,
+            0.0009995003330835331,
+            -0.0010005003335835335
+          ],
+          type: :f64
+        )
+
+      assert_all_close(Nx.expm1(input), expm1, atol: 0.0, rtol: 1.0e-15)
+      assert_all_close(Nx.log1p(input), log1p, atol: 0.0, rtol: 1.0e-15)
+    end
+  end
+
   describe "concatenate/2" do
     test "middle axis" do
       t1 = Nx.iota({2, 2, 2})
