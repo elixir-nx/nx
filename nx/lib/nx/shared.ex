@@ -300,9 +300,15 @@ defmodule Nx.Shared do
       expm1:
         {"exponential minus one",
          quote do
-           var!(x)
-           |> Complex.exp()
-           |> Complex.subtract(1)
+           case var!(x) do
+             x when is_number(x) and abs(x) < 1.0e-4 ->
+               x + x * x * (0.5 + x * (1.0 / 6.0 + x / 24.0))
+
+             x ->
+               x
+               |> Complex.exp()
+               |> Complex.subtract(1)
+           end
          end, "$$expm1(z) = e^z - 1$$"},
       log:
         {"natural log", quote(do: Complex.log(var!(x))),
@@ -312,8 +318,16 @@ defmodule Nx.Shared do
          $$log(z) = ln(r) + i\theta,\quad\text{if }z = re^{i\theta} \in \Complex$$
          """},
       log1p:
-        {"natural log plus one", quote(do: Complex.log(Complex.add(var!(x), 1))),
-         "$$log1p(z) = log(z + 1)$$"},
+        {"natural log plus one",
+         quote do
+           case var!(x) do
+             x when is_number(x) and abs(x) < 1.0e-4 ->
+               x - x * x * (0.5 - x * (1.0 / 3.0 - x * 0.25))
+
+             x ->
+               Complex.log(Complex.add(x, 1))
+           end
+         end, "$$log1p(z) = log(z + 1)$$"},
       sigmoid:
         {"sigmoid",
          quote do
