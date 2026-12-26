@@ -392,16 +392,6 @@ defmodule Nx.LinAlg.SVD do
     [dispatch_svd_grad({u, s_input, vt}, input, g)]
   end
 
-  # Singular vectors: the VJP divides by the gaps between singular values and by
-  # the singular values, so it is NaN when they are repeated or zero. Repeated
-  # values are not masked: U diag(s) Vᴴ and U diag(1 / s) Vᴴ can have the same
-  # cotangents at A = I and opposite gradients, so any finite value would be wrong
-  # for one of them.
-  #
-  # Singular values only: those divisions cancel out. The unused outputs are
-  # recognized by their constant cotangents, and not by comparing values at runtime,
-  # because the cotangent of a singular vector in use can also evaluate to zero.
-  #
   # Tall / square: https://j-towns.github.io/papers/svd-derivative.pdf
   # Wide: SVD(Aᴴ) swaps U and V, so reuse the tall VJP and adjoint da.
   deftransformp dispatch_svd_grad({u, s_input, vt}, input, {du, ds, dvt}) do
@@ -409,37 +399,29 @@ defmodule Nx.LinAlg.SVD do
     m = elem(Nx.shape(input), rank - 2)
     n = elem(Nx.shape(input), rank - 1)
 
-    cond do
-      zero_constant?(du) and zero_constant?(dvt) ->
-        svd_grad_singular_values(u, vt, ds)
+    if m < n do
+      da_h =
+        svd_grad_tall(
+          {Nx.LinAlg.adjoint(vt), s_input, Nx.LinAlg.adjoint(u)},
+          Nx.LinAlg.adjoint(input),
+          {Nx.LinAlg.adjoint(dvt), ds, Nx.LinAlg.adjoint(du)}
+        )
 
-      m < n ->
-        da_h =
-          svd_grad_tall(
-            {Nx.LinAlg.adjoint(vt), s_input, Nx.LinAlg.adjoint(u)},
-            Nx.LinAlg.adjoint(input),
-            {Nx.LinAlg.adjoint(dvt), ds, Nx.LinAlg.adjoint(du)}
-          )
-
-        Nx.LinAlg.adjoint(da_h)
-
-      true ->
-        svd_grad_tall({u, s_input, vt}, input, {du, ds, dvt})
+      Nx.LinAlg.adjoint(da_h)
+    else
+      svd_grad_tall({u, s_input, vt}, input, {du, ds, dvt})
     end
   end
 
-  deftransformp zero_constant?(t) do
-    match?(%Nx.Tensor{data: %Nx.Defn.Expr{op: :constant, args: [value]}} when value == 0, t)
-  end
-
-  defnp svd_grad_singular_values(u, vt, ds) do
-    k = Nx.axis_size(ds, -1)
-    batch_axes = batch_axes(u)
-
-    u = slice_last_matrix(u, Nx.axis_size(u, -2), k)
-    vt = slice_last_matrix(vt, k, Nx.axis_size(vt, -1))
-
-    Nx.dot(u * Nx.new_axis(ds, -2), [-1], batch_axes, vt, [-2], batch_axes)
+  # Repeated and zero singular values make the denominators zero. The numerators
+  # are zero too when the singular vectors involved are unused, and then the term
+  # does not contribute. Any other division by zero is kept, so that the gradient
+  # is not finite instead of wrong: U diag(s) Vᴴ and U diag(1 / s) Vᴴ can have the
+  # same cotangents at A = I and opposite gradients. A vector in use whose cotangent
+  # evaluates to zero, as in U diag(log(s)) Vᴴ at A = I, looks unused.
+  defnp divide_unless_unused(numerator, denominator) do
+    unused = numerator == 0 and denominator == 0
+    Nx.select(unused, 0, numerator / Nx.select(unused, 1, denominator))
   end
 
   defnp svd_grad_tall({u, s_input, vt}, input, {du, ds, dvt}) do
@@ -470,26 +452,28 @@ defmodule Nx.LinAlg.SVD do
     eye_k = eye_from_vector(s_input)
 
     s_sq = s_input ** 2
-    sub = -(Nx.new_axis(s_sq, -1) - Nx.new_axis(s_sq, -2)) + eye_k
-    f = Nx.select(eye_k, 0, 1 / sub)
+    gaps = -(Nx.new_axis(s_sq, -1) - Nx.new_axis(s_sq, -2)) + eye_k
 
     s = Nx.new_axis(s_input, -1) * eye_k
-    s_inv = Nx.new_axis(1 / s_input, -1) * eye_k
     ds_matrix = eye_k * Nx.new_axis(ds, -2)
 
     ut_du = Nx.dot(Nx.LinAlg.adjoint(u), [-1], batch_axes, du, [-2], batch_axes)
 
-    ut_du_du_ut = ut_du - Nx.dot(Nx.LinAlg.adjoint(du), [-1], batch_axes, u, [-2], batch_axes)
+    # The gaps are antisymmetric, so adding the adjoint gives (Uᴴ dU - dUᴴ U) / gaps.
+    # Dividing first keeps the numerators from cancelling out when U is in use.
+    ut_du_gaps = divide_unless_unused(Nx.select(eye_k, 0, ut_du), gaps)
 
     first_component_du =
       u
-      |> Nx.dot([-1], batch_axes, f * ut_du_du_ut, [-2], batch_axes)
+      |> Nx.dot([-1], batch_axes, ut_du_gaps + Nx.LinAlg.adjoint(ut_du_gaps), [-2], batch_axes)
       |> Nx.dot([-1], batch_axes, s, [-2], batch_axes)
 
     # (I - U Uᴴ) du = du - U (Uᴴ du) — avoid materializing eye_m
     second_component_du =
-      (du - Nx.dot(u, [-1], batch_axes, ut_du, [-2], batch_axes))
-      |> Nx.dot([-1], batch_axes, s_inv, [-2], batch_axes)
+      divide_unless_unused(
+        du - Nx.dot(u, [-1], batch_axes, ut_du, [-2], batch_axes),
+        Nx.new_axis(s_input, -2)
+      )
 
     du_component =
       Nx.dot(first_component_du + second_component_du, [-1], batch_axes, vt, [-2], batch_axes)
@@ -499,17 +483,16 @@ defmodule Nx.LinAlg.SVD do
       |> Nx.dot([-1], batch_axes, ds_matrix, [-2], batch_axes)
       |> Nx.dot([-1], batch_axes, vt, [-2], batch_axes)
 
-    first_dvt_component =
-      (Nx.dot(vt, [-1], batch_axes, Nx.LinAlg.adjoint(dvt), [-2], batch_axes) -
-         Nx.dot(dvt, [-1], batch_axes, Nx.LinAlg.adjoint(vt), [-2], batch_axes)) * f
+    vt_dv = Nx.dot(vt, [-1], batch_axes, Nx.LinAlg.adjoint(dvt), [-2], batch_axes)
+    vt_dv_gaps = divide_unless_unused(Nx.select(eye_k, 0, vt_dv), gaps)
 
     first_dvt_component =
       s
-      |> Nx.dot([-1], batch_axes, first_dvt_component, [-2], batch_axes)
+      |> Nx.dot([-1], batch_axes, vt_dv_gaps + Nx.LinAlg.adjoint(vt_dv_gaps), [-2], batch_axes)
       |> Nx.dot([-1], batch_axes, vt, [-2], batch_axes)
 
     # X (I - V Vᴴ) = X - (X V) Vᴴ — avoid materializing eye_n (V = vtᴴ)
-    dvt_s_inv = Nx.dot(s_inv, [-1], batch_axes, dvt, [-2], batch_axes)
+    dvt_s_inv = divide_unless_unused(dvt, Nx.new_axis(s_input, -1))
 
     second_dvt_component =
       dvt_s_inv -
@@ -526,14 +509,14 @@ defmodule Nx.LinAlg.SVD do
       Nx.dot(u, [-1], batch_axes, first_dvt_component + second_dvt_component, [-2], batch_axes)
 
     da = du_component + ds_component + dvt_component
-    add_extra_u_term(da, u_full, du_full, u, s_inv, vt)
+    add_extra_u_term(da, u_full, du_full, u, s_input, vt)
   end
 
   # Full-matrices leftover columns U2 (tall) or V2 (wide, after adjoint swap).
   # dA += -U2 dU2ᴴ U1 S⁻¹ Vᴴ
   # Giles NA-08-01 §3: https://people.maths.ox.ac.uk/gilesm/files/NA-08-01.pdf
   # TensorFlow _SvdGrad: leftover V2 term after the thin VJP.
-  deftransformp add_extra_u_term(da, u, du, u1, s_inv, vt) do
+  deftransformp add_extra_u_term(da, u, du, u1, s, vt) do
     rank = tuple_size(Nx.shape(u))
     u_cols = elem(Nx.shape(u), rank - 1)
     k = elem(Nx.shape(u1), rank - 1)
@@ -543,14 +526,14 @@ defmodule Nx.LinAlg.SVD do
       u2 = Nx.slice_along_axis(u, k, u_cols - k, axis: -1)
       du2 = Nx.slice_along_axis(du, k, u_cols - k, axis: -1)
 
-      u2_du2h = Nx.dot(u2, [-1], ba, Nx.LinAlg.adjoint(du2), [-2], ba)
+      du2h_u1 = Nx.dot(Nx.LinAlg.adjoint(du2), [-1], ba, u1, [-2], ba)
 
-      u1_sinv_vt =
-        u1
-        |> Nx.dot([-1], ba, s_inv, [-2], ba)
+      extra =
+        u2
+        |> Nx.dot([-1], ba, divide_unless_unused(du2h_u1, Nx.new_axis(s, -2)), [-2], ba)
         |> Nx.dot([-1], ba, vt, [-2], ba)
 
-      Nx.subtract(da, Nx.dot(u2_du2h, [-1], ba, u1_sinv_vt, [-2], ba))
+      Nx.subtract(da, extra)
     else
       da
     end

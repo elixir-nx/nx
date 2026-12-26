@@ -3115,16 +3115,29 @@ defmodule Nx.Defn.GradTest do
       assert_all_close(nuclear_grad.(Nx.broadcast(1.0, {2, 2})), Nx.broadcast(0.5, {2, 2}))
     end
 
-    test "grad through singular vectors is NaN when singular values are repeated" do
-      # log(1) = 0, so the cotangents of u and vt are zero even though both are used.
-      # The gradient of the sum of log(a) at the identity is a matrix of ones.
+    test "grad through singular vectors is not finite when singular values are repeated" do
+      # The gradient of the sum of u . diag(s) . vt is a matrix of ones, which the
+      # cotangents of u, s and vt do not determine at the identity.
       grad =
         Nx.Defn.grad(Nx.eye(2), fn t ->
           {u, s, vt} = Nx.LinAlg.svd(t)
-          u |> Nx.multiply(Nx.log(s)) |> Nx.dot(vt) |> Nx.sum()
+          u |> Nx.multiply(s) |> Nx.dot(vt) |> Nx.sum()
         end)
 
-      assert Nx.to_number(Nx.all(Nx.is_nan(grad))) == 1
+      assert Nx.to_number(Nx.any(Nx.is_nan(grad) |> Nx.logical_or(Nx.is_infinity(grad)))) == 1
+    end
+
+    test "grad is finite when the repeated singular values are not in use" do
+      rotation = Nx.tensor([[0.6, -0.8, 0.0], [0.8, 0.6, 0.0], [0.0, 0.0, 1.0]], type: :f64)
+      t = Nx.dot(rotation, Nx.multiply(Nx.tensor([3.0, 1.0, 1.0], type: :f64), Nx.eye(3)))
+
+      fun = fn t ->
+        {u, s, vt} = Nx.LinAlg.svd(t)
+        # The product does not depend on the signs of the vectors
+        Nx.outer(u[[.., 0]], vt[0]) |> Nx.multiply(s[0]) |> Nx.sin()
+      end
+
+      assert Nx.Testing.check_grads(fun, [t]) == :ok
     end
 
     defn svd_thin_sum_grad(t) do

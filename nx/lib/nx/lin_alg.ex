@@ -1446,8 +1446,8 @@ defmodule Nx.LinAlg do
   ## Gradient
 
   A function that only uses `s` has a finite gradient for any input. If it
-  uses `u` or `vt`, the gradient is NaN when two singular values are equal or
-  when one of them is zero, and inaccurate when they are close to that.
+  uses `u` or `vt`, the gradient is usually not finite when two singular values
+  are equal or when one of them is zero, and inaccurate when they are close to that.
 
   ## Examples
 
