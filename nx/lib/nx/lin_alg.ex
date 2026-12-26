@@ -1158,6 +1158,9 @@ defmodule Nx.LinAlg do
       If `nil`, singular values at or below
       `max(m, n) * machine_epsilon * largest_singular_value` are assumed as 0 instead.
 
+  The gradient assumes that the set of singular values assumed as 0 stays fixed.
+  The pseudoinverse can change discontinuously at the threshold.
+
   ## Examples
 
   Scalar case:
@@ -1258,8 +1261,6 @@ defmodule Nx.LinAlg do
 
       _ ->
         {u, s, vt} = Nx.LinAlg.svd(tensor, full_matrices?: false)
-        v = adjoint(vt)
-        ut = adjoint(u)
 
         s_idx =
           case opts[:eps] do
@@ -1277,10 +1278,65 @@ defmodule Nx.LinAlg do
 
         s_inv_matrix = Nx.select(s_idx, 0, 1 / adjusted_s)
 
-        sut = Nx.new_axis(s_inv_matrix, -1) * ut
-        batch_axes = batch_axes(v)
-        Nx.dot(v, [-1], batch_axes, sut, [-2], batch_axes)
+        pinv_from_svd(tensor, u, s, s_inv_matrix, vt)
     end
+  end
+
+  # The input of custom_grad must be devectorized because its cotangent is. The
+  # vectorized axes come from s_inv too, as :eps may have some that A does not.
+  deftransformp pinv_from_svd(tensor, u, s, s_inv, vt) do
+    [%T{vectorized_axes: vectorized_axes} | _] =
+      tensors = Nx.broadcast_vectors([tensor, u, s, s_inv, vt])
+
+    [tensor, u, s, s_inv, vt] = Enum.map(tensors, &Nx.devectorize(&1, keep_names: false))
+
+    batch_axes = batch_axes(u)
+    s_inv_ut = Nx.multiply(Nx.new_axis(s_inv, -1), adjoint(u))
+
+    adjoint(vt)
+    |> Nx.dot([-1], batch_axes, s_inv_ut, [-2], batch_axes)
+    |> Nx.Defn.Kernel.custom_grad([tensor], fn g -> [pinv_grad(u, s, s_inv, vt, g)] end)
+    |> Nx.vectorize(vectorized_axes)
+  end
+
+  # The gradient of the SVD divides by the gaps between singular values, so it is
+  # NaN when they are repeated. For the pseudo-inverse those gaps cancel out, and
+  # only the ones between a kept and a discarded singular value remain, where the
+  # cutoff makes the pseudo-inverse itself discontinuous.
+  #
+  # When the discarded singular values are zero, this is the derivative in
+  # Golub and Pereyra (1973), https://doi.org/10.1137/0710036. Their formula assumes
+  # that A has the rank of its pseudo-inverse, which :eps does not guarantee, so the
+  # terms that depend on the discarded singular values are added here.
+  defnp pinv_grad(u, s, s_inv, vt, g) do
+    batch_axes = batch_axes(u)
+    v = adjoint(vt)
+    gt = adjoint(g)
+
+    ut_gt = Nx.dot(adjoint(u), [-1], batch_axes, gt, [-2], batch_axes)
+    gt_v = Nx.dot(gt, [-1], batch_axes, v, [-2], batch_axes)
+    core = Nx.dot(ut_gt, [-1], batch_axes, v, [-2], batch_axes)
+
+    # Rows are kept singular values and columns are discarded ones
+    kept_inv = Nx.new_axis(s_inv, -1)
+    discarded = Nx.new_axis(s_inv == 0, -2)
+    ratio = Nx.select(discarded, Nx.new_axis(s, -2) * kept_inv, 0)
+    mixed = Nx.select(discarded, kept_inv ** 2 / (1 - ratio ** 2), 0)
+    mixed_ratio = mixed * ratio
+
+    same_side = mixed + adjoint(mixed)
+    swapped_side = mixed_ratio + adjoint(mixed_ratio) - kept_inv * Nx.new_axis(s_inv, -2)
+    inner = same_side * core + swapped_side * adjoint(core)
+
+    # Directions outside of the columns of u and v behave as zero singular values
+    s_inv_sq = Nx.new_axis(s_inv ** 2, -2)
+    outside_u = (gt_v - Nx.dot(u, [-1], batch_axes, core, [-2], batch_axes)) * s_inv_sq
+    outside_v = ut_gt - Nx.dot(core, [-1], batch_axes, vt, [-2], batch_axes)
+
+    left = Nx.dot(u, [-1], batch_axes, inner, [-2], batch_axes) + outside_u
+
+    Nx.dot(left, [-1], batch_axes, vt, [-2], batch_axes) +
+      Nx.dot(u * s_inv_sq, [-1], batch_axes, outside_v, [-2], batch_axes)
   end
 
   @doc """

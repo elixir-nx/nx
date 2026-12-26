@@ -438,9 +438,72 @@ defmodule Nx.LinAlgTest do
       a = Nx.tensor([[1, 1], [1, 1]], type: :f16)
       assert_all_close(Nx.LinAlg.pinv(a, eps: 1.0e-15), Nx.broadcast(0.25, {2, 2}), atol: 1.0e-2)
     end
+
+    test "has a finite gradient at the identity" do
+      grad = Nx.Defn.grad(Nx.eye(2), fn a -> a |> Nx.LinAlg.pinv() |> Nx.sum() end)
+      assert_all_close(grad, Nx.broadcast(-1.0, {2, 2}))
+    end
+
+    test "differentiates matrices with repeated singular values" do
+      for {m, n} <- [{4, 4}, {5, 4}, {4, 5}],
+          {values, eps} <- [
+            {[2.0, 2.0, 1.0, 1.0], nil},
+            {[1.0, 1.0, 1.0, 1.0], 1.0e-10},
+            # Repeated values on both sides of the cutoff
+            {[3.0, 3.0, 0.4, 0.4], 0.7}
+          ] do
+        a = matrix_with_singular_values(m, n, values)
+        fun = fn a -> a |> Nx.LinAlg.pinv(eps: eps) |> Nx.sin() end
+        assert Nx.Testing.check_grads(fun, [a]) == :ok
+      end
+    end
+
+    test "differentiates matrices of constant deficient rank" do
+      left = matrix_with_singular_values(4, 2, [1.0, 1.0])
+      right = matrix_with_singular_values(2, 3, [2.0, 2.0])
+      fun = fn left, right -> left |> Nx.dot(right) |> Nx.LinAlg.pinv() |> Nx.sin() end
+      assert Nx.Testing.check_grads(fun, [left, right]) == :ok
+    end
+
+    test "differentiates each matrix of a batch" do
+      a =
+        Nx.stack([
+          matrix_with_singular_values(3, 2, [1.0, 1.0]),
+          matrix_with_singular_values(3, 2, [3.0, 0.5])
+        ])
+
+      grad = fn a, eps ->
+        Nx.Defn.grad(a, fn a -> a |> Nx.LinAlg.pinv(eps: eps) |> Nx.sin() |> Nx.sum() end)
+      end
+
+      expected = Nx.stack([grad.(a[0], 0.7), grad.(a[1], 0.7)])
+      assert_all_close(grad.(a, 0.7), expected)
+      assert_all_close(grad.(Nx.vectorize(a, :x), 0.7), Nx.vectorize(expected, :x))
+
+      # a lacks the vectorized axis of eps, so its gradient is the sum over that axis
+      eps = Nx.vectorize(Nx.tensor([0.1, 0.7], type: :f64), :eps)
+      assert_all_close(grad.(a[1], eps), Nx.add(grad.(a[1], 0.1), grad.(a[1], 0.7)))
+    end
+
+    defp matrix_with_singular_values(m, n, values) do
+      k = length(values)
+
+      {u, _} =
+        {m, k} |> Nx.iota(type: :f64) |> Nx.add(1) |> Nx.pow(2) |> Nx.sin() |> Nx.LinAlg.qr()
+
+      {v, _} =
+        {n, k} |> Nx.iota(type: :f64) |> Nx.add(1) |> Nx.pow(2) |> Nx.cos() |> Nx.LinAlg.qr()
+
+      u |> Nx.multiply(Nx.tensor(values, type: :f64)) |> Nx.dot(Nx.transpose(v))
+    end
   end
 
   describe "least_squares" do
+    test "differentiates A with repeated singular values" do
+      loss = fn a -> a |> Nx.LinAlg.least_squares(Nx.tensor([1.0, 2.0])) |> Nx.sum() end
+      assert_all_close(Nx.Defn.grad(Nx.eye(2), loss), Nx.tensor([[-1.0, -2.0], [-1.0, -2.0]]))
+    end
+
     test "uses the dimensions and precision of the matrix for the default cutoff" do
       for type <- [:f32, :f64] do
         eps = Nx.to_number(Nx.Constants.epsilon(type))
