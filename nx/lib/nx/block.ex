@@ -22,6 +22,10 @@ defmodule Nx.Block.LinAlg.Eigh do
   defstruct max_iter: 1000, eps: nil
 end
 
+defmodule Nx.Block.LinAlg.LeastSquares do
+  defstruct eps: nil
+end
+
 defmodule Nx.Block.LinAlg.SVD do
   defstruct max_iter: 100, full_matrices?: true, eps: nil
 end

@@ -423,5 +423,279 @@ defmodule Nx.LinAlgTest do
       assert Nx.shape(Nx.LinAlg.pinv(zeros)) == {3, 2, 2, 1}
       assert Nx.to_flat_list(Nx.LinAlg.pinv(zeros)) |> Enum.all?(&(&1 == 0.0))
     end
+
+    test "uses a cutoff relative to the largest singular value with eps: nil" do
+      eps = Nx.to_number(Nx.Constants.epsilon(:f32))
+      a = Nx.tensor([[1.0e-11, 0], [0, 1.0e-11 * eps]])
+      assert_all_close(Nx.LinAlg.pinv(a, eps: nil), Nx.tensor([[1.0e11, 0], [0, 0]]))
+
+      batch = Nx.stack([Nx.tensor([[1.0, 0], [0, 0.5]]), Nx.tensor([[1.0, 0], [0, eps]])])
+      expected = Nx.tensor([[[1.0, 0], [0, 2]], [[1.0, 0], [0, 0]]])
+      assert_all_close(Nx.LinAlg.pinv(batch, eps: nil), expected)
+    end
+
+    test "discards zero singular values when eps underflows the type" do
+      a = Nx.tensor([[1, 1], [1, 1]], type: :f16)
+      assert_all_close(Nx.LinAlg.pinv(a, eps: 1.0e-15), Nx.broadcast(0.25, {2, 2}), atol: 1.0e-2)
+    end
+  end
+
+  describe "least_squares" do
+    test "uses the dimensions and precision of the matrix for the default cutoff" do
+      for type <- [:f32, :f64] do
+        eps = Nx.to_number(Nx.Constants.epsilon(type))
+        a = Nx.tensor([[1, 0], [0, 3 * eps]], type: type)
+        b = Nx.tensor([1, 3 * eps], type: type)
+        assert_all_close(Nx.LinAlg.least_squares(a, b), Nx.tensor([1, 1], type: type))
+
+        tall = Nx.stack([a[0], a[1], Nx.tensor([0, 0], type: type)])
+        rhs = Nx.tensor([1, 3 * eps, 0], type: type)
+        assert_all_close(Nx.LinAlg.least_squares(tall, rhs), Nx.tensor([1, 0], type: type))
+      end
+    end
+
+    test "preserves the absolute cutoff when eps is given" do
+      scale = :math.pow(2, -51)
+      a = Nx.multiply(Nx.eye(2), scale)
+      b = Nx.multiply(Nx.tensor([1.0, 2]), scale)
+      assert_equal(Nx.LinAlg.least_squares(a, b, eps: 1.0e-15), Nx.tensor([0.0, 0]))
+
+      a = Nx.tensor([[1.0, 0], [0, 0.5]])
+      b = Nx.tensor([1.0, 0.5])
+      assert_all_close(Nx.LinAlg.least_squares(a, b, eps: 0.5), Nx.tensor([1.0, 1]))
+    end
+
+    test "treats a nil eps as the default" do
+      a = Nx.tensor([[1.0, 1], [2, 2]])
+      b = Nx.tensor([1.0, 2])
+      assert_equal(Nx.LinAlg.least_squares(a, b, eps: nil), Nx.LinAlg.least_squares(a, b))
+    end
+
+    test "accepts a tensor eps" do
+      a = Nx.tensor([[1.0, 0.2], [0.1, 0.3]])
+      b = Nx.tensor([1.0, 2.0])
+      fun = fn a, b, eps -> Nx.LinAlg.least_squares(a, b, eps: eps) end
+
+      for eps <- [0.1, 0.5] do
+        assert_equal(Nx.Defn.jit_apply(fun, [a, b, eps]), fun.(a, b, eps))
+      end
+
+      eps = Nx.vectorize(Nx.tensor([0.1, 0.5]), :eps)
+      expected = Nx.stack([fun.(a, b, 0.1), fun.(a, b, 0.5)])
+      assert_equal(fun.(a, b, eps), Nx.vectorize(expected, :eps))
+
+      a = Nx.vectorize(Nx.tensor([[[1.0, 0], [0, 1]], [[2, 0], [0, 2]]]), :x)
+      b = Nx.vectorize(Nx.tensor([[1.0, 1], [2, 2], [4, 4]]), :y)
+      assert_equal(fun.(a, b, Nx.tensor(0.1)), Nx.LinAlg.least_squares(a, b, eps: 0.1))
+    end
+
+    test "discards zero singular values with eps: 0" do
+      a = Nx.tensor([[1.0, 1], [1, 1]])
+
+      assert_all_close(
+        Nx.LinAlg.least_squares(a, Nx.tensor([1, 1]), eps: 0),
+        Nx.tensor([0.5, 0.5])
+      )
+    end
+
+    test "uses an absolute default for low-precision types" do
+      b = Nx.tensor([1, 1])
+
+      for type <- [:f16, :bf16] do
+        a = Nx.tensor([[1, 1], [1, 1]], type: type)
+        assert_all_close(Nx.LinAlg.least_squares(a, b), Nx.tensor([0.5, 0.5]), atol: 1.0e-2)
+      end
+
+      a = Nx.multiply(Nx.eye(2, type: :bf16), 1.0e-16)
+      assert_equal(Nx.LinAlg.least_squares(a, b), Nx.tensor([0.0, 0.0]))
+    end
+
+    test "does not overflow when the solution fits the type" do
+      a = Nx.tensor([[0.01], [0.01]], type: :f16)
+      b = Nx.tensor([500, -499], type: :f16)
+      assert_all_close(Nx.LinAlg.least_squares(a, b), Nx.tensor([50.0]), atol: 0.1)
+
+      a = Nx.tensor([[100, 0], [0, 1]], type: :f16)
+      b = Nx.tensor([100, 10000], type: :f16)
+      assert_all_close(Nx.LinAlg.least_squares(a, b), Nx.tensor([1, 10000]), rtol: 1.0e-2)
+    end
+
+    test "differentiates the solution with an explicit eps" do
+      # The second singular value is about 0.27.
+      a = Nx.tensor([[1.0, 0.2], [0.1, 0.3]], type: :f64)
+      b = Nx.tensor([1.0, 2.0], type: :f64)
+      fun = fn a, b -> a |> Nx.LinAlg.least_squares(b, eps: 0.5) |> Nx.sin() |> Nx.sum() end
+      assert Nx.Testing.check_grads(fun, [a, b]) == :ok
+    end
+
+    test "chooses the minimum-norm solution independently for each vectorized matrix" do
+      scale = :math.pow(2, -51)
+      a = Nx.tensor([[1.0, 1], [2, 2]])
+
+      matrices =
+        Nx.stack([Nx.eye(2), Nx.multiply(a, scale), Nx.multiply(a, 0)]) |> Nx.vectorize(:i)
+
+      b = Nx.tensor([1.0, 2])
+      rhs = Nx.stack([b, Nx.multiply(b, scale), b]) |> Nx.vectorize(:i)
+      x = Nx.LinAlg.least_squares(matrices, rhs)
+      assert_all_close(x, Nx.tensor([[1.0, 2], [0.5, 0.5], [0, 0]]) |> Nx.vectorize(:i))
+    end
+
+    test "factorizes A once per matrix when only b is vectorized" do
+      a = Nx.iota({6, 3}, type: :f32) |> Nx.sin()
+      b = Nx.iota({4, 6}, type: :f32) |> Nx.cos() |> Nx.vectorize(:j)
+
+      expr = Nx.Defn.debug_expr(&Nx.LinAlg.least_squares/2).(a, b)
+      %Nx.Tensor{data: %Nx.Defn.Expr{op: op, args: args}} = expr
+      assert op == :block
+      [_, [a_arg, b_arg] | _] = args
+      assert a_arg.shape == {6, 3}
+      assert b_arg.shape == {4, 6}
+
+      x = Nx.LinAlg.least_squares(a, b)
+      expected = for j <- 0..3, do: Nx.LinAlg.least_squares(a, Nx.devectorize(b)[j])
+      assert_all_close(x, Nx.stack(expected) |> Nx.vectorize(:j))
+    end
+
+    test "differentiates A and b with different vectorized axes" do
+      a =
+        Nx.tensor(
+          [
+            [[2.0, -1.0, 0.5], [0.3, 1.2, -0.7], [1.0, 0.0, 2.0], [-0.5, 0.8, 0.1]],
+            [[1.0, 0.5, 0.0], [0.2, -1.0, 0.4], [0.0, 0.3, 1.5], [0.7, 0.1, -0.2]]
+          ],
+          type: :f64
+        )
+        |> Nx.vectorize(:i)
+
+      b = Nx.tensor([[1.0, -2.0, 0.5, 3.0], [0.5, 1.0, -1.0, 2.0]], type: :f64)
+      b = Nx.vectorize(b, :j)
+      fun = fn a, b -> a |> Nx.LinAlg.least_squares(b) |> Nx.sin() |> Nx.sum() end
+      assert Nx.Testing.check_grads(fun, [a, b]) == :ok
+    end
+
+    test "differentiates A broadcast from a vectorized axis of size 1" do
+      a = Nx.tensor([[[2.0, -1.0], [0.3, 1.2], [1.0, 0.0]]], type: :f64) |> Nx.vectorize(:i)
+      b = Nx.tensor([[1.0, -2.0, 0.5], [0.5, 1.0, -1.0]], type: :f64) |> Nx.vectorize(:i)
+      loss = fn {a, b} -> a |> Nx.LinAlg.least_squares(b) |> Nx.sin() |> Nx.sum() end
+      {da, db} = Nx.Defn.grad({a, b}, loss)
+
+      matrix = Nx.devectorize(a)[0]
+      grads = for j <- 0..1, do: Nx.Defn.grad({matrix, Nx.devectorize(b)[j]}, loss)
+      expected = grads |> Enum.map(&elem(&1, 0)) |> Enum.reduce(&Nx.add/2)
+      assert_all_close(Nx.devectorize(da)[0], expected)
+      assert_all_close(db, grads |> Enum.map(&elem(&1, 1)) |> Nx.stack() |> Nx.vectorize(:i))
+    end
+
+    test "differentiates the gradient of a batch per matrix" do
+      a = Nx.tensor([[[2, 1], [0, 1], [1, 0]], [[1, 2], [2, 5], [3, 6]]], type: :f64)
+      b = Nx.tensor([1.0, 2.0, 3.5], type: :f64)
+
+      second = fn a ->
+        Nx.Defn.grad(a, fn a ->
+          a
+          |> Nx.Defn.grad(fn a -> a |> Nx.LinAlg.least_squares(b) |> Nx.sin() |> Nx.sum() end)
+          |> Nx.pow(2)
+          |> Nx.sum()
+        end)
+      end
+
+      batch = second.(Nx.vectorize(a, :x))
+      assert batch.vectorized_axes == [x: 2]
+
+      assert_all_close(
+        Nx.devectorize(batch, keep_names: false),
+        Nx.stack([second.(a[0]), second.(a[1])]),
+        atol: 1.0e-12
+      )
+    end
+
+    test "differentiates A when a broadcast axis comes before one it owns" do
+      a =
+        Nx.tensor([[[2.0, -1.0], [0.3, 1.2], [1.0, 0.0]], [[1.0, 0.5], [0.2, -1.0], [0.0, 0.3]]])
+
+      b = Nx.iota({3, 2, 3}, type: :f32) |> Nx.sin()
+      loss = fn {a, b} -> a |> Nx.LinAlg.least_squares(b) |> Nx.sin() |> Nx.sum() end
+      vectorized = {a |> Nx.new_axis(0) |> Nx.vectorize([:i, :j]), Nx.vectorize(b, [:i, :j])}
+      {da, db} = Nx.Defn.grad(vectorized, loss)
+
+      grads = for i <- 0..2, do: for(j <- 0..1, do: Nx.Defn.grad({a[j], b[i][j]}, loss))
+      expected = for row <- grads, do: row |> Enum.map(&elem(&1, 0)) |> Nx.stack()
+      assert_all_close(Nx.devectorize(da)[0], Enum.reduce(expected, &Nx.add/2))
+      expected = for row <- grads, do: row |> Enum.map(&elem(&1, 1)) |> Nx.stack()
+      assert_all_close(Nx.devectorize(db, keep_names: false), Nx.stack(expected))
+    end
+
+    test "accepts names of A that match the vectorized axes of b" do
+      a = Nx.tensor([[1.0, 2], [3, 4], [5, 7]], names: [:i, :j])
+      b = Nx.tensor([[1.0, 2, 3], [2, 4, 6]])
+      x = Nx.LinAlg.least_squares(a, Nx.vectorize(b, :i))
+      assert_all_close(x, Nx.tensor([[-1 / 14, 0.5], [-1 / 7, 1]]) |> Nx.vectorize(:i))
+    end
+
+    test "differentiates vectorized inputs computed by other operations" do
+      a =
+        Nx.tensor([[[2.0, -1.0], [0.3, 1.2], [1.0, 0.0]], [[1.0, 0.5], [0.2, -1.0], [0.0, 0.3]]])
+
+      b = Nx.tensor([[1.0, -2.0, 0.5], [0.5, 1.0, -1.0]])
+      loss = fn {a, b} -> Nx.multiply(2, a) |> Nx.LinAlg.least_squares(Nx.exp(b)) |> Nx.sum() end
+      {da, db} = Nx.Defn.grad({Nx.vectorize(a, :i), Nx.vectorize(b, :i)}, loss)
+
+      grads = for i <- 0..1, do: Nx.Defn.grad({a[i], b[i]}, loss)
+      assert_all_close(da, grads |> Enum.map(&elem(&1, 0)) |> Nx.stack() |> Nx.vectorize(:i))
+      assert_all_close(db, grads |> Enum.map(&elem(&1, 1)) |> Nx.stack() |> Nx.vectorize(:i))
+    end
+
+    test "solves systems at the largest finite value" do
+      for type <- [:f32, :f64] do
+        max = Nx.Constants.max_finite(type)
+        a = Nx.multiply(Nx.eye(2, type: type), max)
+        x = Nx.LinAlg.least_squares(a, Nx.multiply(Nx.tensor([1, 0.5], type: type), max))
+        assert_all_close(x, Nx.tensor([1, 0.5], type: type))
+      end
+    end
+
+    test "scales A without rounding its entries" do
+      a = Nx.tensor([[1, 2], [3, 4], [5, 7]])
+      x = Nx.LinAlg.least_squares(a, Nx.tensor([1, 2, 3]))
+      assert_all_close(x, Nx.tensor([-1 / 14, 0.5]), atol: 3.0e-7, rtol: 0)
+    end
+
+    test "scaling both inputs preserves the solution" do
+      for type <- [:f32, :f64] do
+        scale = :math.pow(2, -51)
+        a = Nx.multiply(Nx.eye(2, type: type), scale)
+        b = Nx.multiply(Nx.tensor([1, 2], type: type), scale)
+        assert_all_close(Nx.LinAlg.least_squares(a, b), Nx.tensor([1, 2], type: type))
+      end
+    end
+
+    test "the forward solution follows small rotations across the cutoff" do
+      for type <- [:f32, :f64] do
+        h = 0.875 * Nx.to_number(Nx.Constants.epsilon(type))
+        step = 0.001
+        b = Nx.tensor([0, 0, h], type: type)
+
+        matrices =
+          for t <- [-step, 0, step] do
+            Nx.tensor([[1, 0, 0], [0, 4 * h, t * h], [0, 0, 3 * h]], type: type)
+          end
+
+        batch = Nx.vectorize(Nx.stack(matrices), :matrix)
+        solutions = Nx.devectorize(Nx.LinAlg.least_squares(batch, b))
+        slope = Nx.divide(Nx.subtract(solutions[2][1], solutions[0][1]), 2 * step)
+        assert_all_close(slope, Nx.tensor(3 / 28, type: type), atol: 1.0e-6, rtol: 1.0e-6)
+        assert_all_close(solutions[1], Nx.tensor([0, 0, 0], type: type))
+      end
+    end
+
+    test "keeps the residual gradient when the squared scale would underflow" do
+      scale = :math.pow(2, -80)
+      a = Nx.tensor([[scale], [0.0]])
+      b = Nx.tensor([scale, scale])
+
+      da = Nx.Defn.grad(a, fn a -> Nx.multiply(Nx.sum(Nx.LinAlg.least_squares(a, b)), scale) end)
+      assert_all_close(da, Nx.tensor([[-1.0], [1]]))
+    end
   end
 end
