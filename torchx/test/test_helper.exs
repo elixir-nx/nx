@@ -154,7 +154,6 @@ libtorch_lu_eigh =
       # Torchx eigh orders eigenvalues differently.
       {"Nx.LinAlg.eigh/2", "eigenvalues of vectorized matrices"},
       {"Nx.LinAlg.eigh/2", "eigenvectors of vectorized matrices"},
-      {"Nx.LinAlg.eigh/2", "Hermitian matrix"},
       {"Nx.LinAlg.eigh/2", "random matrices with different eigenvalues"},
       {"Nx.LinAlg.eigh/2", "random matrices with close eigenvalues"},
       {"Nx.LinAlg.eigh/2", "converges to f64 precision"},
