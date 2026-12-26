@@ -2121,39 +2121,33 @@ defmodule Nx.Defn.GradTest do
       end
     end
 
-    test "computes gradient when the inner variable is a tensor of the enclosing code" do
+    test "computes gradient when the inner variable is a tensor from outside the function" do
       a = Nx.tensor([1.0, 2.0, 3.0])
       b = Nx.tensor([0.5, -1.0, 2.0])
-      product = fn a, b -> a |> Nx.multiply(b) |> Nx.multiply(b) |> Nx.sin() |> Nx.sum() end
 
-      # The gradient with respect to b is 2ab cos(ab²), summed after squaring.
-      penalty = fn a -> b |> Nx.Defn.grad(&product.(a, &1)) |> Nx.pow(2) |> Nx.sum() end
-
-      as_variable =
-        Nx.Defn.grad({a, b}, fn {a, b} ->
-          b |> Nx.Defn.grad(&product.(a, &1)) |> Nx.pow(2) |> Nx.sum()
-        end)
-
-      assert_all_close(Nx.Defn.grad(a, penalty), elem(as_variable, 0))
-
-      # And inside a tuple of variables.
-      squares = fn {grad_a, grad_b} ->
-        Nx.add(Nx.sum(Nx.pow(grad_a, 2)), Nx.sum(Nx.pow(grad_b, 2)))
-      end
-
-      from_closure =
+      # The inner gradient is a * cos(b), so the gradient of its sum is cos(b).
+      grad =
         Nx.Defn.grad(a, fn a ->
-          {_value, grads} = Nx.Defn.value_and_grad({a, b}, fn {a, b} -> product.(a, b) end)
-          squares.(grads)
+          b |> Nx.Defn.grad(fn b -> Nx.sum(Nx.multiply(a, Nx.sin(b))) end) |> Nx.sum()
         end)
 
-      {from_variables, _} =
-        Nx.Defn.grad({a, b}, fn variables ->
-          {_value, grads} = Nx.Defn.value_and_grad(variables, fn {a, b} -> product.(a, b) end)
-          squares.(grads)
+      assert_all_close(grad, Nx.cos(b))
+    end
+
+    test "computes gradient when one inner variable of a tuple is from outside the function" do
+      a = Nx.tensor([1.0, 2.0, 3.0])
+      b = Nx.tensor([0.5, -1.0, 2.0])
+
+      # The inner gradients are {sin(b), a * cos(b)}. Only the second depends on a.
+      grad =
+        Nx.Defn.grad(a, fn a ->
+          {_sin_b, a_cos_b} =
+            Nx.Defn.grad({a, b}, fn {a, b} -> Nx.sum(Nx.multiply(a, Nx.sin(b))) end)
+
+          Nx.sum(a_cos_b)
         end)
 
-      assert_all_close(from_closure, from_variables)
+      assert_all_close(grad, Nx.cos(b))
     end
   end
 
