@@ -685,6 +685,24 @@ defmodule Nx.Conformance.LinalgTest do
         |> assert_all_close(y, atol: noise_eps * 10)
       end
     end
+
+    @tag :vectorized
+    @tag :f32
+    test "right-hand side with the axis of the matrix last" do
+      a = Nx.tensor([[[1, 0], [0, 1]], [[2, 0], [0, 4]]]) |> Nx.vectorize(:x)
+      b = Nx.tensor([[[1, 2], [2, 4]], [[3, 4], [4, 8]], [[5, 6], [6, 12]]])
+      b = Nx.vectorize(b, [:y, :x])
+
+      assert_all_close(
+        Nx.LinAlg.least_squares(a, b),
+        Nx.tensor([
+          [[1.0, 2.0], [3.0, 4.0], [5.0, 6.0]],
+          [[1.0, 1.0], [2.0, 2.0], [3.0, 3.0]]
+        ])
+        |> Nx.vectorize([:x, :y]),
+        atol: 1.0e-5
+      )
+    end
   end
 
   describe "Nx.LinAlg.lu/1" do

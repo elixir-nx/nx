@@ -3,7 +3,18 @@ defmodule Nx.Conformance.ShapeTest do
 
   import Nx.Testing, only: [assert_all_close: 3, assert_equal: 2, __conformance__: 1]
 
+  import Nx.Defn, only: [defn: 2]
+
   setup :__conformance__
+
+  defn double_n_times(x, n) do
+    {_, result} =
+      while {i = n, result = x}, i > 0 do
+        {i - 1, result * 2}
+      end
+
+    result
+  end
 
   describe "Nx.concatenate/2" do
     @tag :jit
@@ -1050,7 +1061,7 @@ defmodule Nx.Conformance.ShapeTest do
 
       assert_equal(
         broadcast_x,
-        Nx.tensor([[[1], [1]], [[2], [2]]], names: [:x, :y, nil]) |> Nx.vectorize([:x, :y])
+        Nx.tensor([[[1], [2]], [[1], [2]]], names: [:y, :x, nil]) |> Nx.vectorize([:y, :x])
       )
 
       assert Nx.type(broadcast_x) == {:s, 32}
@@ -1058,7 +1069,7 @@ defmodule Nx.Conformance.ShapeTest do
 
       assert_equal(
         broadcast_xy,
-        Nx.tensor([[[5], [6]], [[5], [6]]], names: [:x, :y, nil]) |> Nx.vectorize([:x, :y])
+        Nx.tensor([[[5], [5]], [[6], [6]]], names: [:y, :x, nil]) |> Nx.vectorize([:y, :x])
       )
 
       assert Nx.type(broadcast_xy) == {:s, 32}
@@ -1089,6 +1100,65 @@ defmodule Nx.Conformance.ShapeTest do
 
       assert Nx.type(broadcast_xy) == {:s, 32}
       assert Nx.shape(broadcast_xy) == {1}
+    end
+
+    @tag :vectorized
+    test "keeps the relative order of axes that the inputs agree on" do
+      order = fn axes_lists ->
+        sizes = [w: 2, x: 3, y: 4, z: 5]
+
+        tensors =
+          for names <- axes_lists do
+            Nx.iota({}, vectorized_axes: Enum.map(names, &{&1, sizes[&1]}))
+          end
+
+        [first | rest] = Nx.broadcast_vectors(tensors)
+        assert Enum.all?(rest, &(&1.vectorized_axes == first.vectorized_axes))
+        Keyword.keys(first.vectorized_axes)
+      end
+
+      assert order.([[:x], [:y, :x]]) == [:y, :x]
+      assert order.([[:y, :x], [:x]]) == [:y, :x]
+      assert order.([[:x, :z], [:y, :z]]) == [:x, :y, :z]
+      assert order.([[:x], [:y], [:y, :x]]) == [:y, :x]
+
+      # no input has both axes
+      assert order.([[:y], [:x]]) == [:y, :x]
+
+      # inputs disagree on x and y only
+      assert order.([[:x, :y], [:y, :x]]) == [:x, :y]
+      assert order.([[:x, :y], [:y, :x], [:w, :x]]) == [:y, :w, :x]
+
+      # every pair is agreed on, but together they form a cycle
+      assert order.([[:x, :y], [:y, :z], [:z, :x]]) == [:x, :y, :z]
+    end
+
+    @tag :vectorized
+    test "transposes inputs whose axes are in a different order" do
+      left = Nx.iota({2, 3}) |> Nx.vectorize([:x, :y])
+      right = Nx.iota({3, 2, 2}) |> Nx.vectorize([:y, :x])
+
+      [left_result, right_result] = Nx.broadcast_vectors([left, right])
+
+      assert_equal(left_result, left)
+
+      assert_equal(
+        right_result,
+        Nx.iota({3, 2, 2}) |> Nx.transpose(axes: [1, 0, 2]) |> Nx.vectorize([:x, :y])
+      )
+    end
+  end
+
+  describe "Nx.Defn.Kernel.while/3" do
+    @tag :vectorized
+    @tag :jit
+    test "condition with vectorized axes in a different order" do
+      x = Nx.tensor([[1, 2, 3], [4, 5, 6]]) |> Nx.vectorize([:x, :y])
+      n = Nx.tensor([[0, 1], [2, 3], [4, 5]]) |> Nx.vectorize([:y, :x])
+
+      result = Nx.Defn.jit(&double_n_times/2).(x, n)
+
+      assert_equal(result, Nx.tensor([[1, 8], [8, 40], [48, 192]]) |> Nx.vectorize([:y, :x]))
     end
   end
 

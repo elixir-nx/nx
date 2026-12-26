@@ -2325,7 +2325,8 @@ defmodule Nx.LinAlg do
 
   defp least_squares_block(a, b, eps) do
     # Only b takes the vectorized axes of A, so A is factorized once per
-    # matrix rather than once per right-hand side.
+    # matrix rather than once per right-hand side. The block expects them first.
+    b = Nx.move_vectorized_axes_to_front(Nx.to_tensor(b), Keyword.keys(a.vectorized_axes))
     [_, %T{vectorized_axes: vectorized_axes} = b] = Nx.broadcast_vectors([a, b])
 
     {_m, n} = a.shape

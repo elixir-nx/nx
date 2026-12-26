@@ -2,11 +2,16 @@
 
 ## Unreleased
 
+### Enhancements
+
+  * [Nx] Keep the relative order of vectorized axes that the inputs agree on when broadcasting. Adding tensors vectorized over `[:x]` and `[:y, :x]` now gives `[:y, :x]` for both argument orders
+
 ### Bug fixes
 
   * [Nx.Defn.Evaluator] Choose the backend for `put_slice` from the slice as well as the target, matching `Nx.put_slice/3`
   * [Nx.Defn.Evaluator] Do not mark values returned by a function, a `while` body or a block body as donatable, which made backends that reuse buffers raise on a later read
   * [Nx] Compare integers in `Nx.all_close/3` without wrapping their difference, and support vectorized integers on backends without f64
+  * [Nx] Pair the right entries when broadcasting tensors that have the same vectorized axes in different orders
 
 ## v1.1.0 (2026-11-27)
 

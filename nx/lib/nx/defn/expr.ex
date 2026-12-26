@@ -747,9 +747,11 @@ defmodule Nx.Defn.Expr do
   defp vectorized_while__vectorize_initial(initial, target) do
     {first_axis, _} = hd(target.vectorized_axes)
     num_vectorized_axes = length(target.vectorized_axes)
+    target_names = Keyword.keys(target.vectorized_axes)
 
     Composite.traverse(initial, nil, fn leaf, _ ->
-      # broadcast and pull common axes to the front
+      # broadcast_vectors keeps the target axes in front only if they come first in the leaf
+      leaf = leaf |> Nx.to_tensor() |> Nx.move_vectorized_axes_to_front(target_names)
       [_, leaf] = Nx.broadcast_vectors([target, leaf], align_ranks: true)
 
       %{vectorized_axes: leaf_axes} = leaf

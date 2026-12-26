@@ -910,6 +910,41 @@ defmodule Nx.Conformance.ArithmeticTest do
         assert Nx.shape(result) == {2, 3}
       end
     end
+
+    # Each entry encodes its own indices, so a wrong pairing changes the result.
+    @tag :vectorized
+    test "vectorized inputs that share only one axis" do
+      left = Nx.tensor([0, 100]) |> Nx.vectorize(:x)
+      right = Nx.tensor([[0, 1], [10, 11], [20, 21]]) |> Nx.vectorize([:y, :x])
+      expected = Nx.tensor([[0, 101], [10, 111], [20, 121]]) |> Nx.vectorize([:y, :x])
+
+      assert_equal(Nx.add(left, right), expected)
+      assert_equal(Nx.add(right, left), expected)
+    end
+
+    @tag :vectorized
+    test "vectorized inputs with axes in opposite orders" do
+      left = Nx.tensor([[0, 10, 20], [100, 110, 120]]) |> Nx.vectorize([:x, :y])
+      right = Nx.tensor([[0, 1], [2, 3], [4, 5]]) |> Nx.vectorize([:y, :x])
+
+      left_first = Nx.tensor([[0, 12, 24], [101, 113, 125]]) |> Nx.vectorize([:x, :y])
+      right_first = Nx.tensor([[0, 101], [12, 113], [24, 125]]) |> Nx.vectorize([:y, :x])
+
+      assert_equal(Nx.add(left, right), left_first)
+      assert_equal(Nx.add(right, left), right_first)
+    end
+
+    @tag :vectorized
+    @tag :jit
+    test "compiled with vectorized axes in opposite orders" do
+      left = Nx.tensor([[0, 10, 20], [100, 110, 120]]) |> Nx.vectorize([:x, :y])
+      right = Nx.tensor([[0, 1], [2, 3], [4, 5]]) |> Nx.vectorize([:y, :x])
+
+      assert_equal(
+        Nx.Defn.jit(&Nx.add/2).(left, right),
+        Nx.tensor([[0, 12, 24], [101, 113, 125]]) |> Nx.vectorize([:x, :y])
+      )
+    end
   end
 
   describe "Nx.bitwise_and/2" do
