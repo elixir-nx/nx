@@ -2120,6 +2120,41 @@ defmodule Nx.Defn.GradTest do
         check_grads!(&grad_tanh_base/1, &grad_grad_tanh/1, t)
       end
     end
+
+    test "computes gradient when the inner variable is a tensor of the enclosing code" do
+      a = Nx.tensor([1.0, 2.0, 3.0])
+      b = Nx.tensor([0.5, -1.0, 2.0])
+      product = fn a, b -> a |> Nx.multiply(b) |> Nx.multiply(b) |> Nx.sin() |> Nx.sum() end
+
+      # The gradient with respect to b is 2ab cos(ab²), summed after squaring.
+      penalty = fn a -> b |> Nx.Defn.grad(&product.(a, &1)) |> Nx.pow(2) |> Nx.sum() end
+
+      as_variable =
+        Nx.Defn.grad({a, b}, fn {a, b} ->
+          b |> Nx.Defn.grad(&product.(a, &1)) |> Nx.pow(2) |> Nx.sum()
+        end)
+
+      assert_all_close(Nx.Defn.grad(a, penalty), elem(as_variable, 0))
+
+      # And inside a tuple of variables.
+      squares = fn {grad_a, grad_b} ->
+        Nx.add(Nx.sum(Nx.pow(grad_a, 2)), Nx.sum(Nx.pow(grad_b, 2)))
+      end
+
+      from_closure =
+        Nx.Defn.grad(a, fn a ->
+          {_value, grads} = Nx.Defn.value_and_grad({a, b}, fn {a, b} -> product.(a, b) end)
+          squares.(grads)
+        end)
+
+      {from_variables, _} =
+        Nx.Defn.grad({a, b}, fn variables ->
+          {_value, grads} = Nx.Defn.value_and_grad(variables, fn {a, b} -> product.(a, b) end)
+          squares.(grads)
+        end)
+
+      assert_all_close(from_closure, from_variables)
+    end
   end
 
   describe "tuples" do
