@@ -3113,6 +3113,15 @@ defmodule EXLA.Defn.ExprTest do
       )
     end
 
+    defn dot_transposed(x, w), do: Nx.dot(x, Nx.transpose(w))
+
+    test "contracts the last axis of a tensor with a transposed matrix" do
+      x = Nx.iota({2, 3, 4}, type: :f32)
+      w = Nx.iota({5, 4}, type: :f32)
+
+      assert_equal(dot_transposed(x, w), evaluate(&dot_transposed/2, [x, w]))
+    end
+
     test "computes the dot product of tensors" do
       assert_equal(
         dot(
