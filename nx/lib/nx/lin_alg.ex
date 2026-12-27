@@ -1554,9 +1554,11 @@ defmodule Nx.LinAlg do
 
   ## Gradient
 
-  A function that only uses `s` has a finite gradient for any input. If it
-  uses `u` or `vt`, the gradient can be wrong or not finite when two singular values
-  are equal or when one of them is zero, and inaccurate when they are close to that.
+  The gradient of a function that only uses `s` is finite if the derivative of
+  the function with respect to `s` is finite. If the function uses `u` or `vt`,
+  the gradient can be wrong or not finite when two singular values are equal or
+  when one of them is zero, and inaccurate when they are close to that. The same
+  applies to second derivatives, even if the function only uses `s`.
 
   ## Examples
 
