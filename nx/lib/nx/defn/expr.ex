@@ -751,7 +751,7 @@ defmodule Nx.Defn.Expr do
 
     Composite.traverse(initial, nil, fn leaf, _ ->
       # broadcast_vectors keeps the target axes in front only if they come first in the leaf
-      leaf = leaf |> Nx.to_tensor() |> Nx.move_vectorized_axes_to_front(target_names)
+      leaf = leaf |> Nx.to_tensor() |> move_vectorized_axes_to_front(target_names)
       [_, leaf] = Nx.broadcast_vectors([target, leaf], align_ranks: true)
 
       %{vectorized_axes: leaf_axes} = leaf

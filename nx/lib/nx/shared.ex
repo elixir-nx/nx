@@ -488,6 +488,28 @@ defmodule Nx.Shared do
 
   def raise_vectorization_not_supported(_, _), do: nil
 
+  @doc false
+  # Names that are not vectorized axes of the tensor are ignored.
+  # The remaining vectorized axes keep their order.
+  def move_vectorized_axes_to_front(%T{vectorized_axes: vectorized_axes} = tensor, names) do
+    current = Keyword.keys(vectorized_axes)
+    front = Enum.filter(names, &(&1 in current))
+    target = front ++ (current -- front)
+
+    if target == current do
+      tensor
+    else
+      n = length(current)
+      vector_axes = Enum.map(target, fn name -> Enum.find_index(current, &(&1 == name)) end)
+      inner_axes = Enum.to_list(n..(n + tuple_size(tensor.shape) - 1)//1)
+
+      tensor
+      |> Nx.devectorize()
+      |> Nx.transpose(axes: vector_axes ++ inner_axes)
+      |> Nx.vectorize(target)
+    end
+  end
+
   @doc """
   The process dictionary key to store default backend under.
   """

@@ -5847,28 +5847,6 @@ defmodule Nx do
     end)
   end
 
-  @doc false
-  # Names that are not vectorized axes of the tensor are ignored.
-  # The remaining vectorized axes keep their order.
-  def move_vectorized_axes_to_front(%T{vectorized_axes: vectorized_axes} = tensor, names) do
-    current = Keyword.keys(vectorized_axes)
-    front = Enum.filter(names, &(&1 in current))
-    target = front ++ (current -- front)
-
-    if target == current do
-      tensor
-    else
-      n = length(current)
-      vector_axes = Enum.map(target, fn name -> Enum.find_index(current, &(&1 == name)) end)
-      inner_axes = count_up(tuple_size(tensor.shape), n)
-
-      tensor
-      |> devectorize()
-      |> transpose(axes: vector_axes ++ inner_axes)
-      |> vectorize(target)
-    end
-  end
-
   defp calculate_canonical_vectorized_axes(tensors) do
     canonical_axes_reversed =
       for %T{vectorized_axes: tensor_axes} <- tensors,
