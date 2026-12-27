@@ -1211,14 +1211,16 @@ defmodule Nx.Defn.Expr do
       # Row-major reshape is associative: reshape(reshape(x, s1), s2) = reshape(x, s2).
       # We also collapse when the intermediate op is itself a reshape, skipping it
       # and linking directly to its input.
-      with %T{data: %Expr{op: :reshape, args: [x]}} <- tensor do
-        if x.shape == out.shape and x.names == out.names do
-          x
-        else
-          expr(out, x.data.context, :reshape, [x])
-        end
-      else
-        _ -> expr(out, tensor.data.context, :reshape, [tensor])
+      case tensor do
+        %T{data: %Expr{op: :reshape, args: [x]}} ->
+          if x.shape == out.shape and x.names == out.names do
+            x
+          else
+            expr(out, x.data.context, :reshape, [x])
+          end
+
+        _ ->
+          expr(out, tensor.data.context, :reshape, [tensor])
       end
     end
   end
@@ -1262,18 +1264,20 @@ defmodule Nx.Defn.Expr do
     # are caught and rejected by while/2 itself, so two adjacent transposes
     # always share a context. No explicit check is needed here, mirroring the
     # squeeze and broadcast rewrites.
-    with %T{data: %Expr{op: :transpose, args: [inner, inner_axes]}} <- tensor do
-      composed = Enum.map(axes, &Enum.at(inner_axes, &1))
-      identity = Enum.to_list(0..(length(axes) - 1)//1)
+    case tensor do
+      %T{data: %Expr{op: :transpose, args: [inner, inner_axes]}} ->
+        composed = Enum.map(axes, &Enum.at(inner_axes, &1))
+        identity = Enum.to_list(0..(length(axes) - 1)//1)
 
-      if composed == identity and inner.shape == out.shape and
-           inner.type == out.type and inner.names == out.names do
-        inner
-      else
-        expr(out, inner.data.context, :transpose, [inner, composed])
-      end
-    else
-      _ -> expr(out, tensor.data.context, :transpose, [tensor, axes])
+        if composed == identity and inner.shape == out.shape and
+             inner.type == out.type and inner.names == out.names do
+          inner
+        else
+          expr(out, inner.data.context, :transpose, [inner, composed])
+        end
+
+      _ ->
+        expr(out, tensor.data.context, :transpose, [tensor, axes])
     end
   end
 

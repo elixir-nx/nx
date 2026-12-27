@@ -596,6 +596,7 @@ defmodule Nx.Defn.ExprTest do
     # Helpers that build expression graph nodes without JIT-evaluating them.
     defp t_param(shape, names \\ nil) do
       names = names || List.duplicate(nil, tuple_size(shape))
+
       Expr.parameter(nil, {:f, 32}, shape, 0)
       |> Map.put(:names, names)
     end
@@ -676,18 +677,22 @@ defmodule Nx.Defn.ExprTest do
     end
 
     test "correct values via JIT: inverse pair" do
-      fun = Nx.Defn.jit(fn t -> t |> Nx.transpose(axes: [1, 0]) |> Nx.transpose(axes: [1, 0]) end,
-        compiler: Nx.Defn.Evaluator
-      )
+      fun =
+        Nx.Defn.jit(fn t -> t |> Nx.transpose(axes: [1, 0]) |> Nx.transpose(axes: [1, 0]) end,
+          compiler: Nx.Defn.Evaluator
+        )
+
       x = Nx.iota({3, 4}, type: :f32)
       assert Nx.equal(fun.(x), x) |> Nx.all() |> Nx.to_number() == 1
     end
 
     test "correct values via JIT: non-identity composition" do
-      fun = Nx.Defn.jit(
-        fn t -> t |> Nx.transpose(axes: [1, 2, 0]) |> Nx.transpose(axes: [1, 0, 2]) end,
-        compiler: Nx.Defn.Evaluator
-      )
+      fun =
+        Nx.Defn.jit(
+          fn t -> t |> Nx.transpose(axes: [1, 2, 0]) |> Nx.transpose(axes: [1, 0, 2]) end,
+          compiler: Nx.Defn.Evaluator
+        )
+
       x = Nx.iota({2, 3, 4}, type: :f32)
       expected = x |> Nx.transpose(axes: [1, 2, 0]) |> Nx.transpose(axes: [1, 0, 2])
       assert Nx.equal(fun.(x), expected) |> Nx.all() |> Nx.to_number() == 1
@@ -695,36 +700,44 @@ defmodule Nx.Defn.ExprTest do
 
     test "correct values via JIT: rank-4 attention-style round trip" do
       # [b,s,h,d] -> [b,h,s,d] -> [b,s,h,d]
-      fun = Nx.Defn.jit(
-        fn t -> t |> Nx.transpose(axes: [0, 2, 1, 3]) |> Nx.transpose(axes: [0, 2, 1, 3]) end,
-        compiler: Nx.Defn.Evaluator
-      )
+      fun =
+        Nx.Defn.jit(
+          fn t -> t |> Nx.transpose(axes: [0, 2, 1, 3]) |> Nx.transpose(axes: [0, 2, 1, 3]) end,
+          compiler: Nx.Defn.Evaluator
+        )
+
       x = Nx.iota({2, 4, 3, 5}, type: :f32)
       assert Nx.equal(fun.(x), x) |> Nx.all() |> Nx.to_number() == 1
     end
 
     test "correct values via JIT: rank-4 non-identity" do
-      fun = Nx.Defn.jit(
-        fn t -> t |> Nx.transpose(axes: [0, 2, 3, 1]) |> Nx.transpose(axes: [0, 3, 1, 2]) end,
-        compiler: Nx.Defn.Evaluator
-      )
+      fun =
+        Nx.Defn.jit(
+          fn t -> t |> Nx.transpose(axes: [0, 2, 3, 1]) |> Nx.transpose(axes: [0, 3, 1, 2]) end,
+          compiler: Nx.Defn.Evaluator
+        )
+
       x = Nx.iota({2, 3, 4, 5}, type: :f32)
       expected = x |> Nx.transpose(axes: [0, 2, 3, 1]) |> Nx.transpose(axes: [0, 3, 1, 2])
       assert Nx.equal(fun.(x), expected) |> Nx.all() |> Nx.to_number() == 1
     end
 
     test "singleton dimension: rank-2 with 1-sized axis" do
-      fun = Nx.Defn.jit(fn t -> t |> Nx.transpose(axes: [1, 0]) |> Nx.transpose(axes: [1, 0]) end,
-        compiler: Nx.Defn.Evaluator
-      )
+      fun =
+        Nx.Defn.jit(fn t -> t |> Nx.transpose(axes: [1, 0]) |> Nx.transpose(axes: [1, 0]) end,
+          compiler: Nx.Defn.Evaluator
+        )
+
       x = Nx.iota({1, 5}, type: :f32)
       assert Nx.equal(fun.(x), x) |> Nx.all() |> Nx.to_number() == 1
     end
 
     test "vectorized tensor: identity pair" do
-      fun = Nx.Defn.jit(fn t -> t |> Nx.transpose(axes: [1, 0]) |> Nx.transpose(axes: [1, 0]) end,
-        compiler: Nx.Defn.Evaluator
-      )
+      fun =
+        Nx.Defn.jit(fn t -> t |> Nx.transpose(axes: [1, 0]) |> Nx.transpose(axes: [1, 0]) end,
+          compiler: Nx.Defn.Evaluator
+        )
+
       x = Nx.iota({2, 3, 4}, type: :f32) |> Nx.vectorize(:batch)
       result = fun.(x)
       assert Nx.equal(result, x) |> Nx.devectorize() |> Nx.all() |> Nx.to_number() == 1
@@ -733,10 +746,16 @@ defmodule Nx.Defn.ExprTest do
     # --- gradient tests ---
 
     defn grad_inverse_pair_weighted(x, w),
-      do: grad(x, fn x -> Nx.sum((x |> Nx.transpose(axes: [1, 0]) |> Nx.transpose(axes: [1, 0])) * w) end)
+      do:
+        grad(x, fn x ->
+          Nx.sum((x |> Nx.transpose(axes: [1, 0]) |> Nx.transpose(axes: [1, 0])) * w)
+        end)
 
     defn grad_nonidentity_pair_weighted(x, w),
-      do: grad(x, fn x -> Nx.sum((x |> Nx.transpose(axes: [1, 2, 0]) |> Nx.transpose(axes: [1, 0, 2])) * w) end)
+      do:
+        grad(x, fn x ->
+          Nx.sum((x |> Nx.transpose(axes: [1, 2, 0]) |> Nx.transpose(axes: [1, 0, 2])) * w)
+        end)
 
     # Reference: single transpose with the composed axes [2,1,0]
     defn grad_nonidentity_pair_reference(x, w),
@@ -745,7 +764,10 @@ defmodule Nx.Defn.ExprTest do
     test "grad: inverse pair gradient equals the weights (position-dependent)" do
       x = Nx.iota({3, 4}, type: :f64)
       w = Nx.iota({3, 4}, type: :f64) |> Nx.add(1.0)
-      result = Nx.Defn.jit_apply(&grad_inverse_pair_weighted/2, [x, w], compiler: Nx.Defn.Evaluator)
+
+      result =
+        Nx.Defn.jit_apply(&grad_inverse_pair_weighted/2, [x, w], compiler: Nx.Defn.Evaluator)
+
       assert result == w
     end
 
@@ -753,8 +775,13 @@ defmodule Nx.Defn.ExprTest do
       x = Nx.iota({2, 3, 4}, type: :f64)
       # composed axes [2,1,0]; output shape {4,3,2}
       w = Nx.iota({4, 3, 2}, type: :f64) |> Nx.add(1.0)
-      gx = Nx.Defn.jit_apply(&grad_nonidentity_pair_weighted/2, [x, w], compiler: Nx.Defn.Evaluator)
-      gr = Nx.Defn.jit_apply(&grad_nonidentity_pair_reference/2, [x, w], compiler: Nx.Defn.Evaluator)
+
+      gx =
+        Nx.Defn.jit_apply(&grad_nonidentity_pair_weighted/2, [x, w], compiler: Nx.Defn.Evaluator)
+
+      gr =
+        Nx.Defn.jit_apply(&grad_nonidentity_pair_reference/2, [x, w], compiler: Nx.Defn.Evaluator)
+
       assert gx == gr
     end
 
@@ -802,7 +829,10 @@ defmodule Nx.Defn.ExprTest do
 
       x = Nx.iota({3, 3}, type: :f32)
       r1 = Nx.Defn.jit_apply(&inverse_pair_in_while/1, [x], compiler: Nx.Defn.Evaluator)
-      r2 = Nx.Defn.jit_apply(&outer_transpose_carried_into_while/1, [x], compiler: Nx.Defn.Evaluator)
+
+      r2 =
+        Nx.Defn.jit_apply(&outer_transpose_carried_into_while/1, [x], compiler: Nx.Defn.Evaluator)
+
       assert r1 == x
       assert r2 == x
     end
@@ -852,6 +882,7 @@ defmodule Nx.Defn.ExprTest do
   describe "reshape chain collapse" do
     defp r_param(shape, names \\ nil) do
       names = names || List.duplicate(nil, tuple_size(shape))
+
       Expr.parameter(nil, {:f, 32}, shape, 0)
       |> Map.put(:names, names)
     end
@@ -910,36 +941,44 @@ defmodule Nx.Defn.ExprTest do
     end
 
     test "correct values via JIT: two reshapes" do
-      fun = Nx.Defn.jit(fn t -> t |> Nx.reshape({2, 12}) |> Nx.reshape({4, 6}) end,
-        compiler: Nx.Defn.Evaluator
-      )
+      fun =
+        Nx.Defn.jit(fn t -> t |> Nx.reshape({2, 12}) |> Nx.reshape({4, 6}) end,
+          compiler: Nx.Defn.Evaluator
+        )
+
       x = Nx.iota({24}, type: :f32)
       expected = Nx.reshape(x, {4, 6})
       assert Nx.equal(fun.(x), expected) |> Nx.all() |> Nx.to_number() == 1
     end
 
     test "correct values via JIT: three reshapes" do
-      fun = Nx.Defn.jit(
-        fn t -> t |> Nx.reshape({2, 12}) |> Nx.reshape({4, 6}) |> Nx.reshape({3, 8}) end,
-        compiler: Nx.Defn.Evaluator
-      )
+      fun =
+        Nx.Defn.jit(
+          fn t -> t |> Nx.reshape({2, 12}) |> Nx.reshape({4, 6}) |> Nx.reshape({3, 8}) end,
+          compiler: Nx.Defn.Evaluator
+        )
+
       x = Nx.iota({24}, type: :f32)
       expected = Nx.reshape(x, {3, 8})
       assert Nx.equal(fun.(x), expected) |> Nx.all() |> Nx.to_number() == 1
     end
 
     test "correct values via JIT: reshape chain ending at original shape" do
-      fun = Nx.Defn.jit(fn t -> t |> Nx.reshape({12}) |> Nx.reshape({3, 4}) end,
-        compiler: Nx.Defn.Evaluator
-      )
+      fun =
+        Nx.Defn.jit(fn t -> t |> Nx.reshape({12}) |> Nx.reshape({3, 4}) end,
+          compiler: Nx.Defn.Evaluator
+        )
+
       x = Nx.iota({3, 4}, type: :f32)
       assert Nx.equal(fun.(x), x) |> Nx.all() |> Nx.to_number() == 1
     end
 
     test "vectorized input: reshape of reshape" do
-      fun = Nx.Defn.jit(fn t -> t |> Nx.reshape({6}) |> Nx.reshape({2, 3}) end,
-        compiler: Nx.Defn.Evaluator
-      )
+      fun =
+        Nx.Defn.jit(fn t -> t |> Nx.reshape({6}) |> Nx.reshape({2, 3}) end,
+          compiler: Nx.Defn.Evaluator
+        )
+
       x = Nx.iota({5, 2, 3}, type: :f32) |> Nx.vectorize(:batch)
       result = fun.(x)
       expected = Nx.reshape(x, {2, 3})
@@ -961,14 +1000,20 @@ defmodule Nx.Defn.ExprTest do
     test "grad: identity reshape chain gradient equals the weights" do
       x = Nx.iota({2, 3}, type: :f64)
       w = Nx.iota({2, 3}, type: :f64) |> Nx.add(1.0)
-      result = Nx.Defn.jit_apply(&grad_reshape_identity_chain/2, [x, w], compiler: Nx.Defn.Evaluator)
+
+      result =
+        Nx.Defn.jit_apply(&grad_reshape_identity_chain/2, [x, w], compiler: Nx.Defn.Evaluator)
+
       assert result == w
     end
 
     test "grad: non-identity reshape chain gradient matches single reshape reference" do
       x = Nx.iota({2, 3}, type: :f64)
       w = Nx.iota({3, 2}, type: :f64) |> Nx.add(1.0)
-      gx = Nx.Defn.jit_apply(&grad_reshape_nonidentity_chain/2, [x, w], compiler: Nx.Defn.Evaluator)
+
+      gx =
+        Nx.Defn.jit_apply(&grad_reshape_nonidentity_chain/2, [x, w], compiler: Nx.Defn.Evaluator)
+
       gr = Nx.Defn.jit_apply(&grad_reshape_single_ref/2, [x, w], compiler: Nx.Defn.Evaluator)
       assert gx == gr
     end
