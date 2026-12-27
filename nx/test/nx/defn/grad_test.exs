@@ -2120,6 +2120,35 @@ defmodule Nx.Defn.GradTest do
         check_grads!(&grad_tanh_base/1, &grad_grad_tanh/1, t)
       end
     end
+
+    test "computes gradient when the inner variable is a tensor from outside the function" do
+      a = Nx.tensor([1.0, 2.0, 3.0])
+      b = Nx.tensor([0.5, -1.0, 2.0])
+
+      # The inner gradient is a * cos(b), so the gradient of its sum is cos(b).
+      grad =
+        Nx.Defn.grad(a, fn a ->
+          b |> Nx.Defn.grad(fn b -> Nx.sum(Nx.multiply(a, Nx.sin(b))) end) |> Nx.sum()
+        end)
+
+      assert_all_close(grad, Nx.cos(b))
+    end
+
+    test "computes gradient when one inner variable of a tuple is from outside the function" do
+      a = Nx.tensor([1.0, 2.0, 3.0])
+      b = Nx.tensor([0.5, -1.0, 2.0])
+
+      # The inner gradients are {sin(b), a * cos(b)}. Only the second depends on a.
+      grad =
+        Nx.Defn.grad(a, fn a ->
+          {_sin_b, a_cos_b} =
+            Nx.Defn.grad({a, b}, fn {a, b} -> Nx.sum(Nx.multiply(a, Nx.sin(b))) end)
+
+          Nx.sum(a_cos_b)
+        end)
+
+      assert_all_close(grad, Nx.cos(b))
+    end
   end
 
   describe "tuples" do
