@@ -10,6 +10,7 @@
   * [Nx] Pair the right entries when broadcasting tensors that have the same vectorized axes in different orders
   * [Nx] Keep the relative order of vectorized axes that the inputs agree on when broadcasting. Adding tensors vectorized over `[:x]` and `[:y, :x]` now gives `[:y, :x]` for both argument orders
   * [Nx.LinAlg] Return finite gradients for functions that only use the singular values of `Nx.LinAlg.svd/2`, such as the nuclear norm, when these are repeated or zero
+  * [Nx.LinAlg] Return finite gradients for `Nx.LinAlg.pinv/2` and `Nx.LinAlg.least_squares/3` when singular values are repeated or discarded
 
 ## v1.1.0 (2026-11-27)
 
