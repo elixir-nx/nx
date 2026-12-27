@@ -1436,12 +1436,18 @@ defmodule Nx.LinAlg do
       implementation rounds singular values at or below
       `max(M, N) * eps * s_max` to zero, along with the matching columns
       of `u` (rows of `vt` when M < N). Unlike the `:eps` of `pinv/2`,
-      this cutoff is relative to the largest singular value. The gradient
-      is NaN when any singular value is rounded, so set it to `0` to keep
-      every singular value and its vectors when differentiating.
+      this cutoff is relative to the largest singular value. Set it to `0`
+      to keep every singular value and its vectors when differentiating
+      through `u` or `vt`.
 
   Note not all options apply to all backends, as backends may have
   specific optimizations that render these mechanisms unnecessary.
+
+  ## Gradient
+
+  A function that only uses `s` has a finite gradient for any input. If it
+  uses `u` or `vt`, the gradient can be wrong or not finite when two singular values
+  are equal or when one of them is zero, and inaccurate when they are close to that.
 
   ## Examples
 
