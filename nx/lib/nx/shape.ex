@@ -163,7 +163,14 @@ defmodule Nx.Shape do
       iex> Nx.Shape.reshape({1, 3}, {:auto, 4})
       ** (ArgumentError) cannot reshape, current shape {1, 3} is not compatible with new shape {4}
   """
+  def reshape(shape, shape), do: shape
+
   def reshape(old_shape, new_shape) do
+    if Nx.Dim.symbolic_shape?(old_shape) or Nx.Dim.symbolic_shape?(new_shape) do
+      raise ArgumentError,
+            "cannot reshape symbolic shape #{inspect(old_shape)} to #{inspect(new_shape)}"
+    end
+
     old_size = Tuple.product(old_shape)
 
     if Enum.count(Tuple.to_list(new_shape), &(&1 == :auto)) > 1 do

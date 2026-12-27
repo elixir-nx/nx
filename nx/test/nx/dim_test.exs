@@ -54,6 +54,10 @@ defmodule Nx.DimTest do
       Nx.Shape.top_k({batch}, [nil], 2)
     end
 
+    assert_raise ArgumentError, ~r/cannot reshape symbolic shape/, fn ->
+      Nx.Shape.reshape({batch, 4}, {batch, 2, 2})
+    end
+
     assert Nx.Shape.eigh({batch, batch}) == {{batch}, {batch, batch}}
   end
 
@@ -108,6 +112,10 @@ defmodule Nx.DimTest do
     vec_out = vec_compiled.(Nx.iota({2, 3}, type: :f32))
     assert vec_out.vectorized_axes == [b: 2]
     assert Nx.devectorize(vec_out).shape == {2, 3}
+
+    vec_in = Nx.Defn.compile(&Nx.add(&1, 1), [Nx.vectorize(Nx.template({2, batch}, :f32), :v)])
+    v_arg = Nx.vectorize(Nx.iota({2, 4}, type: :f32), :v)
+    assert_equal(vec_in.(v_arg), Nx.add(v_arg, 1))
 
     cond_compiled =
       Nx.Defn.compile(
