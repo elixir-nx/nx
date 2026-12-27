@@ -5444,13 +5444,17 @@ defmodule Nx do
       iex> xy = Nx.tensor([[[5]], [[6]]]) |> Nx.vectorize(:y) |> Nx.vectorize(:x)
       iex> [x, xy] = Nx.reshape_vectors([x, xy])
       iex> x.vectorized_axes
-      [x: 3, y: 1]
+      [y: 1, x: 3]
       iex> xy.vectorized_axes
-      [x: 1, y: 2]
+      [y: 2, x: 1]
 
-  The resulting tensors will all present the combined vectors in the
-  same order in which each unique vector appears in the input.
-  The example below shows how this behaves for a pair of tensors.
+  The resulting tensors all have the same vectorized axes in the same order.
+  If one axis comes before another in every input that has both, it also comes
+  before it in the result. That is why `:y` comes first in the example above.
+  When more than one axis can come next, the one that appears first in the input
+  list does. Inputs with a different order are transposed.
+
+  The example below has no input with both axes, so the order of the list is used.
 
       iex> x = Nx.tensor([1, 2, 3]) |> Nx.vectorize(:x)
       iex> y = Nx.tensor([4]) |> Nx.vectorize(:y)
@@ -5531,7 +5535,7 @@ defmodule Nx do
   Broadcasts vectorized axes, ensuring they end up with the same final size.
 
   The inner shape is unchanged for each tensor.
-  The order of the vectorized axes is determined by order of appearance in the input list.
+  The order of the vectorized axes is the one described in `reshape_vectors/2`.
 
   ## Options
 
@@ -5565,30 +5569,30 @@ defmodule Nx do
       iex> [broadcast_x, broadcast_xy] = Nx.broadcast_vectors([x, xy], align_ranks: true)
       iex> broadcast_x
       #Nx.Tensor<
-        vectorized[x: 2][y: 2]
+        vectorized[y: 2][x: 2]
         s32[1]
         [
           [
             [1],
-            [1]
+            [2]
           ],
           [
-            [2],
+            [1],
             [2]
           ]
         ]
       >
       iex> broadcast_xy
       #Nx.Tensor<
-        vectorized[x: 2][y: 2]
+        vectorized[y: 2][x: 2]
         s32[1]
         [
           [
             [5],
-            [6]
+            [5]
           ],
           [
-            [5],
+            [6],
             [6]
           ]
         ]
@@ -5837,6 +5841,7 @@ defmodule Nx do
         target_names = List.duplicate(nil, n + size) ++ names
 
         t
+        |> move_vectorized_axes_to_front(Keyword.keys(canonical_vectorized_axes))
         |> devectorize()
         |> reshape(target_shape, names: target_names)
     end)
@@ -5870,7 +5875,55 @@ defmodule Nx do
           end
       end
 
-    Enum.reverse(canonical_axes_reversed)
+    canonical_axes = Enum.reverse(canonical_axes_reversed)
+
+    input_orders =
+      tensors
+      |> Enum.map(fn tensor ->
+        tensor.vectorized_axes |> Keyword.keys() |> Enum.with_index() |> Map.new()
+      end)
+      |> Enum.uniq()
+
+    canonical_axes
+    |> Keyword.keys()
+    |> order_vectorized_axes(input_orders, [])
+    |> Enum.map(&List.keyfind!(canonical_axes, &1, 0))
+  end
+
+  # An axis comes after another if it does so in every input that has both, which
+  # avoids transposing inputs that agree with each other. Order of appearance decides
+  # between the axes that can come next. In a cycle such as [x, y], [y, z], [z, x], any
+  # of its axes can come next, but the axes that must follow the cycle cannot.
+  defp order_vectorized_axes([], _input_orders, acc), do: Enum.reverse(acc)
+
+  defp order_vectorized_axes(names, input_orders, acc) do
+    next =
+      Enum.find(names, fn name ->
+        name
+        |> preceding_axes(names, input_orders, [])
+        |> Enum.all?(&(name in preceding_axes(&1, names, input_orders, [])))
+      end)
+
+    order_vectorized_axes(List.delete(names, next), input_orders, [next | acc])
+  end
+
+  # Includes indirect predecessors: x precedes z given [x, y] and [y, z].
+  defp preceding_axes(name, names, input_orders, acc) do
+    Enum.reduce(names, acc, fn other, acc ->
+      if other not in acc and always_before?(other, name, input_orders) do
+        preceding_axes(other, names, input_orders, [other | acc])
+      else
+        acc
+      end
+    end)
+  end
+
+  defp always_before?(left, right, input_orders) do
+    comparisons =
+      for %{^left => left_index, ^right => right_index} <- input_orders,
+          do: left_index < right_index
+
+    comparisons != [] and Enum.all?(comparisons)
   end
 
   defp devectorize_with_axes(tensor) do

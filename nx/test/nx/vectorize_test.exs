@@ -149,14 +149,13 @@ defmodule Nx.VectorizeTest do
       base_2 = Nx.iota({1, 2, 3, 1, 3})
       v2 = base_2 |> Nx.vectorize(:x) |> Nx.vectorize(:y) |> Nx.vectorize(:rows)
 
-      base = Nx.concatenate([@base, @base], axis: 1) |> Nx.reshape({1, 2, 3, 1, 3})
+      base = Nx.broadcast(@base, {1, 2, 3, 1, 3})
 
       result =
         Nx.add(base, base_2)
-        |> Nx.reshape({3, 1, 2, 1, 3})
-        |> Nx.vectorize(:rows)
         |> Nx.vectorize(:x)
         |> Nx.vectorize(:y)
+        |> Nx.vectorize(:rows)
 
       assert result == Nx.add(@vectorized, v2)
     end
@@ -267,14 +266,13 @@ defmodule Nx.VectorizeTest do
       base_2 = Nx.iota({1, 2, 3, 1, 3})
       v2 = base_2 |> Nx.vectorize(:x) |> Nx.vectorize(:y) |> Nx.vectorize(:rows)
 
-      base = Nx.concatenate([@base, @base], axis: 1) |> Nx.reshape({1, 2, 3, 1, 3})
+      base = Nx.broadcast(@base, {1, 2, 3, 1, 3})
 
       result =
         Nx.equal(base, base_2)
-        |> Nx.reshape({3, 1, 2, 1, 3})
-        |> Nx.vectorize(:rows)
         |> Nx.vectorize(:x)
         |> Nx.vectorize(:y)
+        |> Nx.vectorize(:rows)
 
       assert result == Nx.equal(@vectorized, v2)
     end
@@ -486,8 +484,8 @@ defmodule Nx.VectorizeTest do
       assert double_x_triple_y_n_times(x, y, n) == {
                Nx.vectorize(
                  ~MAT[
-                   8 16 24
-                   64 80 96
+                   8 24 40
+                   32 64 96
                  ],
                  pred: 2,
                  other: 3

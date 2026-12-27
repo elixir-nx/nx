@@ -559,7 +559,7 @@ Nx.reshape_vectors([a, b], align_ranks: true)
 ```
 [
   #Nx.Tensor<
-    vectorized[x: 2][y: 1][z: 1]
+    vectorized[z: 1][x: 2][y: 1]
     s64[2][1]
     [
       [
@@ -568,9 +568,7 @@ Nx.reshape_vectors([a, b], align_ranks: true)
             [0],
             [1]
           ]
-        ]
-      ],
-      [
+        ],
         [
           [
             [0],
@@ -581,14 +579,18 @@ Nx.reshape_vectors([a, b], align_ranks: true)
     ]
   >,
   #Nx.Tensor<
-    vectorized[x: 1][y: 1][z: 2]
+    vectorized[z: 2][x: 1][y: 1]
     s64[1][1]
     [
       [
         [
           [
             [0]
-          ],
+          ]
+        ]
+      ],
+      [
+        [
           [
             [0]
           ]
@@ -599,7 +601,7 @@ Nx.reshape_vectors([a, b], align_ranks: true)
 ]
 ```
 
-In the example above, we can see that both tensors end up containing vectorized axes `:x`, `:y`, and `:z`. Furthermore, we can also see that the `b` tensor was rearranged so that the `:x` axis comes first. All tensors end up with the same ordering of axes, but the axes aren't resized in any way.
+In the example above, we can see that both tensors end up containing vectorized axes `:x`, `:y`, and `:z`. All tensors end up with the same ordering of axes, but the axes aren't resized in any way. The result keeps the order that the inputs agree on: `:x` comes before `:y` in `a`, and `:z` comes before `:x` in `b`, so the order is `:z`, `:x`, `:y`. When the inputs disagree on the order of two axes, the order of appearance is used, and the inputs with a different order are transposed.
 
 Finally, the `align_ranks: true` option is passed so that the inner shape (the non-vectorized part!) of both tensors ends up in a broadcastable shape with the same rank across all tensors. The example uses only 2 tensors, but the list can have arbitrary size.
 
@@ -617,7 +619,7 @@ Nx.broadcast_vectors([x, y])
 ```
 [
   #Nx.Tensor<
-    vectorized[x: 2][y: 1][z: 2]
+    vectorized[z: 2][x: 2][y: 1]
     s64[2][1]
     [
       [
@@ -625,7 +627,9 @@ Nx.broadcast_vectors([x, y])
           [
             [0],
             [1]
-          ],
+          ]
+        ],
+        [
           [
             [0],
             [1]
@@ -637,7 +641,9 @@ Nx.broadcast_vectors([x, y])
           [
             [0],
             [1]
-          ],
+          ]
+        ],
+        [
           [
             [0],
             [1]
@@ -647,14 +653,16 @@ Nx.broadcast_vectors([x, y])
     ]
   >,
   #Nx.Tensor<
-    vectorized[x: 2][y: 1][z: 2]
+    vectorized[z: 2][x: 2][y: 1]
     s64
     [
       [
-        [0, 0]
+        [0],
+        [0]
       ],
       [
-        [0, 0]
+        [0],
+        [0]
       ]
     ]
   >

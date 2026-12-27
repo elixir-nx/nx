@@ -7194,6 +7194,16 @@ defmodule Nx.Defn.GradTest do
       check_vectorized_grad(x_vec, fn x -> Nx.sum(Nx.multiply(x, x)) end)
     end
 
+    test "input that is transposed and broadcast over another vectorized axis" do
+      a = Nx.iota({2, 2, 2}, type: :f32) |> Nx.vectorize([:x, :y, :z])
+      b = Nx.tensor([[1.0, 2.0], [3.0, 4.0]]) |> Nx.vectorize([:y, :x])
+
+      assert_equal(
+        Nx.Defn.grad(b, fn b -> Nx.multiply(a, Nx.pow(b, 2)) end),
+        Nx.tensor([[2.0, 36.0], [30.0, 104.0]]) |> Nx.vectorize([:y, :x])
+      )
+    end
+
     test "composed: sigmoid(x @ w + b) (exercises composed chain with captures)" do
       w = Nx.tensor([[0.5, -0.3], [0.2, 0.8]], type: :f32)
       b = Nx.tensor([0.1, -0.1], type: :f32)

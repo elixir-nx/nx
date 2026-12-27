@@ -557,6 +557,30 @@ defmodule Nx.LinAlgTest do
       assert_all_close(x, Nx.stack(expected) |> Nx.vectorize(:j))
     end
 
+    test "passes the axes of A first to the block when b has them last" do
+      a = Nx.iota({2, 6, 3}, type: :f32) |> Nx.sin() |> Nx.vectorize(:i)
+      b = Nx.iota({4, 2, 6}, type: :f32) |> Nx.cos() |> Nx.vectorize([:j, :i])
+
+      expr = Nx.Defn.debug_expr(&Nx.LinAlg.least_squares/2).(a, b)
+      %Nx.Tensor{data: %Nx.Defn.Expr{op: :block, args: [_, [a_arg, b_arg] | _]}} = expr
+      assert a_arg.shape == {2, 6, 3}
+      assert b_arg.shape == {2, 4, 6}
+
+      expected =
+        for i <- 0..1 do
+          Nx.stack(
+            for j <- 0..3 do
+              Nx.LinAlg.least_squares(Nx.devectorize(a)[i], Nx.devectorize(b)[j][i])
+            end
+          )
+        end
+
+      assert_all_close(
+        Nx.LinAlg.least_squares(a, b),
+        Nx.stack(expected) |> Nx.vectorize([:i, :j])
+      )
+    end
+
     test "differentiates A and b with different vectorized axes" do
       a =
         Nx.tensor(
