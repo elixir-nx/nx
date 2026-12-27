@@ -465,6 +465,33 @@ defmodule Nx.LinAlgTest do
       assert Nx.Testing.check_grads(fun, [left, right]) == :ok
     end
 
+    test "differentiates twice" do
+      second = fn a ->
+        Nx.Defn.grad(a, fn a ->
+          a |> Nx.Defn.grad(fn a -> a |> Nx.LinAlg.pinv() |> Nx.sum() end) |> Nx.sum()
+        end)
+      end
+
+      # The singular values are equal, but their computed values can differ by one ulp
+      expected = Nx.tensor([[0.576, 0.192], [0.192, 0.064]])
+      assert_all_close(second.(Nx.tensor([[1.0, 2.0], [2.0, -1.0]])), expected, atol: 1.0e-5)
+      assert_all_close(second.(Nx.eye(2)), Nx.broadcast(4.0, {2, 2}))
+
+      for {m, n} <- [{4, 3}, {3, 4}],
+          {values, eps} <- [
+            {[2.0, 2.0, 1.0], nil},
+            # Deficient rank
+            {[2.0, 2.0], 0.5},
+            {[2.0], 0.5},
+            # Discards a nonzero singular value
+            {[3.0, 2.0, 0.4], 0.7}
+          ] do
+        fun = fn a -> a |> Nx.LinAlg.pinv(eps: eps) |> Nx.sin() |> Nx.sum() end
+        a = matrix_with_singular_values(m, n, values)
+        assert Nx.Testing.check_grads(&Nx.Defn.grad(&1, fun), [a]) == :ok
+      end
+    end
+
     test "differentiates each matrix of a batch" do
       a =
         Nx.stack([
