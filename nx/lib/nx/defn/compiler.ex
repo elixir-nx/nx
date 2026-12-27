@@ -41,7 +41,8 @@ defmodule Nx.Defn.Compiler do
   It receives an opaque `key` used for caching, the function
   `vars`, the function `fun` which builds a defn expression,
   and the compiler options. It must call `fun` with the `vars`
-  as arguments.
+  as arguments. Shapes in `vars` may contain `Nx.Dim` symbolic
+  dimensions, which the compiler must either resolve or reject.
 
   It returns a function that receives a list of arguments and
   returns a list of results.
@@ -96,24 +97,7 @@ defmodule Nx.Defn.Compiler do
             ) :: [Nx.Container.t()]
             when vars: [Nx.Container.t()]
 
-  @doc """
-  Optional callback for compiling functions with symbolic `Nx.Dim` templates.
-
-  Receives `dims` (`%{atom() => Nx.Dim.t()}`) and returns a function invoked
-  with `(args_list, bindings)`. Compilers that do not implement this callback
-  raise `ArgumentError` when given symbolic templates.
-  """
-  @callback __compile_dynamic__(
-              key :: term,
-              vars :: vars,
-              fun :: (vars -> Nx.Container.t()),
-              dims :: %{atom() => Nx.Dim.t()},
-              opts :: keyword
-            ) :: ([[(-> Nx.Tensor.t())]], %{atom() => non_neg_integer()} -> [Nx.Container.t()])
-            when vars: [Nx.Container.t()]
-
   @optional_callbacks [
-    __compile_dynamic__: 5,
     __shard_jit__: 6
   ]
 
@@ -170,22 +154,6 @@ defmodule Nx.Defn.Compiler do
   rescue
     e in [UndefinedFunctionError] ->
       raise_missing_callback(e, :__compile__, 4, __STACKTRACE__)
-  end
-
-  @doc false
-  def __compile_dynamic__(fun, params, dims, opts) do
-    {compiler, runtime_fun, opts} = prepare_options(fun, opts)
-    compiler.__compile_dynamic__(fun, params, runtime_fun, dims, opts)
-  rescue
-    e in [UndefinedFunctionError] ->
-      case e do
-        %UndefinedFunctionError{function: :__compile_dynamic__, arity: 5, module: mod} ->
-          raise ArgumentError,
-                "compiler #{inspect(mod)} does not support symbolic dimensions (__compile_dynamic__/5 is not implemented)"
-
-        _ ->
-          reraise e, __STACKTRACE__
-      end
   end
 
   @doc false

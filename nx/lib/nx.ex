@@ -986,7 +986,7 @@ defmodule Nx do
   @doc """
   Creates a symbolic dimension for use in `template/3`.
 
-  Options: `:min` (default `1`) and `:max` (default `nil`). Dimensions
+  Options: `:min` (default `1`) and `:max` (default `nil`). Input dimensions
   sharing the same name must match at runtime and declare identical bounds.
 
       iex> Nx.dim(:seq, max: 4096)
@@ -3967,7 +3967,6 @@ defmodule Nx do
         end
 
       shape = shape(shape)
-
       broadcast_shape_l = Tuple.to_list(shape)
 
       offset_axes =

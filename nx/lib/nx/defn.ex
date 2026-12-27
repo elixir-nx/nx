@@ -323,80 +323,45 @@ defmodule Nx.Defn do
     opts = prepare_options(opts)
 
     dims = Nx.Dim.collect_dims!(templates)
+    initial_bindings = if dims == %{}, do: nil, else: %{}
+    compiled_fun = Nx.Defn.Compiler.__compile__(fun, params, opts)
 
-    if dims == %{} do
-      compiled_fun = Nx.Defn.Compiler.__compile__(fun, params, opts)
+    wrap(fun, fn args ->
+      if Nx.Defn.Compiler.current() do
+        raise "cannot invoke compiled function when there is a JIT compilation happening"
+      end
 
-      wrap(fun, fn args ->
-        if Nx.Defn.Compiler.current() do
-          raise "cannot invoke compiled function when there is a JIT compilation happening"
-        end
-
-        flatten = compile_flatten(args, templates, template_args, 1, [])
-        [res] = compiled_fun.([flatten])
-        res
-      end)
-    else
-      compiled_fun = Nx.Defn.Compiler.__compile_dynamic__(fun, params, dims, opts)
-
-      wrap(fun, fn args ->
-        if Nx.Defn.Compiler.current() do
-          raise "cannot invoke compiled function when there is a JIT compilation happening"
-        end
-
-        {flatten, bindings} = compile_flatten_dynamic(args, templates, template_args, 1, [], %{})
-        [res] = compiled_fun.([flatten], bindings)
-        res
-      end)
-    end
+      flatten = compile_flatten(args, templates, template_args, 1, [], initial_bindings)
+      [res] = compiled_fun.([flatten])
+      res
+    end)
   end
 
-  defp compile_flatten_dynamic([arg | args], templates, template_args, pos, acc, bindings) do
+  defp compile_flatten([arg | args], templates, template_args, pos, acc, bindings) do
     {_, {templates, acc, bindings}} =
       Nx.LazyContainer.traverse(arg, {templates, acc, bindings}, fn
         arg_template, fun, {[template | templates], acc, bindings} ->
-          bindings = Nx.Dim.bind_shape!(arg_template.shape, template.shape, bindings, pos)
+          {template, bindings} =
+            if bindings != nil and Nx.Dim.symbolic_shape?(template.shape) do
+              bindings = Nx.Dim.bind_shape!(arg_template.shape, template.shape, bindings, pos)
+              {%{template | shape: arg_template.shape}, bindings}
+            else
+              {template, bindings}
+            end
 
-          check_compatible!(
-            arg_template,
-            %{template | shape: arg_template.shape},
-            template_args,
-            arg,
-            pos
-          )
-
+          check_compatible!(arg_template, template, template_args, arg, pos)
           {:ok, {templates, [fun | acc], bindings}}
 
         _arg_template, _fun, {[], acc, _bindings} ->
           raise_compiled_args_mismatch!(template_args, Enum.reverse(acc, [arg | args]))
       end)
 
-    compile_flatten_dynamic(args, templates, template_args, pos + 1, acc, bindings)
+    compile_flatten(args, templates, template_args, pos + 1, acc, bindings)
   end
 
-  defp compile_flatten_dynamic([], [], _template_args, _pos, acc, bindings),
-    do: {Enum.reverse(acc), bindings}
+  defp compile_flatten([], [], _template_args, _pos, acc, _bindings), do: Enum.reverse(acc)
 
-  defp compile_flatten_dynamic([], _templates, template_args, _pos, acc, _bindings),
-    do: raise_compiled_args_mismatch!(template_args, Enum.reverse(acc))
-
-  defp compile_flatten([arg | args], templates, template_args, pos, acc) do
-    {_, {templates, acc}} =
-      Nx.LazyContainer.traverse(arg, {templates, acc}, fn
-        arg_template, fun, {[template | templates], acc} ->
-          check_compatible!(arg_template, template, template_args, arg, pos)
-          {:ok, {templates, [fun | acc]}}
-
-        _arg_template, _fun, {[], acc} ->
-          raise_compiled_args_mismatch!(template_args, Enum.reverse(acc, [arg | args]))
-      end)
-
-    compile_flatten(args, templates, template_args, pos + 1, acc)
-  end
-
-  defp compile_flatten([], [], _template_args, _pos, acc), do: Enum.reverse(acc)
-
-  defp compile_flatten([], _templates, template_args, _pos, acc),
+  defp compile_flatten([], _templates, template_args, _pos, acc, _bindings),
     do: raise_compiled_args_mismatch!(template_args, Enum.reverse(acc))
 
   defp check_compatible!(arg_template, template, template_args, arg, pos) do

@@ -8,11 +8,13 @@ defmodule Nx.Dim do
   @enforce_keys [:name]
   defstruct [:name, min: 1, max: nil]
 
+  @doc false
   def new(name, opts \\ []) when is_list(opts) do
     opts = Keyword.validate!(opts, min: 1, max: nil)
     validate!(%__MODULE__{name: name, min: opts[:min], max: opts[:max]})
   end
 
+  @doc false
   def validate!(%__MODULE__{name: name, min: min, max: max} = dim) do
     unless is_atom(name) and name not in [nil, true, false] do
       raise ArgumentError, "dimension name must be an atom, got: #{inspect(name)}"
@@ -30,6 +32,12 @@ defmodule Nx.Dim do
     dim
   end
 
+  @doc false
+  def symbolic_shape?(shape) when is_tuple(shape) do
+    shape |> Tuple.to_list() |> Enum.any?(&is_struct(&1, __MODULE__))
+  end
+
+  @doc false
   def collect_dims!(templates) do
     Enum.reduce(templates, %{}, fn %Nx.Tensor{shape: shape, vectorized_axes: vec}, acc ->
       if Enum.any?(vec, &is_struct(elem(&1, 1), __MODULE__)) do
@@ -40,6 +48,7 @@ defmodule Nx.Dim do
     end)
   end
 
+  @doc false
   def collect_shape_dims!(shape, acc \\ %{}) when is_tuple(shape) do
     shape
     |> Tuple.to_list()
@@ -64,23 +73,31 @@ defmodule Nx.Dim do
     end)
   end
 
+  @doc false
+  def resolve_dim!(name, bindings) do
+    case bindings do
+      %{^name => size} -> size
+      %{} -> raise ArgumentError, "unbound symbolic dimension #{inspect(name)}"
+    end
+  end
+
+  @doc false
   def resolve_shape(shape, bindings) do
     shape
     |> Tuple.to_list()
     |> Enum.map(fn
-      %__MODULE__{name: name} -> Map.fetch!(bindings, name)
+      %__MODULE__{name: name} -> resolve_dim!(name, bindings)
       dim -> dim
     end)
     |> List.to_tuple()
   end
 
+  @doc false
   def bind_shape!(arg_shape, tmpl_shape, _bindings, pos)
-      when tuple_size(arg_shape) != tuple_size(tmpl_shape),
-      do:
-        raise(
-          ArgumentError,
+      when tuple_size(arg_shape) != tuple_size(tmpl_shape) do
+    raise ArgumentError,
           "argument at position #{pos} has rank #{tuple_size(arg_shape)}, expected #{tuple_size(tmpl_shape)}"
-        )
+  end
 
   def bind_shape!(arg_shape, tmpl_shape, bindings, pos) do
     arg_shape

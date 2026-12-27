@@ -4,66 +4,15 @@ defmodule Nx.DimTest do
   import Nx.Defn
   import Nx.Testing
 
-  defmodule TestDynamicCompiler do
-    @behaviour Nx.Defn.Compiler
-
-    @impl true
-    def __partitions_options__(opts), do: [opts]
-
-    @impl true
-    def __to_backend__(_opts), do: {Nx.BinaryBackend, []}
-
-    @impl true
-    def __jit__(key, vars, fun, args_list, opts),
-      do: Nx.Defn.Evaluator.__jit__(key, vars, fun, args_list, opts)
-
-    @impl true
-    def __compile__(key, vars, fun, opts),
-      do: Nx.Defn.Evaluator.__compile__(key, vars, fun, opts)
-
-    @impl true
-    def __compile_dynamic__(_key, vars, fun, dims, opts) do
-      if pid = opts[:notify], do: send(pid, {:compiled, dims})
-      symbolic_expr = fun.(vars)
-
-      fn args_list, bindings ->
-        if pid = opts[:notify], do: send(pid, {:invoked, bindings, symbolic_expr.shape})
-
-        concrete_vars =
-          Enum.map(vars, fn v ->
-            Nx.Defn.Composite.traverse(v, fn %Nx.Tensor{shape: s} = t ->
-              %{t | shape: Nx.Dim.resolve_shape(s, bindings)}
-            end)
-          end)
-
-        Nx.Defn.Evaluator.__jit__(:dyn_test, concrete_vars, fun, args_list, [])
-      end
-    end
-  end
-
-  defmodule StaticOnlyCompiler do
-    @behaviour Nx.Defn.Compiler
-
-    @impl true
-    def __partitions_options__(opts), do: [opts]
-
-    @impl true
-    def __to_backend__(_opts), do: {Nx.BinaryBackend, []}
-
-    @impl true
-    def __jit__(key, vars, fun, args_list, opts),
-      do: Nx.Defn.Evaluator.__jit__(key, vars, fun, args_list, opts)
-
-    @impl true
-    def __compile__(key, vars, fun, opts),
-      do: Nx.Defn.Evaluator.__compile__(key, vars, fun, opts)
-  end
-
   defn linear_softmax(x, w, b) do
     logits = Nx.add(Nx.dot(x, [2], w, [0]), b)
     shifted = Nx.subtract(logits, Nx.reduce_max(logits, axes: [2], keep_axes: true))
     exps = Nx.exp(shifted)
     Nx.divide(exps, Nx.sum(exps, axes: [2], keep_axes: true))
+  end
+
+  defn cond_branch(x, flag) do
+    if flag, do: Nx.add(x, 1), else: 0
   end
 
   test "debug_expr traces symbolic shapes and rejects unsound ops" do
@@ -108,58 +57,94 @@ defmodule Nx.DimTest do
     assert Nx.Shape.eigh({batch, batch}) == {{batch}, {batch, batch}}
   end
 
-  test "Evaluator supports symbolic compile with names, containers, and reshape; static compilers raise" do
+  test "Evaluator traces symbolic graph once and resolves shapes at eval time" do
     batch = Nx.dim(:batch)
     seq = Nx.dim(:seq, max: 16)
     w = Nx.iota({8, 4}, type: :f32) |> Nx.divide(32.0)
     b = Nx.iota({4}, type: :f32) |> Nx.divide(8.0)
+    test_pid = self()
+
+    traced_fn = fn x, w_in, b_in ->
+      send(test_pid, :traced)
+      linear_softmax(x, w_in, b_in)
+    end
 
     compiled =
-      Nx.Defn.compile(&linear_softmax/3, [
+      Nx.Defn.compile(traced_fn, [
         Nx.template({batch, seq, 8}, :f32, names: [:batch, :seq, :feat]),
         Nx.template({8, 4}, :f32),
         Nx.template({4}, :f32)
       ])
+
+    assert_received :traced
 
     for {b_sz, s_sz} <- [{1, 3}, {2, 5}, {3, 2}] do
       x = Nx.iota({b_sz, s_sz, 8}, type: :f32) |> Nx.divide(64.0)
       assert_all_close(compiled.(x, w, b), linear_softmax(x, w, b))
     end
 
-    # Static fallback also works for ops requiring concrete shapes (e.g. reshape :auto)
-    flat =
-      Nx.Defn.compile(fn %{x: x} -> Nx.reshape(x, {:auto, 1}) end, [
-        %{x: Nx.template({batch, seq}, :f32)}
-      ])
+    refute_received :traced
 
-    assert_equal(flat.(%{x: Nx.iota({2, 3}, type: :f32)}), Nx.iota({6, 1}, type: :f32))
-
-    assert_raise ArgumentError, ~r/vectorized axes/, fn ->
-      Nx.Defn.compile(&Nx.abs/1, [Nx.vectorize(Nx.template({batch}, :f32), :v)])
+    # Containers and constant-folded ops reuse the single symbolic graph too
+    container_fn = fn %{x: x} ->
+      send(test_pid, :traced_container)
+      Nx.add(Nx.multiply(x, 1), 2)
     end
 
-    assert_raise ArgumentError, ~r/does not support symbolic dimensions/, fn ->
-      Nx.Defn.compile(&Nx.abs/1, [Nx.template({batch}, :f32)], compiler: StaticOnlyCompiler)
+    compiled_map =
+      Nx.Defn.compile(container_fn, [%{x: Nx.template({batch, seq}, :f32)}])
+
+    assert_received :traced_container
+
+    for {b_sz, s_sz} <- [{1, 2}, {3, 4}] do
+      x = Nx.iota({b_sz, s_sz}, type: :f32)
+      assert_equal(compiled_map.(%{x: x}), Nx.add(x, 2))
+    end
+
+    refute_received :traced_container
+
+    # Symbolic vectorized output axes and cond branches resolve cleanly
+    vec_compiled = Nx.Defn.compile(&Nx.vectorize(&1, :b), [Nx.template({batch, 3}, :f32)])
+    vec_out = vec_compiled.(Nx.iota({2, 3}, type: :f32))
+    assert vec_out.vectorized_axes == [b: 2]
+    assert Nx.devectorize(vec_out).shape == {2, 3}
+
+    cond_compiled =
+      Nx.Defn.compile(
+        &cond_branch/2,
+        [Nx.template({batch, 3}, :f32), Nx.template({}, :u8)]
+      )
+
+    for b_sz <- [1, 3] do
+      x = Nx.iota({b_sz, 3}, type: :f32)
+      assert_equal(cond_compiled.(x, Nx.tensor(1, type: :u8)), Nx.add(x, 1))
+      assert_equal(cond_compiled.(x, Nx.tensor(0, type: :u8)), Nx.broadcast(0.0, {b_sz, 3}))
+    end
+
+    assert_raise ArgumentError, ~r/unbound symbolic dimension :missing/, fn ->
+      bad_rt =
+        Nx.Defn.compile(
+          fn x ->
+            Nx.runtime_call(Nx.template({Nx.dim(:missing), 3}, :f32), x, fn t, _ -> t end)
+          end,
+          [Nx.template({batch, 3}, :f32)]
+        )
+
+      bad_rt.(Nx.iota({2, 3}, type: :f32))
     end
   end
 
-  test "dynamic compiler callback dispatches once and enforces runtime bindings" do
+  test "compile enforces shared dim equality, bounds, and rejects invalid symbolic inputs" do
     batch = Nx.dim(:batch, min: 1, max: 4)
     seq = Nx.dim(:seq, min: 2, max: 8)
     tmpl = Nx.template({batch, seq, 4}, :f32)
 
-    compiled =
-      Nx.Defn.compile(&Nx.add/2, [tmpl, tmpl], compiler: TestDynamicCompiler, notify: self())
-
-    assert_received {:compiled, %{batch: ^batch, seq: ^seq}}
+    compiled = Nx.Defn.compile(&Nx.add/2, [tmpl, tmpl])
 
     for {b_sz, s_sz} <- [{1, 2}, {2, 5}, {4, 8}] do
       x = Nx.iota({b_sz, s_sz, 4}, type: :f32)
       assert_equal(compiled.(x, x), Nx.add(x, x))
-      assert_received {:invoked, %{batch: ^b_sz, seq: ^s_sz}, {^batch, ^seq, 4}}
     end
-
-    refute_received {:compiled, _}
 
     assert_raise ArgumentError, ~r/expected 3/, fn ->
       compiled.(Nx.iota({2, 3, 4}, type: :f32), Nx.iota({2, 4, 4}, type: :f32))
@@ -175,6 +160,17 @@ defmodule Nx.DimTest do
 
     assert_raise ArgumentError, ~r/got size #Nx\.Dim/, fn ->
       compiled.(tmpl, tmpl)
+    end
+
+    assert_raise ArgumentError, ~r/vectorized axes/, fn ->
+      Nx.Defn.compile(&Nx.abs/1, [Nx.vectorize(Nx.template({batch}, :f32), :v)])
+    end
+
+    # Concrete arguments keep TemplateDiff errors alongside symbolic arguments
+    mixed = Nx.Defn.compile(&Nx.dot/2, [Nx.template({batch, 4}, :f32), Nx.template({4, 2}, :f32)])
+
+    assert_raise ArgumentError, ~r/is not compatible with compiled function template/, fn ->
+      mixed.(Nx.iota({2, 4}, type: :f32), Nx.iota({4, 3}, type: :f32))
     end
   end
 end

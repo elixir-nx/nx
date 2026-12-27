@@ -1227,14 +1227,11 @@ defmodule Nx.Shape do
       |> Enum.drop(offset)
       |> Enum.with_index()
 
-    for {dim, i} <- axes do
-      if is_struct(dim, Nx.Dim) do
-        raise ArgumentError, "cannot infer squeeze axes for symbolic shape #{inspect(shape)}"
-      end
-
-      if dim == 1, do: i
+    if Enum.any?(axes, fn {dim, _i} -> is_struct(dim, Nx.Dim) end) do
+      raise ArgumentError, "cannot infer squeeze axes for symbolic shape #{inspect(shape)}"
     end
-    |> Enum.reject(&is_nil/1)
+
+    for {1, i} <- axes, do: i
   end
 
   @doc """

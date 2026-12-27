@@ -279,7 +279,7 @@ defmodule Nx.Defn.Expr do
               Nx.as_type(expr, type)
           end
 
-        Nx.broadcast(typed_expr, shape, names: names)
+        Nx.broadcast(to_expr(typed_expr), %{last | shape: shape, names: names})
       end
 
     {result, vectorized_axes}
@@ -1717,17 +1717,7 @@ defmodule Nx.Defn.Expr do
   defp ensure_compatible(t, out) do
     t
     |> Nx.as_type(out.type)
-    |> broadcast_to(out.shape, out.names)
-  end
-
-  defp broadcast_to(t, shape, names) do
-    if t.shape == shape do
-      %{t | names: names}
-    else
-      axes = Nx.Shape.broadcast_axes(t.shape, shape)
-      _ = Nx.Shape.broadcast!(t.shape, shape, axes, 0)
-      broadcast(%{t | shape: shape, names: names}, t, shape, axes)
-    end
+    |> Nx.broadcast(out)
   end
 
   # Rewrite commutative operations so the constant always come on the left
@@ -1740,10 +1730,10 @@ defmodule Nx.Defn.Expr do
           nullary_out = %{out | shape: {}, names: []}
 
           if s1 do
-            {constant(nullary_out, fun.(s1, s2)), t3 |> broadcast_to(out.shape, nil_names)}
+            {constant(nullary_out, fun.(s1, s2)), t3 |> Nx.broadcast(out, names: nil_names)}
           else
             {constant(nullary_out, s2),
-             apply(Nx, op, [t1, t3]) |> broadcast_to(out.shape, nil_names)}
+             apply(Nx, op, [t1, t3]) |> Nx.broadcast(out, names: nil_names)}
           end
 
         %T{} ->
@@ -1752,7 +1742,7 @@ defmodule Nx.Defn.Expr do
               nullary_out = %{out | shape: {}, names: []}
 
               {constant(nullary_out, s1),
-               apply(Nx, op, [t2, t3]) |> broadcast_to(out.shape, nil_names)}
+               apply(Nx, op, [t2, t3]) |> Nx.broadcast(out, names: nil_names)}
 
             %T{} ->
               {t1, t2}
