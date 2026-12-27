@@ -147,13 +147,15 @@ defmodule Nx.Defn.Evaluator do
     Composite.traverse(composite, &resolve_tensor(&1, bindings))
   end
 
-  defp resolve_op_args(_op, args, nil), do: args
+  defp resolve_op(_op, ans, args, nil), do: {ans, args}
 
-  defp resolve_op_args(:broadcast, [tensor, shape, axes], bindings) do
-    [tensor, Nx.Dim.resolve_shape(shape, bindings), axes]
+  defp resolve_op(:broadcast, ans, [tensor, shape, axes], bindings) do
+    {resolve_tensor(ans, bindings), [tensor, Nx.Dim.resolve_shape(shape, bindings), axes]}
   end
 
-  defp resolve_op_args(_op, args, _bindings), do: args
+  defp resolve_op(_op, ans, args, bindings) do
+    {resolve_tensor(ans, bindings), args}
+  end
 
   defp precompile(fun, vars, hooks) do
     {expr, output} =
@@ -576,8 +578,7 @@ defmodule Nx.Defn.Evaluator do
         {value, {caches, hold(held, arg)}}
       end)
 
-    ans = resolve_tensor(ans, state.bindings)
-    args = resolve_op_args(op, args, state.bindings)
+    {ans, args} = resolve_op(op, ans, args, state.bindings)
 
     {mod, args} =
       cond do

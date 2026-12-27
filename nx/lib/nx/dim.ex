@@ -100,40 +100,40 @@ defmodule Nx.Dim do
   end
 
   def bind_shape!(arg_shape, tmpl_shape, bindings, pos) do
-    arg_shape
-    |> Tuple.to_list()
-    |> Enum.zip(Tuple.to_list(tmpl_shape))
-    |> Enum.with_index()
-    |> Enum.reduce(bindings, fn
-      {{size, %__MODULE__{name: name, min: min, max: max}}, axis}, acc when is_integer(size) ->
-        if size < min or (max != nil and size > max) do
-          raise ArgumentError,
-                "dimension #{inspect(name)} at position #{pos} axis #{axis} got #{size}, outside #{min}..#{max || "infinity"}"
-        end
-
-        case acc do
-          %{^name => ^size} ->
-            acc
-
-          %{^name => prev} ->
+    Enum.zip_reduce(
+      [Tuple.to_list(arg_shape), Tuple.to_list(tmpl_shape), 0..(tuple_size(arg_shape) - 1)//1],
+      bindings,
+      fn
+        [size, %__MODULE__{name: name, min: min, max: max}, axis], acc when is_integer(size) ->
+          if size < min or (max != nil and size > max) do
             raise ArgumentError,
-                  "dimension #{inspect(name)} at position #{pos} axis #{axis} got #{size}, expected #{prev}"
+                  "dimension #{inspect(name)} at position #{pos} axis #{axis} got #{size}, outside #{min}..#{max || "infinity"}"
+          end
 
-          %{} ->
-            Map.put(acc, name, size)
-        end
+          case acc do
+            %{^name => ^size} ->
+              acc
 
-      {{size, size}, _axis}, acc when is_integer(size) ->
-        acc
+            %{^name => prev} ->
+              raise ArgumentError,
+                    "dimension #{inspect(name)} at position #{pos} axis #{axis} got #{size}, expected #{prev}"
 
-      {{got, expected}, axis}, _acc ->
-        raise ArgumentError,
-              "argument at position #{pos} axis #{axis} got size #{inspect(got)}, expected #{inspect(expected)}"
-    end)
+            %{} ->
+              Map.put(acc, name, size)
+          end
+
+        [size, size, _axis], acc when is_integer(size) ->
+          acc
+
+        [got, expected, axis], _acc ->
+          raise ArgumentError,
+                "argument at position #{pos} axis #{axis} got size #{inspect(got)}, expected #{inspect(expected)}"
+      end
+    )
   end
 
   defimpl String.Chars do
-    def to_string(%Nx.Dim{name: name}), do: Atom.to_string(name)
+    def to_string(%Nx.Dim{name: name}), do: "<#{name}>"
   end
 
   defimpl Inspect do

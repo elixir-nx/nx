@@ -24,7 +24,10 @@ defmodule Nx.DimTest do
 
     expr = Nx.Defn.debug_expr(&linear_softmax/3).(x, w, b)
     assert expr.shape == {batch, seq, 4}
-    assert inspect(expr) =~ "f32[batch][seq][4]"
+    assert inspect(expr) =~ "f32[<batch>][<seq>][4]"
+
+    assert inspect(Nx.template({batch, 8}, :f32, names: [:batch, :feat])) =~
+             "f32[batch: <batch>][feat: 8]"
 
     # Constant folding & commutative rewrites preserve symbolic shapes
     assert Nx.Defn.debug_expr(fn t -> Nx.add(t, 0) end).(x).shape == {batch, seq, 8}
@@ -89,20 +92,23 @@ defmodule Nx.DimTest do
 
     refute_received :traced
 
-    # Containers and constant-folded ops reuse the single symbolic graph too
-    container_fn = fn %{x: x} ->
+    # Nested containers and constant-folded ops reuse the single symbolic graph too
+    container_fn = fn %{nested: {x, y}} ->
       send(test_pid, :traced_container)
-      Nx.add(Nx.multiply(x, 1), 2)
+      Nx.add(Nx.multiply(x, 1), y)
     end
 
     compiled_map =
-      Nx.Defn.compile(container_fn, [%{x: Nx.template({batch, seq}, :f32)}])
+      Nx.Defn.compile(container_fn, [
+        %{nested: {Nx.template({batch, seq}, :f32), Nx.template({batch, seq}, :f32)}}
+      ])
 
     assert_received :traced_container
 
     for {b_sz, s_sz} <- [{1, 2}, {3, 4}] do
       x = Nx.iota({b_sz, s_sz}, type: :f32)
-      assert_equal(compiled_map.(%{x: x}), Nx.add(x, 2))
+      y = Nx.add(x, 2)
+      assert_equal(compiled_map.(%{nested: {x, y}}), Nx.add(x, y))
     end
 
     refute_received :traced_container
