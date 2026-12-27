@@ -46,12 +46,11 @@ defmodule EXLA.Defn.RuntimeCallTest do
     else
       x = Nx.iota({5})
 
-      # The BEAM must not crash or segfault: the failure must be a clean exit.
+      # The BEAM must not crash or segfault: the failure must be a clean exception.
       capture_log(fn ->
-        assert {{%RuntimeError{message: message}, _stacktrace}, _call_info} =
-                 catch_exit(EXLA.jit_apply(&add_offset/1, [x], client: :cuda))
-
-        assert message =~ "cuda"
+        assert_raise RuntimeError, ~r/cuda/, fn ->
+          EXLA.jit_apply(&add_offset/1, [x], client: :cuda)
+        end
       end)
     end
   end

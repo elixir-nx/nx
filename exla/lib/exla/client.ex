@@ -69,7 +69,10 @@ defmodule EXLA.Client do
                   "could not find EXLA client named #{inspect(name)}, the clients specified " <>
                     "in your config files are: #{inspect(Keyword.keys(clients))}"
 
-        GenServer.call(@name, {:client, name, options}, :infinity)
+        case GenServer.call(@name, {:client, name, options}, :infinity) do
+          {:ok, client} -> client
+          {:error, exception} -> raise exception
+        end
       )
   end
 
@@ -161,7 +164,18 @@ defmodule EXLA.Client do
   def handle_call({:client, name, options}, _from, state) do
     client = :persistent_term.get({__MODULE__, name}, nil) || build_client(name, options)
     :persistent_term.put({__MODULE__, name}, client)
-    {:reply, client, state}
+    {:reply, {:ok, client}, state}
+  rescue
+    # All clients share this process, so a failed build must not crash it. The caller
+    # raises the exception with its own stacktrace, so the one of the failure is logged.
+    exception ->
+      Logger.error(
+        "could not build EXLA client #{inspect(name)}\n" <>
+          Exception.format(:error, exception, __STACKTRACE__)
+      )
+
+      # Hibernating frees the memory of a client that was created but rejected.
+      {:reply, {:error, exception}, state, :hibernate}
   end
 
   @doc false
