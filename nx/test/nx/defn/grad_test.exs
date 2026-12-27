@@ -3127,6 +3127,25 @@ defmodule Nx.Defn.GradTest do
       assert Nx.to_number(Nx.any(Nx.is_nan(grad) |> Nx.logical_or(Nx.is_infinity(grad)))) == 1
     end
 
+    test "grad does not square the singular values" do
+      nuclear = &Nx.LinAlg.norm(&1, ord: :nuclear)
+      assert_equal(Nx.Defn.grad(Nx.tensor([[300.0]], type: :f16), nuclear), Nx.tensor([[1.0]]))
+
+      # u . diag(s) . vt is the input, so the gradient of its sum is a matrix of ones
+      product = fn t ->
+        {u, s, vt} = Nx.LinAlg.svd(t)
+        u |> Nx.multiply(s) |> Nx.dot(vt) |> Nx.sum()
+      end
+
+      # The squares overflow in the first and underflow in the second
+      for t <- [
+            Nx.tensor([[300.0, 0.0], [0.0, 10.0]], type: :f16),
+            Nx.tensor([[3.0e-24, 0.0], [0.0, 1.0e-24]], type: :f32)
+          ] do
+        assert_all_close(Nx.Defn.grad(t, product), Nx.broadcast(1.0, {2, 2}), atol: 5.0e-3)
+      end
+    end
+
     test "grad is finite when the repeated singular values are not in use" do
       rotation = Nx.tensor([[0.6, -0.8, 0.0], [0.8, 0.6, 0.0], [0.0, 0.0, 1.0]], type: :f64)
       t = Nx.dot(rotation, Nx.multiply(Nx.tensor([3.0, 1.0, 1.0], type: :f64), Nx.eye(3)))

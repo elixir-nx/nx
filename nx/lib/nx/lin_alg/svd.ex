@@ -451,17 +451,28 @@ defmodule Nx.LinAlg.SVD do
 
     eye_k = eye_from_vector(s_input)
 
-    s_sq = s_input ** 2
-    gaps = -(Nx.new_axis(s_sq, -1) - Nx.new_axis(s_sq, -2)) + eye_k
+    # The VJP divides by s_j² - s_i². Dividing by the sum and then by the difference
+    # avoids squares, which overflow and lose the difference between close values.
+    # The sum goes first because dividing by a small difference can overflow.
+    sums = Nx.new_axis(s_input, -2) + Nx.new_axis(s_input, -1)
+
+    # Below, adding the adjoint only cancels the Hermitian part of the numerators if
+    # the gaps are exactly antisymmetric. A compiler can round the two triangles
+    # differently, so one is built from the other.
+    upper_gaps = Nx.triu(Nx.new_axis(s_input, -2) - Nx.new_axis(s_input, -1))
+    gaps = upper_gaps - Nx.LinAlg.adjoint(upper_gaps)
 
     s = Nx.new_axis(s_input, -1) * eye_k
     ds_matrix = eye_k * Nx.new_axis(ds, -2)
 
     ut_du = Nx.dot(Nx.LinAlg.adjoint(u), [-1], batch_axes, du, [-2], batch_axes)
 
-    # The gaps are antisymmetric, so adding the adjoint gives (Uᴴ dU - dUᴴ U) / gaps.
-    # Dividing first keeps the numerators from cancelling out when U is in use.
-    ut_du_gaps = divide_unless_unused(Nx.select(eye_k, 0, ut_du), gaps)
+    # Adding the adjoint gives (Uᴴ dU - dUᴴ U) / (sums * gaps). Dividing first keeps
+    # the numerators from cancelling out when U is in use.
+    ut_du_gaps =
+      Nx.select(eye_k, 0, ut_du)
+      |> divide_unless_unused(sums)
+      |> divide_unless_unused(gaps)
 
     first_component_du =
       u
@@ -484,7 +495,11 @@ defmodule Nx.LinAlg.SVD do
       |> Nx.dot([-1], batch_axes, vt, [-2], batch_axes)
 
     vt_dv = Nx.dot(vt, [-1], batch_axes, Nx.LinAlg.adjoint(dvt), [-2], batch_axes)
-    vt_dv_gaps = divide_unless_unused(Nx.select(eye_k, 0, vt_dv), gaps)
+
+    vt_dv_gaps =
+      Nx.select(eye_k, 0, vt_dv)
+      |> divide_unless_unused(sums)
+      |> divide_unless_unused(gaps)
 
     first_dvt_component =
       s
