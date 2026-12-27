@@ -5880,7 +5880,7 @@ defmodule Nx do
 
     canonical_axes
     |> Keyword.keys()
-    |> order_vectorized_axes(input_orders)
+    |> order_vectorized_axes(input_orders, [])
     |> Enum.map(&List.keyfind!(canonical_axes, &1, 0))
   end
 
@@ -5888,9 +5888,9 @@ defmodule Nx do
   # avoids transposing inputs that agree with each other. Order of appearance decides
   # between the axes that can come next. In a cycle such as [x, y], [y, z], [z, x], any
   # of its axes can come next, but the axes that must follow the cycle cannot.
-  defp order_vectorized_axes([], _input_orders), do: []
+  defp order_vectorized_axes([], _input_orders, acc), do: Enum.reverse(acc)
 
-  defp order_vectorized_axes(names, input_orders) do
+  defp order_vectorized_axes(names, input_orders, acc) do
     next =
       Enum.find(names, fn name ->
         name
@@ -5898,7 +5898,7 @@ defmodule Nx do
         |> Enum.all?(&(name in preceding_axes(&1, names, input_orders, [])))
       end)
 
-    [next | order_vectorized_axes(List.delete(names, next), input_orders)]
+    order_vectorized_axes(List.delete(names, next), input_orders, [next | acc])
   end
 
   # Includes indirect predecessors: x precedes z given [x, y] and [y, z].
