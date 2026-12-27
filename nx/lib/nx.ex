@@ -5876,7 +5876,13 @@ defmodule Nx do
       end
 
     canonical_axes = Enum.reverse(canonical_axes_reversed)
-    input_orders = tensors |> Enum.map(&Keyword.keys(&1.vectorized_axes)) |> Enum.uniq()
+
+    input_orders =
+      tensors
+      |> Enum.map(fn tensor ->
+        tensor.vectorized_axes |> Keyword.keys() |> Enum.with_index() |> Map.new()
+      end)
+      |> Enum.uniq()
 
     canonical_axes
     |> Keyword.keys()
@@ -5913,10 +5919,11 @@ defmodule Nx do
   end
 
   defp always_before?(left, right, input_orders) do
-    shared = for order <- input_orders, left in order, right in order, do: order
+    comparisons =
+      for %{^left => left_index, ^right => right_index} <- input_orders,
+          do: left_index < right_index
 
-    left != right and shared != [] and
-      Enum.all?(shared, fn order -> Enum.find(order, &(&1 in [left, right])) == left end)
+    comparisons != [] and Enum.all?(comparisons)
   end
 
   defp devectorize_with_axes(tensor) do
