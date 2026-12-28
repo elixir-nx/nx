@@ -263,6 +263,32 @@ defmodule EXLA.Defn.APITest do
       assert tuple == {Nx.tensor(120.0), Nx.tensor(1)}
     end
 
+    defn hook_grad_fifth_power(x) do
+      grad(x, fn x ->
+        {acc, _, _} =
+          while {acc = Nx.tensor(1.0), x, i = 0}, i < 5 do
+            # The gradient of the product, reporting each time it runs.
+            product =
+              custom_grad(acc * x, [acc, x], fn g ->
+                g = io_call(g, :gradient_step)
+                [g * x, g * acc]
+              end)
+
+            {product, x, i + 1}
+          end
+
+        acc
+      end)
+    end
+
+    test "executes io_call in the gradient of a while once per iteration" do
+      fun = EXLA.jit(&hook_grad_fifth_power/1, hooks: %{gradient_step: send_to_self(:tag)})
+      assert_all_close(fun.(Nx.tensor(1.5)), 5 * 1.5 ** 4)
+
+      for _ <- 1..5, do: assert_received({:tag, _})
+      refute_received {:tag, _}
+    end
+
     defn hook_cond(a, b) do
       cond do
         a == -1 -> io_call(b * 2, :cond)
