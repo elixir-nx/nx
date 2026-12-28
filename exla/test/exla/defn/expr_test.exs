@@ -1541,6 +1541,90 @@ defmodule EXLA.Defn.ExprTest do
       assert_equal(cond_predicate(Nx.tensor(1), Nx.tensor(2)), Nx.tensor(1, type: {:u, 8}))
       assert_equal(cond_predicate(Nx.tensor(1), Nx.tensor(-2)), Nx.tensor(0, type: {:u, 8}))
     end
+
+    defn cond_shared_by_branches(x, which) do
+      product = Nx.dot(x, x)
+
+      cond do
+        which == 0 -> product + 1
+        which == 1 -> product - 1
+        true -> x
+      end
+    end
+
+    test "builds a node only the branches use inside the branches" do
+      x = Nx.tensor([[1.0, 2.0], [3.0, 4.0]])
+
+      for which <- 0..2 do
+        assert_equal(
+          cond_shared_by_branches(x, which),
+          evaluate(&cond_shared_by_branches/2, [x, which])
+        )
+      end
+
+      # The product is in the two branches that use it, and nothing computes
+      # it when the last branch is taken.
+      %{mlir_module: mlir_module} = EXLA.to_mlir_module(&cond_shared_by_branches/2, [x, 0])
+      [before_if | branches] = String.split(mlir_module, "stablehlo.if")
+      refute before_if =~ "stablehlo.dot_general"
+      assert length(String.split(Enum.join(branches), "stablehlo.dot_general")) == 3
+    end
+
+    defn cond_shared_with_scope(x, which) do
+      product = Nx.dot(x, x)
+
+      result =
+        cond do
+          which == 0 -> product + 1
+          true -> product - 1
+        end
+
+      result + product
+    end
+
+    test "builds a node the enclosing scope also uses once, before the if" do
+      x = Nx.tensor([[1.0, 2.0], [3.0, 4.0]])
+
+      for which <- 0..1 do
+        assert_equal(
+          cond_shared_with_scope(x, which),
+          evaluate(&cond_shared_with_scope/2, [x, which])
+        )
+      end
+
+      %{mlir_module: mlir_module} = EXLA.to_mlir_module(&cond_shared_with_scope/2, [x, 0])
+      assert length(String.split(mlir_module, "stablehlo.dot_general")) == 2
+    end
+
+    defn cond_shared_tuple_and_predicate(x, which) do
+      {values, indices} = Nx.top_k(x, k: 2)
+      total = Nx.sum(values)
+
+      cond do
+        which == 0 ->
+          cond do
+            total > 0 -> values + indices
+            true -> values - indices
+          end
+
+        total > 100 ->
+          values * total
+
+        true ->
+          indices - total
+      end
+    end
+
+    test "computes nested conds whose branches share a tuple and a predicate" do
+      x = Nx.tensor([[1.0, 2.0], [3.0, 4.0]])
+
+      for input <- [x, Nx.negate(x), Nx.multiply(x, 100)], which <- 0..1 do
+        assert_all_close(
+          cond_shared_tuple_and_predicate(input, which),
+          evaluate(&cond_shared_tuple_and_predicate/2, [input, which])
+        )
+      end
+    end
   end
 
   describe "while/3" do

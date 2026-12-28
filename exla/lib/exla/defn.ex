@@ -2257,8 +2257,13 @@ defmodule EXLA.Defn do
     true_ids = Tree.scope_ids(on_true)
     false_ids = Tree.scope_ids(on_false)
 
-    cache = recur_shared_ids(on_true, false_ids, state, cache)
-    cache = recur_shared_ids(on_false, true_ids, state, cache)
+    # What a branch reads from the enclosing scope is built before the if. A
+    # node that only the branches use is built inside each branch that uses
+    # it: one branch runs, so building it before the if would compute it even
+    # when the branch taken does not use it, and keep its result until the if
+    # returns.
+    cache = recur_shared_ids(on_true, state, cache)
+    cache = recur_shared_ids(on_false, state, cache)
 
     out_typespecs = container_to_typespecs(on_true)
 
@@ -2283,31 +2288,26 @@ defmodule EXLA.Defn do
     end
   end
 
-  defp recur_shared_ids(
-         expr,
-         other_ids,
-         %{scope_ids: ids} = state,
-         cache
-       ) do
+  defp recur_shared_ids(expr, %{scope_ids: ids} = state, cache) do
     {_, cache} =
       Composite.reduce(expr, {%{}, cache}, fn node, acc ->
-        do_recur_shared_ids(node, state, acc, {ids, other_ids})
+        do_recur_shared_ids(node, state, acc, ids)
       end)
 
     cache
   end
 
-  defp shared?(_id, :parameter, _args, _shared_ids),
+  defp shared?(_id, :parameter, _args, _parent_ids),
     do: true
 
   # We never pass reference to tuples around, only through their elements,
   # so if a tuple is in a predicate, then it all must be in a predicate.
-  defp shared?(_id, :elem, [%T{data: %Expr{id: tuple_id}}, _pos], {parent_ids, sibling_ids})
-       when is_map_key(parent_ids, tuple_id) or is_map_key(sibling_ids, tuple_id),
+  defp shared?(_id, :elem, [%T{data: %Expr{id: tuple_id}}, _pos], parent_ids)
+       when is_map_key(parent_ids, tuple_id),
        do: true
 
-  defp shared?(id, _op, _args, {parent_ids, sibling_ids}),
-    do: is_map_key(parent_ids, id) or is_map_key(sibling_ids, id)
+  defp shared?(id, _op, _args, parent_ids),
+    do: is_map_key(parent_ids, id)
 
   defp do_recur_shared_ids(
          %T{data: %Expr{id: id, op: op, args: args}} = expr,
