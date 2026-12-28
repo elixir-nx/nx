@@ -4525,35 +4525,29 @@ defmodule Nx.Defn.GradTest do
       grad(x, fn x ->
         {acc, _, _} =
           while {acc = Nx.tensor(1.0), x, i = 0}, i < 5 do
-            {acc * x, x, i + 1}
+            # The gradient of the product, reporting each time it runs.
+            product =
+              custom_grad(acc * x, [acc, x], fn g ->
+                g = io_call(g, :gradient_step)
+                [g * x, g * acc]
+              end)
+
+            {product, x, i + 1}
           end
 
         acc
       end)
     end
 
-    # Every operation in the expression, including the ones inside loop bodies.
-    defp operations(%Nx.Tensor{data: %Nx.Defn.Expr{id: id, op: op}} = expr, seen) do
-      if is_map_key(seen, id) do
-        seen
-      else
-        {_, seen} =
-          Nx.Defn.Tree.apply_args(expr, :all, Map.put(seen, id, op), fn arg, seen ->
-            {arg, operations(arg, seen)}
-          end)
+    test "runs the gradient of the body once per iteration" do
+      parent = self()
+      hooks = %{gradient_step: fn _ -> send(parent, :gradient_step) end}
+      fun = Nx.Defn.jit(&grad_fifth_power_via_while/1, hooks: hooks)
 
-        seen
-      end
-    end
+      assert_all_close(fun.(Nx.tensor(1.5)), 5 * 1.5 ** 4)
 
-    test "takes a step of the body or a step of its gradient in each turn" do
-      x = Nx.tensor(1.5)
-      assert_all_close(grad_fifth_power_via_while(x), 5 * 1.5 ** 4)
-
-      # The function has no cond of its own, so one in its gradient is the
-      # loop choosing which of the two steps to run.
-      expr = Nx.Defn.debug_expr(&grad_fifth_power_via_while/1).(x)
-      assert :cond in Map.values(operations(expr, %{}))
+      for _ <- 1..5, do: assert_received(:gradient_step)
+      refute_received :gradient_step
     end
   end
 
