@@ -1026,62 +1026,41 @@ defmodule Torchx.Backend do
 
     {device, _} = left_tx
 
-    if l.type == {:u, 64} do
-      # We emulate u64 numbers with s64.
+    result =
+      if out.type == {:u, 64} do
+        unsigned_remainder(left_tx, right_tx, device)
+      else
+        Torchx.fmod(left_tx, right_tx)
+      end
 
-      # Numbers smaller than max_s64 are kept as positive s64 and fmod
-      # works fine for those.
+    result
+    |> Torchx.to_type(to_torch_type(out.type, device))
+    |> to_nx(out)
+  end
 
-      remainder_from_positive = Torchx.fmod(left_tx, right_tx)
+  defp unsigned_remainder(dividend, divisor, device) do
+    zero = Torchx.scalar_tensor(0, :long, device)
+    one = Torchx.scalar_tensor(1, :long, device)
+    mask = Torchx.scalar_tensor(0x7FFF_FFFF_FFFF_FFFF, :long, device)
 
-      # Numbers bigger than max_s64 are kept as negative s64. Consider
-      # such s64 number denoted as x. We can decompose x into two
-      # positive s64 numbers:
-      #
-      #   x = max_s64 + rest
-      #
-      # We can obtain rest as follows:
-      #
-      #   rest = x - max_s64
-      #
-      # We also know that the following holds:
-      #
-      #   x mod y = ((max_s64 mod y) + (rest mod y)) mod y
-      #
-      # We can safely compute operations on the right hand side using
-      # s64 numbers.
+    # A divisor with the high bit set fits at most once. Compare the low
+    # bits when both operands have the high bit set.
+    large = Torchx.less(divisor, zero)
+    low = Torchx.bitwise_and(dividend, mask)
+    difference = Torchx.subtract(low, Torchx.bitwise_and(divisor, mask))
+    fits = Torchx.logical_and(Torchx.less(dividend, zero), Torchx.greater_equal(difference, zero))
+    large_result = Torchx.where(fits, difference, dividend)
 
-      max_s64_tx =
-        Nx.Constants.max_finite(:s64, backend: {Torchx.Backend, device: device}) |> from_nx()
+    # Reduce half the unsigned dividend, then restore the last bit.
+    # Subtract the divisor before doubling the remainder to stay in s64.
+    divisor = Torchx.where(large, one, divisor)
+    half = Torchx.bitwise_and(Torchx.right_shift(dividend, one), mask)
+    rest = Torchx.fmod(half, divisor)
+    delta = Torchx.subtract(rest, Torchx.subtract(divisor, rest))
+    delta = Torchx.add(delta, Torchx.bitwise_and(dividend, one))
+    small_result = Torchx.add(delta, Torchx.where(Torchx.less(delta, zero), divisor, zero))
 
-      rest_tx = Torchx.subtract(left_tx, max_s64_tx)
-
-      remainder_from_negative =
-        Torchx.fmod(
-          Torchx.add(
-            Torchx.fmod(rest_tx, right_tx),
-            Torchx.fmod(max_s64_tx, right_tx)
-          ),
-          right_tx
-        )
-
-      zero = Torchx.scalar_tensor(0, to_torch_type(l.type, device), device)
-
-      left_tx
-      |> Torchx.less(zero)
-      |> Torchx.where(remainder_from_negative, remainder_from_positive)
-      |> then(fn result_tx ->
-        Torchx.to_type(result_tx, to_torch_type(out.type, device_from_ref(result_tx)))
-      end)
-      |> to_nx(out)
-    else
-      left_tx
-      |> Torchx.fmod(right_tx)
-      |> then(fn result_tx ->
-        Torchx.to_type(result_tx, to_torch_type(out.type, device_from_ref(result_tx)))
-      end)
-      |> to_nx(out)
-    end
+    Torchx.where(large, large_result, small_result)
   end
 
   defp maybe_upcast(%T{type: t} = left, %T{type: t} = right),

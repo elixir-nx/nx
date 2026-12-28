@@ -105,6 +105,18 @@ defmodule Torchx.NxTest do
       assert_equal(col, Nx.tensor([[10.0], [20.0]]))
     end
 
+    test "u64 remainder across the signed boundary" do
+      high_bit = 0x8000_0000_0000_0000
+      max = 0xFFFF_FFFF_FFFF_FFFF
+      dividends = [10, high_bit - 1, high_bit, high_bit + 1, max]
+      divisors = [1, 10, high_bit - 1, high_bit, high_bit + 1, max]
+      row = Nx.tensor([dividends], type: :u64)
+      col = Nx.tensor(Enum.map(divisors, &[&1]), type: :u64)
+
+      expected = for divisor <- divisors, dividend <- dividends, do: rem(dividend, divisor)
+      assert Nx.to_flat_list(Nx.remainder(row, col)) == expected
+    end
+
     test "remainder with emulated u64 operands" do
       a = Nx.tensor([9_223_372_036_854_775_808, 18_446_744_073_709_551_321], type: :u64)
       b = Nx.tensor(10, type: :u64)
