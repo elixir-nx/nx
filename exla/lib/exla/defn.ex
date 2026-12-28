@@ -2257,11 +2257,6 @@ defmodule EXLA.Defn do
     true_ids = Tree.scope_ids(on_true)
     false_ids = Tree.scope_ids(on_false)
 
-    # What a branch reads from the enclosing scope is built before the if. A
-    # node that only the branches use is built inside each branch that uses
-    # it: one branch runs, so building it before the if would compute it even
-    # when the branch taken does not use it, and keep its result until the if
-    # returns.
     cache = recur_shared_ids(on_true, state, cache)
     cache = recur_shared_ids(on_false, state, cache)
 
