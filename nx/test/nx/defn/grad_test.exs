@@ -4520,6 +4520,53 @@ defmodule Nx.Defn.GradTest do
         assert_equal(result, 1)
       end
     end
+
+    defn grad_fifth_power_via_while(x) do
+      grad(x, fn x ->
+        {acc, _, _} =
+          while {acc = Nx.tensor(1.0), x, i = 0}, i < 5 do
+            {acc * x, x, i + 1}
+          end
+
+        acc
+      end)
+    end
+
+    # The nodes of the given op in the scope of the expression.
+    defp scope_nodes(expr, op) do
+      {found, _seen} =
+        Nx.Defn.Composite.reduce(expr, {[], %{}}, &scope_nodes(&1, &2, op))
+
+      found
+    end
+
+    defp scope_nodes(%Nx.Tensor{data: %Nx.Defn.Expr{id: id}} = expr, {found, seen}, op) do
+      if is_map_key(seen, id) do
+        {found, seen}
+      else
+        found = if expr.data.op == op, do: [expr | found], else: found
+
+        {_, acc} =
+          Nx.Defn.Tree.apply_args(expr, :scope, {found, Map.put(seen, id, true)}, fn arg, acc ->
+            {arg, scope_nodes(arg, acc, op)}
+          end)
+
+        acc
+      end
+    end
+
+    test "takes a step of the body or a step of its gradient in each turn" do
+      x = Nx.tensor(1.5)
+      assert_all_close(grad_fifth_power_via_while(x), 5 * 1.5 ** 4)
+
+      # The loop that computes the gradient chooses between the two steps
+      # with a cond, which runs only the one chosen.
+      whiles = Nx.Defn.debug_expr(&grad_fifth_power_via_while/1).(x) |> scope_nodes(:while)
+
+      assert Enum.any?(whiles, fn %{data: %{args: [_initial, _arg, _condition, body]}} ->
+               scope_nodes(body, :cond) != []
+             end)
+    end
   end
 
   describe "axes" do
