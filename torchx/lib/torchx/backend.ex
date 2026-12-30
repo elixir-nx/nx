@@ -1027,15 +1027,34 @@ defmodule Torchx.Backend do
     {device, _} = left_tx
 
     result =
-      if out.type == {:u, 64} do
-        unsigned_remainder(left_tx, right_tx, device)
-      else
-        Torchx.fmod(left_tx, right_tx)
+      case {l.type, r.type, out.type} do
+        {_, _, {:u, 64}} ->
+          unsigned_remainder(left_tx, right_tx, device)
+
+        {{:u, 64}, {:s, _}, _} ->
+          unsigned_remainder(left_tx, magnitude(right_tx, device), device)
+
+        _ ->
+          Torchx.fmod(left_tx, right_tx)
       end
 
     result
     |> Torchx.to_type(to_torch_type(out.type, device))
     |> to_nx(out)
+  end
+
+  # The minimum s64 already encodes its unsigned magnitude and cannot be
+  # negated safely.
+  defp magnitude(tensor, device) do
+    zero = Torchx.scalar_tensor(0, :long, device)
+    min = Torchx.scalar_tensor(-0x8000_0000_0000_0000, :long, device)
+    is_min = Torchx.equal(tensor, min)
+    safe = Torchx.where(is_min, zero, tensor)
+
+    # Torchx.abs rounds large s64 values on MPS with LibTorch 2.8.
+    safe
+    |> Torchx.less(zero)
+    |> Torchx.where(Torchx.subtract(zero, safe), tensor)
   end
 
   defp unsigned_remainder(dividend, divisor, device) do

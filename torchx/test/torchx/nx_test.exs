@@ -117,6 +117,31 @@ defmodule Torchx.NxTest do
       assert Nx.to_flat_list(Nx.remainder(row, col)) == expected
     end
 
+    test "u64 remainder by signed integers" do
+      dividends = [
+        10,
+        2_706_001_704_013_606_892,
+        0x7FFF_FFFF_FFFF_FFFF,
+        0x8000_0000_0000_0000,
+        0xFFFF_FFFF_FFFF_FFFF
+      ]
+
+      row = Nx.tensor([dividends], type: :u64)
+
+      for bits <- [8, 16, 32, 64] do
+        large = if bits >= 32, do: [585_843_760, -585_843_760], else: []
+        divisors = [3, -7, 10, -Integer.pow(2, bits - 1)] ++ large
+        col = Nx.tensor(Enum.map(divisors, &[&1]), type: {:s, bits})
+
+        expected =
+          for divisor <- divisors do
+            for dividend <- dividends, do: rem(dividend, divisor)
+          end
+
+        assert_equal(Nx.remainder(row, col), Nx.tensor(expected, type: :s64))
+      end
+    end
+
     test "remainder with emulated u64 operands" do
       a = Nx.tensor([9_223_372_036_854_775_808, 18_446_744_073_709_551_321], type: :u64)
       b = Nx.tensor(10, type: :u64)
