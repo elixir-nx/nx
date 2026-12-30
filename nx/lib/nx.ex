@@ -10197,7 +10197,8 @@ defmodule Nx do
       returns the index of the absolute maximum value in the tensor.
 
     * `:keep_axis` - whether or not to keep the reduced axis with
-      a size of 1. Defaults to `false`.
+      a size of 1. Without `:axis`, all axes are kept with a size
+      of 1. Defaults to `false`.
 
     * `:tie_break` - how to break ties. one of `:high`, or `:low`.
       default behavior is to always return the lower index.
@@ -10313,7 +10314,8 @@ defmodule Nx do
       returns the index of the absolute minimum value in the tensor.
 
     * `:keep_axis` - whether or not to keep the reduced axis with
-      a size of 1. Defaults to `false`.
+      a size of 1. Without `:axis`, all axes are kept with a size
+      of 1. Defaults to `false`.
 
     * `:tie_break` - how to break ties. one of `:high`, or `:low`.
       Default behavior is to always return the lower index.
@@ -10441,14 +10443,17 @@ defmodule Nx do
       %{shape: shape, names: names, type: type} = tensor
       Nx.Shared.raise_complex_not_supported(type, op, 2)
 
+      # Scalars have no axis to keep.
+      keep_axis = opts[:keep_axis] && tuple_size(shape) > offset
+
       {tensor, shape, names, axis} =
         cond do
           axis = opts[:axis] ->
             axis = Nx.Shape.normalize_axis(shape, axis, names, offset)
-            {new_shape, new_names} = Nx.Shape.contract(shape, [axis], names, opts[:keep_axis])
+            {new_shape, new_names} = Nx.Shape.contract(shape, [axis], names, keep_axis)
             {tensor, new_shape, new_names, axis}
 
-          offset == 0 ->
+          offset == 0 and !keep_axis ->
             # unvectorized case, so we can reduce all
             {tensor, {}, [], nil}
 
@@ -10458,24 +10463,23 @@ defmodule Nx do
                 shape,
                 count_up(tuple_size(shape) - offset, offset),
                 names,
-                opts[:keep_axis]
+                keep_axis
               )
 
+            # Reduce over a single flattened axis, so that the backend
+            # keeps the remaining reduced axes, all of size 1.
             flattened_shape =
-              if opts[:keep_axis] do
-                new_shape
-                |> Tuple.delete_at(tuple_size(new_shape) - 1)
-                |> tuple_append(:auto)
+              if keep_axis do
+                put_elem(new_shape, offset, :auto)
               else
                 tuple_append(new_shape, :auto)
               end
 
-            reshaped_tensor = reshape(tensor, flattened_shape)
-            {reshaped_tensor, new_shape, new_names, offset}
+            {reshape(tensor, flattened_shape), new_shape, new_names, offset}
         end
 
       out = %{tensor | type: Nx.Type.normalize!(opts[:type]), shape: shape, names: names}
-      opts = [tie_break: tie_break, axis: axis, keep_axis: opts[:keep_axis]]
+      opts = [tie_break: tie_break, axis: axis, keep_axis: keep_axis]
       apply(impl!(tensor), op, [out, tensor, opts])
     end)
   end
