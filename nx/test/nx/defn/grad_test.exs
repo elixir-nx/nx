@@ -4267,9 +4267,39 @@ defmodule Nx.Defn.GradTest do
         if_tuple_both(a)
       )
     end
+
+    defn if_repeated_output(x) do
+      {a, b} =
+        if x > 0 do
+          square = x * x
+          {square, square}
+        else
+          {x, -x}
+        end
+
+      a + 3 * b
+    end
+
+    test "adds both gradient contributions when a branch returns the same expression twice" do
+      assert_equal(grad(&if_repeated_output/1).(Nx.tensor(2.0)), Nx.tensor(16.0))
+    end
   end
 
   describe "while" do
+    defn while_repeated_output(x) do
+      {_, result, _} =
+        while {i = 0, value = x, _unused = 0.0}, i < 1 do
+          square = value * value
+          {i + 1, square, square}
+        end
+
+      result
+    end
+
+    test "preserves the gradient when the second copy of a loop output is unused" do
+      assert_equal(grad(&while_repeated_output/1).(Nx.tensor(2.0)), Nx.tensor(4.0))
+    end
+
     defn grad_while_constant(t) do
       grad(t, fn t ->
         {_, t} =
