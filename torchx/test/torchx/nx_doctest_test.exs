@@ -31,15 +31,16 @@ defmodule Torchx.NxDoctestTest do
     rfft: 2,
     irfft: 2,
     expm1: 1,
-    standard_deviation: 2
+    standard_deviation: 2,
+    atan2: 2
   ]
 
   if Application.compile_env(:torchx, :is_apple_arm64) do
-    @os_rounding_error_doctests [sin: 1, erf: 1]
+    @os_rounding_error_doctests [sin: 1, erf: 1, tan: 1, asin: 1, atan: 1]
   else
     case :os.type() do
-      {:win32, _} -> @os_rounding_error_doctests [expm1: 1, erf: 1]
-      _ -> @os_rounding_error_doctests []
+      {:win32, _} -> @os_rounding_error_doctests [expm1: 1, erf: 1, atanh: 1]
+      _ -> @os_rounding_error_doctests [sinh: 1]
     end
   end
 

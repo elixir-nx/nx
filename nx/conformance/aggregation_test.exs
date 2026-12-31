@@ -416,6 +416,20 @@ defmodule Nx.Conformance.AggregationTest do
       assert Nx.type(result) == {:u, 8}
       assert Nx.shape(result) == {}
     end
+
+    @tag :vectorized
+    test "integers with several vectorized axes and inner axes" do
+      x = Nx.tensor([[0, 1], [2, 3]], type: :u8) |> Nx.vectorize(:x)
+      y = Nx.tensor([[0, 1], [2, 4], [1, 2]], type: :u8) |> Nx.vectorize(:y)
+
+      result = Nx.all_close(x, y, atol: 1, rtol: 0)
+
+      expected =
+        Nx.tensor([[1, 0, 1], [0, 1, 1]], type: :u8, names: [:x, :y])
+        |> Nx.vectorize([:x, :y])
+
+      assert_equal(result, expected)
+    end
   end
 
   describe "Nx.all_close/3" do
@@ -503,6 +517,51 @@ defmodule Nx.Conformance.AggregationTest do
       assert_equal(result, Nx.tensor(1, type: :u8))
       assert Nx.type(result) == {:u, 8}
       assert Nx.shape(result) == {}
+    end
+
+    test "unsigned integers where the difference is negative" do
+      left = Nx.tensor(0, type: :u8)
+      right = Nx.tensor(1, type: :u8)
+
+      result = Nx.all_close(left, right, atol: 1, rtol: 0)
+
+      assert_equal(result, Nx.tensor(1, type: :u8))
+    end
+
+    test "signed integers further apart than their type holds" do
+      left = Nx.tensor(127, type: :s8)
+      right = Nx.tensor(-128, type: :s8)
+
+      result = Nx.all_close(left, right, atol: 2, rtol: 0)
+
+      assert_equal(result, Nx.tensor(0, type: :u8))
+    end
+
+    test "s32 integers above 2^24" do
+      left = Nx.tensor(16_777_217, type: :s32)
+      right = Nx.tensor(16_777_216, type: :s32)
+
+      result = Nx.all_close(left, right, atol: 0.5, rtol: 0)
+
+      assert_equal(result, Nx.tensor(0, type: :u8))
+    end
+
+    test "s64 integers above 2^53" do
+      left = Nx.tensor(9_007_199_254_740_993, type: :s64)
+      right = Nx.tensor(9_007_199_254_740_992, type: :s64)
+
+      result = Nx.all_close(left, right, atol: 0.5, rtol: 0)
+
+      assert_equal(result, Nx.tensor(0, type: :u8))
+    end
+
+    test "s64 integers further apart than the s64 maximum" do
+      left = Nx.tensor(9_223_372_036_854_775_807, type: :s64)
+      right = Nx.tensor(-9_223_372_036_854_775_808, type: :s64)
+
+      result = Nx.all_close(left, right, atol: 2, rtol: 0)
+
+      assert_equal(result, Nx.tensor(0, type: :u8))
     end
 
     @tag :f32
@@ -3139,6 +3198,41 @@ defmodule Nx.Conformance.AggregationTest do
       assert Nx.shape(result) == {2}
     end
 
+    test "keeps the axis of the whole tensor" do
+      input = Nx.tensor([3, 1, 2])
+
+      for tie_break <- [:low, :high] do
+        opts = [keep_axis: true, tie_break: tie_break]
+
+        assert_equal(Nx.argmax(input, opts), Nx.tensor([0]))
+        assert_equal(Nx.argmin(input, opts), Nx.tensor([1]))
+        assert Nx.shape(Nx.argmax(input, opts)) == {1}
+        assert Nx.shape(Nx.argmin(input, opts)) == {1}
+      end
+    end
+
+    @tag :vectorized
+    test "keeps every axis of vectorized matrices and scalars" do
+      matrices =
+        Nx.vectorize(
+          Nx.tensor([[[1, 9], [3, 4]], [[5, 6], [8, 2]]], names: [:batch, :x, :y]),
+          :batch
+        )
+
+      scalars = Nx.vectorize(Nx.tensor([4, 5]), :batch)
+
+      for {fun, indices} <- [{&Nx.argmax/2, [1, 2]}, {&Nx.argmin/2, [0, 3]}] do
+        result = fun.(matrices, keep_axis: true)
+
+        assert Nx.shape(result) == {1, 1}
+        assert Nx.names(result) == [:x, :y]
+        assert_equal(Nx.devectorize(result), Nx.tensor(Enum.map(indices, &[[&1]])))
+
+        assert_equal(Nx.devectorize(fun.(scalars, keep_axis: true)), Nx.tensor([0, 0]))
+        assert_equal(fun.(Nx.tensor(4), keep_axis: true), Nx.tensor(0))
+      end
+    end
+
     test "scalar" do
       result = Nx.argmax(Nx.tensor(4), [])
 
@@ -3296,6 +3390,20 @@ defmodule Nx.Conformance.AggregationTest do
       assert_equal(result, Nx.tensor(5))
       assert Nx.type(result) == {:s, 32}
       assert Nx.shape(result) == {}
+    end
+
+    @tag :jit
+    @tag :named_axes
+    test "compiled, keeps every axis of a named matrix" do
+      input = Nx.tensor([[1, 9], [3, 4]], names: [:x, :y])
+
+      for {fun, index} <- [{&Nx.argmax/2, 1}, {&Nx.argmin/2, 0}] do
+        result = Nx.Defn.jit(&fun.(&1, keep_axis: true)).(input)
+
+        assert_equal(result, Nx.tensor([[index]]))
+        assert Nx.shape(result) == {1, 1}
+        assert Nx.names(result) == [:x, :y]
+      end
     end
 
     test "along an axis" do

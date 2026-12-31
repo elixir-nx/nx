@@ -104,7 +104,7 @@ defmodule Torchx.MixProject do
 
   defp libtorch_config() do
     target = System.get_env("LIBTORCH_TARGET", "cpu")
-    version = System.get_env("LIBTORCH_VERSION", "2.8.0")
+    version = System.get_env("LIBTORCH_VERSION", "2.16.0")
     env_dir = System.get_env("LIBTORCH_DIR")
 
     # Supported targets for each LibTorch version:
@@ -116,10 +116,19 @@ defmodule Torchx.MixProject do
               {true, ["cpu", "cu118", "cu126", "cu128"]}
 
             Version.match?(parsed, "< 2.9.0") ->
-              {false, ["cpu", "cu126", "cu129"]}
+              {false, ["cpu", "cu126", "cu128", "cu129"]}
+
+            Version.match?(parsed, "< 2.12.0") ->
+              {false, ["cpu", "cu126", "cu128", "cu130"]}
+
+            Version.match?(parsed, "< 2.15.0") ->
+              {false, ["cpu", "cu126", "cu130", "cu132"]}
+
+            Version.match?(parsed, "< 2.16.0") ->
+              {false, ["cpu", "cu132", "cu134"]}
 
             true ->
-              {false, ["cpu", "cu126", "cu128", "cu130"]}
+              {false, ["cpu", "cu132", "cu134", "cu135"]}
           end
 
         _ ->

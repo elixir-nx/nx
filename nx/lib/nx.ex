@@ -5444,13 +5444,17 @@ defmodule Nx do
       iex> xy = Nx.tensor([[[5]], [[6]]]) |> Nx.vectorize(:y) |> Nx.vectorize(:x)
       iex> [x, xy] = Nx.reshape_vectors([x, xy])
       iex> x.vectorized_axes
-      [x: 3, y: 1]
+      [y: 1, x: 3]
       iex> xy.vectorized_axes
-      [x: 1, y: 2]
+      [y: 2, x: 1]
 
-  The resulting tensors will all present the combined vectors in the
-  same order in which each unique vector appears in the input.
-  The example below shows how this behaves for a pair of tensors.
+  The resulting tensors all have the same vectorized axes in the same order.
+  If one axis comes before another in every input that has both, it also comes
+  before it in the result. That is why `:y` comes first in the example above.
+  When more than one axis can come next, the one that appears first in the input
+  list does. Inputs with a different order are transposed.
+
+  The example below has no input with both axes, so the order of the list is used.
 
       iex> x = Nx.tensor([1, 2, 3]) |> Nx.vectorize(:x)
       iex> y = Nx.tensor([4]) |> Nx.vectorize(:y)
@@ -5531,7 +5535,7 @@ defmodule Nx do
   Broadcasts vectorized axes, ensuring they end up with the same final size.
 
   The inner shape is unchanged for each tensor.
-  The order of the vectorized axes is determined by order of appearance in the input list.
+  The order of the vectorized axes is the one described in `reshape_vectors/2`.
 
   ## Options
 
@@ -5565,30 +5569,30 @@ defmodule Nx do
       iex> [broadcast_x, broadcast_xy] = Nx.broadcast_vectors([x, xy], align_ranks: true)
       iex> broadcast_x
       #Nx.Tensor<
-        vectorized[x: 2][y: 2]
+        vectorized[y: 2][x: 2]
         s32[1]
         [
           [
             [1],
-            [1]
+            [2]
           ],
           [
-            [2],
+            [1],
             [2]
           ]
         ]
       >
       iex> broadcast_xy
       #Nx.Tensor<
-        vectorized[x: 2][y: 2]
+        vectorized[y: 2][x: 2]
         s32[1]
         [
           [
             [5],
-            [6]
+            [5]
           ],
           [
-            [5],
+            [6],
             [6]
           ]
         ]
@@ -5837,6 +5841,7 @@ defmodule Nx do
         target_names = List.duplicate(nil, n + size) ++ names
 
         t
+        |> move_vectorized_axes_to_front(Keyword.keys(canonical_vectorized_axes))
         |> devectorize()
         |> reshape(target_shape, names: target_names)
     end)
@@ -5870,7 +5875,55 @@ defmodule Nx do
           end
       end
 
-    Enum.reverse(canonical_axes_reversed)
+    canonical_axes = Enum.reverse(canonical_axes_reversed)
+
+    input_orders =
+      tensors
+      |> Enum.map(fn tensor ->
+        tensor.vectorized_axes |> Keyword.keys() |> Enum.with_index() |> Map.new()
+      end)
+      |> Enum.uniq()
+
+    canonical_axes
+    |> Keyword.keys()
+    |> order_vectorized_axes(input_orders, [])
+    |> Enum.map(&List.keyfind!(canonical_axes, &1, 0))
+  end
+
+  # An axis comes after another if it does so in every input that has both, which
+  # avoids transposing inputs that agree with each other. Order of appearance decides
+  # between the axes that can come next. In a cycle such as [x, y], [y, z], [z, x], any
+  # of its axes can come next, but the axes that must follow the cycle cannot.
+  defp order_vectorized_axes([], _input_orders, acc), do: Enum.reverse(acc)
+
+  defp order_vectorized_axes(names, input_orders, acc) do
+    next =
+      Enum.find(names, fn name ->
+        name
+        |> preceding_axes(names, input_orders, [])
+        |> Enum.all?(&(name in preceding_axes(&1, names, input_orders, [])))
+      end)
+
+    order_vectorized_axes(List.delete(names, next), input_orders, [next | acc])
+  end
+
+  # Includes indirect predecessors: x precedes z given [x, y] and [y, z].
+  defp preceding_axes(name, names, input_orders, acc) do
+    Enum.reduce(names, acc, fn other, acc ->
+      if other not in acc and always_before?(other, name, input_orders) do
+        preceding_axes(other, names, input_orders, [other | acc])
+      else
+        acc
+      end
+    end)
+  end
+
+  defp always_before?(left, right, input_orders) do
+    comparisons =
+      for %{^left => left_index, ^right => right_index} <- input_orders,
+          do: left_index < right_index
+
+    comparisons != [] and Enum.all?(comparisons)
   end
 
   defp devectorize_with_axes(tensor) do
@@ -9075,22 +9128,38 @@ defmodule Nx do
 
     [%T{vectorized_axes: vectorized_axes} = a, b] = broadcast_vectors([a, b], align_ranks: true)
 
-    if vectorized_axes != [] do
-      vectorized_all_close(a, b, opts)
+    # Vectorized floats skip the block, as some backends implement it for scalar outputs only.
+    # Integers need it because it lets the backend choose where to compute in f64.
+    if vectorized_axes != [] and
+         not (Nx.Type.integer?(a.type) and Nx.Type.integer?(b.type)) do
+      vectorized_all_close(a, b, 0, opts)
     else
-      out = %{a | names: [], shape: {}, type: {:u, 8}}
+      sizes = Keyword.values(vectorized_axes)
+      vectorized_rank = length(sizes)
 
-      block(struct!(Nx.Block.AllClose, opts), [a, b], out, fn %Nx.Block.AllClose{} = o, a, b ->
-        vectorized_all_close(a, b,
+      out = %{
+        a
+        | names: List.duplicate(nil, vectorized_rank),
+          shape: List.to_tuple(sizes),
+          type: {:u, 8},
+          vectorized_axes: []
+      }
+
+      args = [devectorize(a, keep_names: false), devectorize(b, keep_names: false)]
+
+      block(struct!(Nx.Block.AllClose, opts), args, out, fn %Nx.Block.AllClose{} = o, a, b ->
+        vectorized_all_close(a, b, vectorized_rank,
           equal_nan: o.equal_nan,
           rtol: o.rtol,
           atol: o.atol
         )
       end)
+      |> vectorize(vectorized_axes)
     end
   end
 
-  defp vectorized_all_close(a, b, opts) do
+  # Reduces all axes of a and b except the first `kept_rank` ones.
+  defp vectorized_all_close(a, b, kept_rank, opts) do
     atol = opts[:atol]
     rtol = opts[:rtol]
 
@@ -9098,13 +9167,13 @@ defmodule Nx do
       if Nx.Type.integer?(a.type) and Nx.Type.integer?(b.type) do
         # abs(min_signed) overflows in the same width (e.g. s8 -128); widen before abs for rtol*abs(b)
         abs_b = Nx.abs(Nx.as_type(b, {:f, 64}))
-        less_equal(Nx.abs(subtract(a, b)), add(atol, multiply(rtol, abs_b)))
+        less_equal(integer_distance(a, b), add(atol, multiply(rtol, abs_b)))
       else
         less_equal(Nx.abs(subtract(a, b)), add(atol, multiply(rtol, Nx.abs(b))))
       end
 
     if Nx.Type.integer?(a.type) and Nx.Type.integer?(b.type) do
-      all(finite_entries)
+      all_trailing_axes(finite_entries, kept_rank)
     else
       # inf - inf is a nan, however, they are equal,
       # so we explicitly check for equal entries.
@@ -9116,11 +9185,37 @@ defmodule Nx do
         nan_a = is_nan(a)
         nan_b = is_nan(b)
         nan_entries = logical_and(nan_a, nan_b)
-        all(select(nan_entries, 1, inf_entries))
+        all_trailing_axes(select(nan_entries, 1, inf_entries), kept_rank)
       else
-        all(inf_entries)
+        all_trailing_axes(inf_entries, kept_rank)
       end
     end
+  end
+
+  defp all_trailing_axes(entries, kept_rank) do
+    case Enum.to_list(kept_rank..(rank(entries) - 1)//1) do
+      # Some backends read an empty list of axes as all axes.
+      [] -> entries
+      axes -> all(entries, axes: axes)
+    end
+  end
+
+  # absolute(a - b) in f64, without wrapping in the integer type.
+  # Integers of up to 32 bits are exact in f64.
+  defp integer_distance(%{type: {_, a_size}} = a, %{type: {_, b_size}} = b)
+       when a_size <= 32 and b_size <= 32 do
+    Nx.abs(subtract(as_type(a, {:f, 64}), as_type(b, {:f, 64})))
+  end
+
+  # 64-bit integers are not exact in f64, so subtract before converting.
+  defp integer_distance(a, b) do
+    type = Nx.Type.merge(a.type, b.type)
+    a = as_type(a, type)
+    b = as_type(b, type)
+    distance = as_type(subtract(Nx.max(a, b), Nx.min(a, b)), {:f, 64})
+
+    # A distance above the s64 maximum wraps to a negative number.
+    select(less(distance, 0), add(distance, 18_446_744_073_709_551_616.0), distance)
   end
 
   @doc """
@@ -10102,7 +10197,8 @@ defmodule Nx do
       returns the index of the absolute maximum value in the tensor.
 
     * `:keep_axis` - whether or not to keep the reduced axis with
-      a size of 1. Defaults to `false`.
+      a size of 1. Without `:axis`, all axes are kept with a size
+      of 1. Defaults to `false`.
 
     * `:tie_break` - how to break ties. one of `:high`, or `:low`.
       default behavior is to always return the lower index.
@@ -10218,7 +10314,8 @@ defmodule Nx do
       returns the index of the absolute minimum value in the tensor.
 
     * `:keep_axis` - whether or not to keep the reduced axis with
-      a size of 1. Defaults to `false`.
+      a size of 1. Without `:axis`, all axes are kept with a size
+      of 1. Defaults to `false`.
 
     * `:tie_break` - how to break ties. one of `:high`, or `:low`.
       Default behavior is to always return the lower index.
@@ -10346,14 +10443,17 @@ defmodule Nx do
       %{shape: shape, names: names, type: type} = tensor
       Nx.Shared.raise_complex_not_supported(type, op, 2)
 
+      # Scalars have no axis to keep.
+      keep_axis = opts[:keep_axis] && tuple_size(shape) > offset
+
       {tensor, shape, names, axis} =
         cond do
           axis = opts[:axis] ->
             axis = Nx.Shape.normalize_axis(shape, axis, names, offset)
-            {new_shape, new_names} = Nx.Shape.contract(shape, [axis], names, opts[:keep_axis])
+            {new_shape, new_names} = Nx.Shape.contract(shape, [axis], names, keep_axis)
             {tensor, new_shape, new_names, axis}
 
-          offset == 0 ->
+          offset == 0 and !keep_axis ->
             # unvectorized case, so we can reduce all
             {tensor, {}, [], nil}
 
@@ -10363,24 +10463,23 @@ defmodule Nx do
                 shape,
                 count_up(tuple_size(shape) - offset, offset),
                 names,
-                opts[:keep_axis]
+                keep_axis
               )
 
+            # Reduce over a single flattened axis, so that the backend
+            # keeps the remaining reduced axes, all of size 1.
             flattened_shape =
-              if opts[:keep_axis] do
-                new_shape
-                |> Tuple.delete_at(tuple_size(new_shape) - 1)
-                |> tuple_append(:auto)
+              if keep_axis do
+                put_elem(new_shape, offset, :auto)
               else
                 tuple_append(new_shape, :auto)
               end
 
-            reshaped_tensor = reshape(tensor, flattened_shape)
-            {reshaped_tensor, new_shape, new_names, offset}
+            {reshape(tensor, flattened_shape), new_shape, new_names, offset}
         end
 
       out = %{tensor | type: Nx.Type.normalize!(opts[:type]), shape: shape, names: names}
-      opts = [tie_break: tie_break, axis: axis, keep_axis: opts[:keep_axis]]
+      opts = [tie_break: tie_break, axis: axis, keep_axis: keep_axis]
       apply(impl!(tensor), op, [out, tensor, opts])
     end)
   end

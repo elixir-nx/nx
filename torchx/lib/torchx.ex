@@ -250,12 +250,13 @@ defmodule Torchx do
 
   @torch_function {:to_device, 2}
   def to_device(tensor, device) do
-    {[tensor_ref], _current_device} = prepare_tensors!([tensor])
+    {[tensor_ref], current_device} = prepare_tensors!([tensor])
     {user_device, index} = normalize_device!(device)
     target_device_struct = torch_device!(user_device, index)
 
-    case user_device do
-      :cpu -> Torchx.NIF.to_device_cpu(tensor_ref, target_device_struct)
+    # A copy from another device to the CPU also runs on that device.
+    case {current_device, user_device} do
+      {:cpu, :cpu} -> Torchx.NIF.to_device_cpu(tensor_ref, target_device_struct)
       _ -> Torchx.NIF.to_device_io(tensor_ref, target_device_struct)
     end
     |> unwrap_tensor!(user_device)

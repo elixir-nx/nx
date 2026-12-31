@@ -30,6 +30,7 @@ defmodule Torchx.ComplexTest do
       assert [Complex.new(1), @arg, @arg2] == Nx.to_flat_list(t)
     end
 
+    @tag :mps_f64_not_supported
     test "c128 list" do
       l = [@arg, @arg2]
 

@@ -137,14 +137,13 @@ defmodule EXLA.Defn.VectorizeTest do
       base_2 = Nx.iota({1, 2, 3, 1, 3})
       v2 = base_2 |> Nx.vectorize(:x) |> Nx.vectorize(:y) |> Nx.vectorize(:rows)
 
-      base = Nx.concatenate([base, base], axis: 1) |> Nx.reshape({1, 2, 3, 1, 3})
+      base = Nx.broadcast(base, {1, 2, 3, 1, 3})
 
       result =
         Nx.add(base, base_2)
-        |> Nx.reshape({3, 1, 2, 1, 3})
-        |> Nx.vectorize(:rows)
         |> Nx.vectorize(:x)
         |> Nx.vectorize(:y)
+        |> Nx.vectorize(:rows)
 
       assert_equal(result, add(vectorized, v2))
     end

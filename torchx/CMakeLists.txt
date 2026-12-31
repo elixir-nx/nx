@@ -42,7 +42,8 @@ file(GLOB torchx_sources CONFIGURE_DEPENDS "${C_SRC}/*.cpp" "${C_SRC}/*.hpp")
 add_library(torchx SHARED ${torchx_sources})
 
 target_link_libraries(torchx "${TORCH_LIBRARIES}")
-set_property(TARGET torchx PROPERTY CXX_STANDARD 17)
+# The LibTorch headers need C++20.
+set_property(TARGET torchx PROPERTY CXX_STANDARD 20)
 
 target_include_directories(torchx PUBLIC $ENV{ERTS_INCLUDE_DIR} $ENV{FINE_INCLUDE_DIR})
 

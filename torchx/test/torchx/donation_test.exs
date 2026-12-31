@@ -251,6 +251,40 @@ defmodule Torchx.DonationTest do
       Nx.add(Nx.exp(y), Nx.negate(y))
     end
 
+    defn returned(x) do
+      y = x + 1
+      {y, Nx.exp(y)}
+    end
+
+    defn while_returned(x) do
+      {a, n, _} =
+        while {a = x, _n = x, i = 0}, i < 2 do
+          y = a + 1
+          {y, Nx.exp(y), i + 1}
+        end
+
+      {a, n}
+    end
+
+    defn while_duplicated(x) do
+      {a, b, _} =
+        while {a = x, _b = x, i = 0}, i < 3 do
+          c = a + 1
+          {c, c, i + 1}
+        end
+
+      {b * 2, a + 1}
+    end
+
+    defn block_returned(x), do: returned_from_block(x)
+
+    deftransformp returned_from_block(x) do
+      Nx.block(%Nx.Block.Phase{}, [x], {x, x}, fn _, x ->
+        y = Nx.add(x, 1)
+        {y, Nx.exp(y)}
+      end)
+    end
+
     defp expected(fun, args) do
       args = Enum.map(args, &Nx.backend_copy(&1, Nx.BinaryBackend))
       Nx.with_default_backend(Nx.BinaryBackend, fn -> apply(fun, args) end)
@@ -289,6 +323,38 @@ defmodule Torchx.DonationTest do
 
     test "while loops" do
       run(&loop/1, [Nx.tensor([1.0, 2.0])])
+    end
+
+    test "values returned by the function are read after their last use" do
+      x = Nx.tensor([1.0, 2.0])
+      {y, exp} = Nx.Defn.jit(&returned/1).(x)
+
+      assert_equal(y, Nx.tensor([2.0, 3.0]))
+      assert_all_close(exp, Nx.exp(Nx.tensor([2.0, 3.0])))
+
+      {y, _} = Nx.Defn.jit(&returned/1).(Nx.vectorize(x, batch: 2))
+      assert_equal(Nx.devectorize(y), Nx.tensor([2.0, 3.0]))
+    end
+
+    test "values returned by a while body are read after their last use" do
+      {a, n} = Nx.Defn.jit(&while_returned/1).(Nx.tensor([1.0, 2.0]))
+
+      assert_equal(a, Nx.tensor([3.0, 4.0]))
+      assert_all_close(n, Nx.exp(Nx.tensor([3.0, 4.0])))
+    end
+
+    test "a value returned twice by a while body can be read in any order" do
+      {b, a} = Nx.Defn.jit(&while_duplicated/1).(Nx.tensor([1.0, 2.0]))
+
+      assert_equal(b, Nx.tensor([8.0, 10.0]))
+      assert_equal(a, Nx.tensor([5.0, 6.0]))
+    end
+
+    test "values returned by a block body are read after their last use" do
+      {y, exp} = Nx.Defn.jit(&block_returned/1).(Nx.tensor([1.0, 2.0]))
+
+      assert_equal(y, Nx.tensor([2.0, 3.0]))
+      assert_all_close(exp, Nx.exp(Nx.tensor([2.0, 3.0])))
     end
 
     test "hooks see the values that were computed" do

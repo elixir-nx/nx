@@ -110,14 +110,13 @@ defmodule Nx.LinAlg.SVD do
   end
 
   defnp svd_non_full(tensor, opts) do
-    {m, _n} = Nx.shape(tensor)
+    {m, n} = Nx.shape(tensor)
 
     # Gram matrix approach: G = AᵀA lives in n × n space regardless of m, avoiding
     # large QDWH intermediates (e.g. (m+n) × (m+n) QR steps) when m ≈ n.
     # Trade-off: forming AᵀA squares the condition number, so the smallest singular
-    # values lose ~half their float precision. Well-conditioned matrices are fine;
-    # ill-conditioned inputs that depend on small singular values should use
-    # full_matrices?: true instead.
+    # values lose ~half their float precision. refine_small_subspace/5 recovers
+    # them from the triangular factor of AV.
     # Inspired by https://github.com/ausimian/emily/pull/85 and
     # https://elixirforum.com/t/porting-sakana-ais-trinity-qwen-based-model-to-elixir-bumblebee-nx-axon/75171/10
 
@@ -144,6 +143,13 @@ defmodule Nx.LinAlg.SVD do
 
     # eps: 0 keeps QR from zeroing entries below its absolute default
     {q, r} = Nx.LinAlg.qr(av, eps: 0)
+
+    {q, r, v} =
+      case n do
+        n when n > 2 -> refine_small_subspace(q, r, v, eps, opts)
+        _ -> {q, r, v}
+      end
+
     d = Nx.take_diagonal(r)
     s = Nx.abs(d)
 
@@ -153,12 +159,55 @@ defmodule Nx.LinAlg.SVD do
     q = Nx.take(q, sort_idx, axis: 1)
     v = Nx.take(v, sort_idx, axis: 1)
 
-    # same default tolerance as numpy, scipy and PyTorch (m >= n here)
-    keep = s > m * eps * s[0]
-    s = Nx.select(keep, s, 0)
-    u = q * Nx.select(keep, Nx.sign(d), 0)
+    case rounding_eps(opts, eps) do
+      relative_eps when relative_eps == 0 ->
+        # Keep every direction so the caller can apply its own cutoff.
+        {q * Nx.select(d < 0, -1, 1), s, v}
 
-    {u, s, v}
+      relative_eps ->
+        keep = s > m * relative_eps * s[0]
+        {q * Nx.select(keep, Nx.sign(d), 0), Nx.select(keep, s, 0), v}
+    end
+  end
+
+  # Forming the Gram matrix can hide rotations between small singular
+  # vectors. When the corresponding block of R is not diagonal, resolve
+  # those directions at the scale of the block itself.
+  defnp refine_small_subspace(q, r, v, eps, opts) do
+    # Some QR implementations leave rounding noise below the diagonal.
+    r = Nx.triu(r)
+    diagonal = Nx.abs(Nx.take_diagonal(r))
+    peak = Nx.reduce_max(diagonal)
+    precision = Nx.sqrt(eps)
+    small = diagonal <= precision * peak
+
+    # A large off-diagonal entry of R signals unresolved directions
+    # even when both diagonal entries exceed the Gram precision limit.
+    off_diagonal = Nx.put_diagonal(r, Nx.broadcast(0, Nx.shape(diagonal)))
+    coupled = Nx.abs(off_diagonal) > precision * Nx.new_axis(diagonal, 1)
+    small = small or Nx.any(coupled, axes: [0]) or Nx.any(coupled, axes: [1])
+    mask = small and Nx.new_axis(small, 1)
+    tail = Nx.select(mask, r, 0)
+    scale = Nx.reduce_max(Nx.abs(tail))
+    refine = Nx.any(mask and Nx.abs(off_diagonal) > eps * scale)
+
+    if Nx.any(Nx.devectorize(refine)) do
+      tail = tail / Nx.select(scale == 0, 1, scale)
+      gram = Nx.dot(Nx.transpose(tail), tail)
+      # Negative eigenvalues keep the other directions separate.
+      padding = -diagonal / Nx.select(peak == 0, 1, peak)
+      gram = Nx.put_diagonal(gram, Nx.select(small, Nx.take_diagonal(gram), padding))
+      {_, rotation} = Nx.LinAlg.eigh(gram, max_iter: opts[:max_iter], eps: eps)
+
+      rotated = Nx.dot(r, rotation)
+      order = Nx.argsort(Nx.sum(rotated ** 2, axes: [0]), direction: :desc)
+      {basis, triangular} = Nx.LinAlg.qr(Nx.take(rotated, order, axis: 1), eps: 0)
+
+      {Nx.select(refine, Nx.dot(q, basis), q), Nx.select(refine, triangular, r),
+       Nx.select(refine, Nx.dot(v, Nx.take(rotation, order, axis: 1)), v)}
+    else
+      {q, r, v}
+    end
   end
 
   defnp svd_non_zero(input_tensor, opts) do
@@ -267,6 +316,8 @@ defmodule Nx.LinAlg.SVD do
   deftransformp(min_precision_type({:f, 64}), do: {:f, 64})
   deftransformp(min_precision_type(_), do: {:f, 32})
 
+  deftransformp rounding_eps(opts, eps), do: opts[:eps] || eps
+
   deftransformp type_eps(t) do
     t
     |> Nx.type()
@@ -362,6 +413,17 @@ defmodule Nx.LinAlg.SVD do
     end
   end
 
+  # Repeated and zero singular values make the denominators zero. The numerators
+  # are zero too when the singular vectors involved are unused, and then the term
+  # does not contribute. Any other division by zero is kept, so that the gradient
+  # is not finite instead of wrong: U diag(s) Vᴴ and U diag(1 / s) Vᴴ can have the
+  # same cotangents at A = I and opposite gradients. A vector in use whose cotangent
+  # evaluates to zero, as in U diag(log(s)) Vᴴ at A = I, looks unused.
+  defnp divide_unless_unused(numerator, denominator) do
+    unused = numerator == 0 and denominator == 0
+    Nx.select(unused, 0, numerator / Nx.select(unused, 1, denominator))
+  end
+
   defnp svd_grad_tall({u, s_input, vt}, input, {du, ds, dvt}) do
     m = Nx.axis_size(input, -2)
     n = Nx.axis_size(input, -1)
@@ -389,27 +451,40 @@ defmodule Nx.LinAlg.SVD do
 
     eye_k = eye_from_vector(s_input)
 
-    s_sq = s_input ** 2
-    sub = -(Nx.new_axis(s_sq, -1) - Nx.new_axis(s_sq, -2)) + eye_k
-    f = Nx.select(eye_k, 0, 1 / sub)
+    # The VJP divides by s_j² - s_i². Dividing by the sum and then by the difference
+    # avoids squares, which overflow and lose the difference between close values.
+    # The sum goes first because dividing by a small difference can overflow.
+    sums = Nx.new_axis(s_input, -2) + Nx.new_axis(s_input, -1)
+
+    # Below, adding the adjoint only cancels the Hermitian part of the numerators if
+    # the gaps are exactly antisymmetric. A compiler can round the two triangles
+    # differently, so one is built from the other.
+    upper_gaps = Nx.triu(Nx.new_axis(s_input, -2) - Nx.new_axis(s_input, -1))
+    gaps = upper_gaps - Nx.LinAlg.adjoint(upper_gaps)
 
     s = Nx.new_axis(s_input, -1) * eye_k
-    s_inv = Nx.new_axis(1 / s_input, -1) * eye_k
     ds_matrix = eye_k * Nx.new_axis(ds, -2)
 
     ut_du = Nx.dot(Nx.LinAlg.adjoint(u), [-1], batch_axes, du, [-2], batch_axes)
 
-    ut_du_du_ut = ut_du - Nx.dot(Nx.LinAlg.adjoint(du), [-1], batch_axes, u, [-2], batch_axes)
+    # Adding the adjoint gives (Uᴴ dU - dUᴴ U) / (sums * gaps). Dividing first keeps
+    # the numerators from cancelling out when U is in use.
+    ut_du_gaps =
+      Nx.select(eye_k, 0, ut_du)
+      |> divide_unless_unused(sums)
+      |> divide_unless_unused(gaps)
 
     first_component_du =
       u
-      |> Nx.dot([-1], batch_axes, f * ut_du_du_ut, [-2], batch_axes)
+      |> Nx.dot([-1], batch_axes, ut_du_gaps + Nx.LinAlg.adjoint(ut_du_gaps), [-2], batch_axes)
       |> Nx.dot([-1], batch_axes, s, [-2], batch_axes)
 
     # (I - U Uᴴ) du = du - U (Uᴴ du) — avoid materializing eye_m
     second_component_du =
-      (du - Nx.dot(u, [-1], batch_axes, ut_du, [-2], batch_axes))
-      |> Nx.dot([-1], batch_axes, s_inv, [-2], batch_axes)
+      divide_unless_unused(
+        du - Nx.dot(u, [-1], batch_axes, ut_du, [-2], batch_axes),
+        Nx.new_axis(s_input, -2)
+      )
 
     du_component =
       Nx.dot(first_component_du + second_component_du, [-1], batch_axes, vt, [-2], batch_axes)
@@ -419,17 +494,20 @@ defmodule Nx.LinAlg.SVD do
       |> Nx.dot([-1], batch_axes, ds_matrix, [-2], batch_axes)
       |> Nx.dot([-1], batch_axes, vt, [-2], batch_axes)
 
-    first_dvt_component =
-      (Nx.dot(vt, [-1], batch_axes, Nx.LinAlg.adjoint(dvt), [-2], batch_axes) -
-         Nx.dot(dvt, [-1], batch_axes, Nx.LinAlg.adjoint(vt), [-2], batch_axes)) * f
+    vt_dv = Nx.dot(vt, [-1], batch_axes, Nx.LinAlg.adjoint(dvt), [-2], batch_axes)
+
+    vt_dv_gaps =
+      Nx.select(eye_k, 0, vt_dv)
+      |> divide_unless_unused(sums)
+      |> divide_unless_unused(gaps)
 
     first_dvt_component =
       s
-      |> Nx.dot([-1], batch_axes, first_dvt_component, [-2], batch_axes)
+      |> Nx.dot([-1], batch_axes, vt_dv_gaps + Nx.LinAlg.adjoint(vt_dv_gaps), [-2], batch_axes)
       |> Nx.dot([-1], batch_axes, vt, [-2], batch_axes)
 
     # X (I - V Vᴴ) = X - (X V) Vᴴ — avoid materializing eye_n (V = vtᴴ)
-    dvt_s_inv = Nx.dot(s_inv, [-1], batch_axes, dvt, [-2], batch_axes)
+    dvt_s_inv = divide_unless_unused(dvt, Nx.new_axis(s_input, -1))
 
     second_dvt_component =
       dvt_s_inv -
@@ -446,14 +524,14 @@ defmodule Nx.LinAlg.SVD do
       Nx.dot(u, [-1], batch_axes, first_dvt_component + second_dvt_component, [-2], batch_axes)
 
     da = du_component + ds_component + dvt_component
-    add_extra_u_term(da, u_full, du_full, u, s_inv, vt)
+    add_extra_u_term(da, u_full, du_full, u, s_input, vt)
   end
 
   # Full-matrices leftover columns U2 (tall) or V2 (wide, after adjoint swap).
   # dA += -U2 dU2ᴴ U1 S⁻¹ Vᴴ
   # Giles NA-08-01 §3: https://people.maths.ox.ac.uk/gilesm/files/NA-08-01.pdf
   # TensorFlow _SvdGrad: leftover V2 term after the thin VJP.
-  deftransformp add_extra_u_term(da, u, du, u1, s_inv, vt) do
+  deftransformp add_extra_u_term(da, u, du, u1, s, vt) do
     rank = tuple_size(Nx.shape(u))
     u_cols = elem(Nx.shape(u), rank - 1)
     k = elem(Nx.shape(u1), rank - 1)
@@ -463,14 +541,14 @@ defmodule Nx.LinAlg.SVD do
       u2 = Nx.slice_along_axis(u, k, u_cols - k, axis: -1)
       du2 = Nx.slice_along_axis(du, k, u_cols - k, axis: -1)
 
-      u2_du2h = Nx.dot(u2, [-1], ba, Nx.LinAlg.adjoint(du2), [-2], ba)
+      du2h_u1 = Nx.dot(Nx.LinAlg.adjoint(du2), [-1], ba, u1, [-2], ba)
 
-      u1_sinv_vt =
-        u1
-        |> Nx.dot([-1], ba, s_inv, [-2], ba)
+      extra =
+        u2
+        |> Nx.dot([-1], ba, divide_unless_unused(du2h_u1, Nx.new_axis(s, -2)), [-2], ba)
         |> Nx.dot([-1], ba, vt, [-2], ba)
 
-      Nx.subtract(da, Nx.dot(u2_du2h, [-1], ba, u1_sinv_vt, [-2], ba))
+      Nx.subtract(da, extra)
     else
       da
     end

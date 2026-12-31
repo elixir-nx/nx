@@ -2120,6 +2120,35 @@ defmodule Nx.Defn.GradTest do
         check_grads!(&grad_tanh_base/1, &grad_grad_tanh/1, t)
       end
     end
+
+    test "computes gradient when the inner variable is a tensor from outside the function" do
+      a = Nx.tensor([1.0, 2.0, 3.0])
+      b = Nx.tensor([0.5, -1.0, 2.0])
+
+      # The inner gradient is a * cos(b), so the gradient of its sum is cos(b).
+      grad =
+        Nx.Defn.grad(a, fn a ->
+          b |> Nx.Defn.grad(fn b -> Nx.sum(Nx.multiply(a, Nx.sin(b))) end) |> Nx.sum()
+        end)
+
+      assert_all_close(grad, Nx.cos(b))
+    end
+
+    test "computes gradient when one inner variable of a tuple is from outside the function" do
+      a = Nx.tensor([1.0, 2.0, 3.0])
+      b = Nx.tensor([0.5, -1.0, 2.0])
+
+      # The inner gradients are {sin(b), a * cos(b)}. Only the second depends on a.
+      grad =
+        Nx.Defn.grad(a, fn a ->
+          {_sin_b, a_cos_b} =
+            Nx.Defn.grad({a, b}, fn {a, b} -> Nx.sum(Nx.multiply(a, Nx.sin(b))) end)
+
+          Nx.sum(a_cos_b)
+        end)
+
+      assert_all_close(grad, Nx.cos(b))
+    end
   end
 
   describe "tuples" do
@@ -3067,6 +3096,96 @@ defmodule Nx.Defn.GradTest do
         Nx.devectorize(svd_s_only_grad(vectorized), keep_names: false),
         Nx.stack([svd_s_only_grad(t), svd_s_only_grad(Nx.multiply(t, 1.5))])
       )
+    end
+
+    defn svd_composed_s_grad(t, opts \\ []) do
+      grad(t, fn x ->
+        {_u, s, _vt} = Nx.LinAlg.svd(Nx.multiply(x, 2), opts)
+        Nx.sum(Nx.exp(s) + Nx.sin(s))
+      end)
+    end
+
+    test "grad with only singular values consumed is finite when they are repeated" do
+      assert_all_close(svd_s_only_grad(Nx.eye(2)), Nx.eye(2))
+
+      # The gradient of a sum of f(s) is u . diag(f'(s)) . vt
+      rotation = Nx.tensor([[0.6, -0.8], [0.8, 0.6]], type: :f64)
+      expected = Nx.multiply(rotation, 2 * (:math.exp(2) + :math.cos(2)))
+      assert_all_close(svd_composed_s_grad(rotation), expected)
+
+      zeros = Nx.broadcast(Nx.tensor(0.0, type: :f64), {2, 1})
+      tall = Nx.concatenate([rotation, Nx.transpose(zeros)])
+      tall_expected = Nx.concatenate([expected, Nx.transpose(zeros)])
+
+      for opts <- [[full_matrices?: true], [full_matrices?: false]] do
+        assert_all_close(svd_composed_s_grad(tall, opts), tall_expected)
+
+        assert_all_close(
+          svd_composed_s_grad(Nx.transpose(tall), opts),
+          Nx.transpose(tall_expected)
+        )
+      end
+    end
+
+    test "grad with only singular values consumed handles repeated values in a batch" do
+      t = Nx.tensor([[[1.0, 0.0], [0.0, 1.0]], [[3.0, 0.0], [1.0, 2.0]]])
+      expected = Nx.stack([svd_composed_s_grad(t[0]), svd_composed_s_grad(t[1])])
+
+      assert_all_close(svd_composed_s_grad(t), expected)
+
+      vectorized = svd_composed_s_grad(Nx.vectorize(t, :batch))
+      assert_all_close(Nx.devectorize(vectorized, keep_names: false), expected)
+    end
+
+    test "grad of the nuclear norm is finite for repeated and zero singular values" do
+      nuclear_grad = &Nx.Defn.grad(&1, fn t -> Nx.LinAlg.norm(t, ord: :nuclear) end)
+
+      assert_all_close(nuclear_grad.(Nx.eye(3)), Nx.eye(3))
+      assert_all_close(nuclear_grad.(Nx.broadcast(1.0, {2, 2})), Nx.broadcast(0.5, {2, 2}))
+    end
+
+    test "grad through singular vectors is not finite when singular values are repeated" do
+      # The gradient of the sum of u . diag(s) . vt is a matrix of ones, which the
+      # cotangents of u, s and vt do not determine at the identity.
+      grad =
+        Nx.Defn.grad(Nx.eye(2), fn t ->
+          {u, s, vt} = Nx.LinAlg.svd(t)
+          u |> Nx.multiply(s) |> Nx.dot(vt) |> Nx.sum()
+        end)
+
+      assert Nx.to_number(Nx.any(Nx.is_nan(grad) |> Nx.logical_or(Nx.is_infinity(grad)))) == 1
+    end
+
+    test "grad does not square the singular values" do
+      nuclear = &Nx.LinAlg.norm(&1, ord: :nuclear)
+      assert_equal(Nx.Defn.grad(Nx.tensor([[300.0]], type: :f16), nuclear), Nx.tensor([[1.0]]))
+
+      # u . diag(s) . vt is the input, so the gradient of its sum is a matrix of ones
+      product = fn t ->
+        {u, s, vt} = Nx.LinAlg.svd(t)
+        u |> Nx.multiply(s) |> Nx.dot(vt) |> Nx.sum()
+      end
+
+      # The squares overflow in the first and underflow in the second
+      for t <- [
+            Nx.tensor([[300.0, 0.0], [0.0, 10.0]], type: :f16),
+            Nx.tensor([[3.0e-24, 0.0], [0.0, 1.0e-24]], type: :f32)
+          ] do
+        assert_all_close(Nx.Defn.grad(t, product), Nx.broadcast(1.0, {2, 2}), atol: 5.0e-3)
+      end
+    end
+
+    test "grad is finite when the repeated singular values are not in use" do
+      rotation = Nx.tensor([[0.6, -0.8, 0.0], [0.8, 0.6, 0.0], [0.0, 0.0, 1.0]], type: :f64)
+      t = Nx.dot(rotation, Nx.multiply(Nx.tensor([3.0, 1.0, 1.0], type: :f64), Nx.eye(3)))
+
+      fun = fn t ->
+        {u, s, vt} = Nx.LinAlg.svd(t)
+        # The product does not depend on the signs of the vectors
+        Nx.outer(u[[.., 0]], vt[0]) |> Nx.multiply(s[0]) |> Nx.sin()
+      end
+
+      assert Nx.Testing.check_grads(fun, [t]) == :ok
     end
 
     defn svd_thin_sum_grad(t) do
@@ -4148,9 +4267,39 @@ defmodule Nx.Defn.GradTest do
         if_tuple_both(a)
       )
     end
+
+    defn if_repeated_output(x) do
+      {a, b} =
+        if x > 0 do
+          square = x * x
+          {square, square}
+        else
+          {x, -x}
+        end
+
+      a + 3 * b
+    end
+
+    test "adds both gradient contributions when a branch returns the same expression twice" do
+      assert_equal(grad(&if_repeated_output/1).(Nx.tensor(2.0)), Nx.tensor(16.0))
+    end
   end
 
   describe "while" do
+    defn while_repeated_output(x) do
+      {_, result, _} =
+        while {i = 0, value = x, _unused = 0.0}, i < 1 do
+          square = value * value
+          {i + 1, square, square}
+        end
+
+      result
+    end
+
+    test "preserves the gradient when the second copy of a loop output is unused" do
+      assert_equal(grad(&while_repeated_output/1).(Nx.tensor(2.0)), Nx.tensor(4.0))
+    end
+
     defn grad_while_constant(t) do
       grad(t, fn t ->
         {_, t} =
@@ -7192,6 +7341,16 @@ defmodule Nx.Defn.GradTest do
       x_vec = Nx.vectorize(x, [:a, :b])
 
       check_vectorized_grad(x_vec, fn x -> Nx.sum(Nx.multiply(x, x)) end)
+    end
+
+    test "input that is transposed and broadcast over another vectorized axis" do
+      a = Nx.iota({2, 2, 2}, type: :f32) |> Nx.vectorize([:x, :y, :z])
+      b = Nx.tensor([[1.0, 2.0], [3.0, 4.0]]) |> Nx.vectorize([:y, :x])
+
+      assert_equal(
+        Nx.Defn.grad(b, fn b -> Nx.multiply(a, Nx.pow(b, 2)) end),
+        Nx.tensor([[2.0, 36.0], [30.0, 104.0]]) |> Nx.vectorize([:y, :x])
+      )
     end
 
     test "composed: sigmoid(x @ w + b) (exercises composed chain with captures)" do

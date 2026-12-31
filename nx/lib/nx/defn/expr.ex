@@ -105,13 +105,13 @@ defmodule Nx.Defn.Expr do
   def metadata(expr, metadata) when is_map(metadata) do
     case to_container_expr(expr) do
       %{data: %{context: context}} = res ->
-        expr(res, context, :metadata, [Nx.devectorize(expr), metadata])
+        expr(res, context, :metadata, [Nx.devectorize(res), metadata])
 
       t when is_tuple(t) ->
         context = elem(t, 0).data.context
 
         tuple(
-          expr(tuple_out(tuple_size(t)), context, :metadata, [Nx.devectorize(expr), metadata]),
+          expr(tuple_out(tuple_size(t)), context, :metadata, [Nx.devectorize(t), metadata]),
           Tuple.to_list(t)
         )
     end
@@ -747,9 +747,11 @@ defmodule Nx.Defn.Expr do
   defp vectorized_while__vectorize_initial(initial, target) do
     {first_axis, _} = hd(target.vectorized_axes)
     num_vectorized_axes = length(target.vectorized_axes)
+    target_names = Keyword.keys(target.vectorized_axes)
 
     Composite.traverse(initial, nil, fn leaf, _ ->
-      # broadcast and pull common axes to the front
+      # broadcast_vectors keeps the target axes in front only if they come first in the leaf
+      leaf = leaf |> Nx.to_tensor() |> move_vectorized_axes_to_front(target_names)
       [_, leaf] = Nx.broadcast_vectors([target, leaf], align_ranks: true)
 
       %{vectorized_axes: leaf_axes} = leaf
@@ -1224,7 +1226,21 @@ defmodule Nx.Defn.Expr do
     if c = maybe_constant(tensor) do
       constant(out, c)
     else
-      expr(out, tensor.data.context, :reshape, [tensor])
+      # Collapse a direct pair of reshapes into one.
+      # Row-major reshape is associative: reshape(reshape(x, s1), s2) = reshape(x, s2).
+      # We also collapse when the intermediate op is itself a reshape, skipping it
+      # and linking directly to its input.
+      case tensor do
+        %T{data: %Expr{op: :reshape, args: [x]}} ->
+          if x.shape == out.shape and x.names == out.names do
+            x
+          else
+            expr(out, x.data.context, :reshape, [x])
+          end
+
+        _ ->
+          expr(out, tensor.data.context, :reshape, [tensor])
+      end
     end
   end
 
@@ -1255,7 +1271,33 @@ defmodule Nx.Defn.Expr do
   @impl true
   def transpose(out, tensor, axes) do
     tensor = to_expr(tensor)
-    expr(out, tensor.data.context, :transpose, [tensor, axes])
+
+    # Compose a direct pair of transposes into one node.
+    #
+    # We only look through a direct :transpose parent. Any other op — in
+    # particular :metadata (hooks, stop_grad, custom_grad) — sits between the
+    # two nodes and blocks the match by design.
+    #
+    # Context check: within any control-flow scope (while body, cond branch)
+    # all ops share the same scope context. Cross-scope captures inside while
+    # are caught and rejected by while/2 itself, so two adjacent transposes
+    # always share a context. No explicit check is needed here, mirroring the
+    # squeeze and broadcast rewrites.
+    case tensor do
+      %T{data: %Expr{op: :transpose, args: [inner, inner_axes]}} ->
+        composed = Enum.map(axes, &Enum.at(inner_axes, &1))
+        identity = Enum.to_list(0..(length(axes) - 1)//1)
+
+        if composed == identity and inner.shape == out.shape and
+             inner.type == out.type and inner.names == out.names do
+          inner
+        else
+          expr(out, inner.data.context, :transpose, [inner, composed])
+        end
+
+      _ ->
+        expr(out, tensor.data.context, :transpose, [tensor, axes])
+    end
   end
 
   @impl true

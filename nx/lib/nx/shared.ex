@@ -298,12 +298,7 @@ defmodule Nx.Shared do
     do: [
       exp: {"exponential", quote(do: Complex.exp(var!(x))), "$$exp(z) = e^z$$"},
       expm1:
-        {"exponential minus one",
-         quote do
-           var!(x)
-           |> Complex.exp()
-           |> Complex.subtract(1)
-         end, "$$expm1(z) = e^z - 1$$"},
+        {"exponential minus one", quote(do: Complex.expm1(var!(x))), "$$expm1(z) = e^z - 1$$"},
       log:
         {"natural log", quote(do: Complex.log(var!(x))),
          ~S"""
@@ -312,8 +307,7 @@ defmodule Nx.Shared do
          $$log(z) = ln(r) + i\theta,\quad\text{if }z = re^{i\theta} \in \Complex$$
          """},
       log1p:
-        {"natural log plus one", quote(do: Complex.log(Complex.add(var!(x), 1))),
-         "$$log1p(z) = log(z + 1)$$"},
+        {"natural log plus one", quote(do: Complex.log1p(var!(x))), "$$log1p(z) = log(z + 1)$$"},
       sigmoid:
         {"sigmoid",
          quote do
@@ -493,6 +487,28 @@ defmodule Nx.Shared do
   end
 
   def raise_vectorization_not_supported(_, _), do: nil
+
+  @doc false
+  # Names that are not vectorized axes of the tensor are ignored.
+  # The remaining vectorized axes keep their order.
+  def move_vectorized_axes_to_front(%T{vectorized_axes: vectorized_axes} = tensor, names) do
+    current = Keyword.keys(vectorized_axes)
+    front = Enum.filter(names, &(&1 in current))
+    target = front ++ (current -- front)
+
+    if target == current do
+      tensor
+    else
+      n = length(current)
+      vector_axes = Enum.map(target, fn name -> Enum.find_index(current, &(&1 == name)) end)
+      inner_axes = Enum.to_list(n..(n + tuple_size(tensor.shape) - 1)//1)
+
+      tensor
+      |> Nx.devectorize()
+      |> Nx.transpose(axes: vector_axes ++ inner_axes)
+      |> Nx.vectorize(target)
+    end
+  end
 
   @doc """
   The process dictionary key to store default backend under.

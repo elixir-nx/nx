@@ -910,6 +910,102 @@ defmodule Nx.Conformance.ArithmeticTest do
         assert Nx.shape(result) == {2, 3}
       end
     end
+
+    # Each entry encodes its own indices, so a wrong pairing changes the result.
+    @tag :vectorized
+    test "vectorized inputs that share only one axis" do
+      left = Nx.tensor([0, 100]) |> Nx.vectorize(:x)
+      right = Nx.tensor([[0, 1], [10, 11], [20, 21]]) |> Nx.vectorize([:y, :x])
+      expected = Nx.tensor([[0, 101], [10, 111], [20, 121]]) |> Nx.vectorize([:y, :x])
+
+      assert_equal(Nx.add(left, right), expected)
+      assert_equal(Nx.add(right, left), expected)
+    end
+
+    @tag :vectorized
+    test "vectorized inputs with axes in opposite orders" do
+      left = Nx.tensor([[0, 10, 20], [100, 110, 120]]) |> Nx.vectorize([:x, :y])
+      right = Nx.tensor([[0, 1], [2, 3], [4, 5]]) |> Nx.vectorize([:y, :x])
+
+      left_first = Nx.tensor([[0, 12, 24], [101, 113, 125]]) |> Nx.vectorize([:x, :y])
+      right_first = Nx.tensor([[0, 101], [12, 113], [24, 125]]) |> Nx.vectorize([:y, :x])
+
+      assert_equal(Nx.add(left, right), left_first)
+      assert_equal(Nx.add(right, left), right_first)
+    end
+
+    # left[z][x] is 10000 * z + 1000 * x and right[y][x][z] is 100 * y + 10 * x + z.
+    @tag :vectorized
+    test "vectorized [z, x] and [y, x, z] keep y first and take x and z from the first input" do
+      left = Nx.tensor([[0, 1000], [10000, 11000], [20000, 21000]]) |> Nx.vectorize([:z, :x])
+
+      right =
+        Nx.tensor([[[0, 1, 2], [10, 11, 12]], [[100, 101, 102], [110, 111, 112]]])
+        |> Nx.vectorize([:y, :x, :z])
+
+      assert_equal(
+        Nx.add(left, right),
+        Nx.tensor([
+          [[0, 1010], [10001, 11011], [20002, 21012]],
+          [[100, 1110], [10101, 11111], [20102, 21112]]
+        ])
+        |> Nx.vectorize([:y, :z, :x])
+      )
+
+      assert_equal(
+        Nx.add(right, left),
+        Nx.tensor([
+          [[0, 10001, 20002], [1010, 11011, 21012]],
+          [[100, 10101, 20102], [1110, 11111, 21112]]
+        ])
+        |> Nx.vectorize([:y, :x, :z])
+      )
+    end
+
+    # Rotating three axes is not its own inverse, unlike swapping two.
+    @tag :vectorized
+    test "vectorized [x, y, z] and [y, z, x]" do
+      left = Nx.broadcast(0, {2, 2, 2}) |> Nx.vectorize([:x, :y, :z])
+      right = Nx.iota({2, 2, 2}) |> Nx.vectorize([:y, :z, :x])
+
+      assert_equal(
+        Nx.add(left, right),
+        Nx.tensor([[[0, 2], [4, 6]], [[1, 3], [5, 7]]]) |> Nx.vectorize([:x, :y, :z])
+      )
+    end
+
+    # left[z][x] is 10000 * z + 1000 * x and right[z][y][x] is 100 * z + 10 * y + x.
+    @tag :vectorized
+    test "vectorized [z, x] and [z, y, x] give [z, y, x] for both argument orders" do
+      left = Nx.tensor([[0, 1000], [10000, 11000], [20000, 21000]]) |> Nx.vectorize([:z, :x])
+
+      right =
+        Nx.tensor([[[0, 1], [10, 11]], [[100, 101], [110, 111]], [[200, 201], [210, 211]]])
+        |> Nx.vectorize([:z, :y, :x])
+
+      expected =
+        Nx.tensor([
+          [[0, 1001], [10, 1011]],
+          [[10100, 11101], [10110, 11111]],
+          [[20200, 21201], [20210, 21211]]
+        ])
+        |> Nx.vectorize([:z, :y, :x])
+
+      assert_equal(Nx.add(left, right), expected)
+      assert_equal(Nx.add(right, left), expected)
+    end
+
+    @tag :vectorized
+    @tag :jit
+    test "compiled with vectorized axes in opposite orders" do
+      left = Nx.tensor([[0, 10, 20], [100, 110, 120]]) |> Nx.vectorize([:x, :y])
+      right = Nx.tensor([[0, 1], [2, 3], [4, 5]]) |> Nx.vectorize([:y, :x])
+
+      assert_equal(
+        Nx.Defn.jit(&Nx.add/2).(left, right),
+        Nx.tensor([[0, 12, 24], [101, 113, 125]]) |> Nx.vectorize([:x, :y])
+      )
+    end
   end
 
   describe "Nx.bitwise_and/2" do

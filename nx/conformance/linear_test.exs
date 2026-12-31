@@ -570,6 +570,18 @@ defmodule Nx.Conformance.LinearTest do
       assert Nx.shape(result) == {2, 2}
       assert Nx.names(result) == [:i, :y]
     end
+
+    @tag :vectorized
+    test "vectorized inputs that share only one axis" do
+      left = Nx.tensor([[[1, 0], [0, 1]], [[10, 0], [0, 10]]]) |> Nx.vectorize(:x)
+      right = Nx.iota({3, 2, 2}) |> Nx.vectorize([:y, :x])
+
+      assert_equal(
+        Nx.dot(left, right),
+        Nx.tensor([[[0, 1], [20, 30]], [[4, 5], [60, 70]], [[8, 9], [100, 110]]])
+        |> Nx.vectorize([:y, :x])
+      )
+    end
   end
 
   describe "Nx.conv/3" do
