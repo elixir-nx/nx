@@ -2797,6 +2797,45 @@ defmodule Nx.DefnTest do
     end
 
     @tag compiler: Evaluator
+    test "does not capture the contents of tensors passed for compilation" do
+      bytes = :binary.copy(<<42>>, 1024)
+      input = %{x: Nx.from_binary(bytes, :u8)}
+      fun = Nx.Defn.compile(fn %{x: x} -> Nx.reduce_max(x) end, [input])
+
+      # A reference to the original tensor would keep its buffer alive.
+      assert :binary.match(:erlang.term_to_binary(fun), bytes) == :nomatch
+
+      assert_equal(
+        fun.(%{x: Nx.broadcast(Nx.tensor(7, type: :u8), {1024})}),
+        Nx.tensor(7, type: :u8)
+      )
+    end
+
+    @tag compiler: Evaluator
+    test "keeps the expected shape when options precede a nested argument" do
+      fun =
+        Nx.Defn.compile(fn opts, %{x: x} -> Nx.sum(x, opts) end, [
+          [axes: [1]],
+          %{x: Nx.iota({2, 3})}
+        ])
+
+      assert_equal(fun.(%{x: Nx.iota({2, 3})}), Nx.tensor([3, 12]))
+      error = assert_raise ArgumentError, fn -> fun.(%{x: Nx.iota({3, 2})}) end
+      assert error.message =~ "s32[2][3]"
+      assert error.message =~ "s32[3][2]"
+    end
+
+    @tag compiler: Evaluator
+    test "compiles a lazy container without loading an unused tensor" do
+      fun =
+        Nx.Defn.compile(fn %LazyWrapped{a: a, c: c} -> Nx.add(a, c) end, [
+          %LazyOnly{a: 1, b: 2, c: 3}
+        ])
+
+      assert_equal(fun.(%LazyOnly{a: 4, b: 5, c: 6}), Nx.tensor(10))
+    end
+
+    @tag compiler: Evaluator
     test "compiles defn function with options" do
       fun = Nx.Defn.compile(&Nx.sum/2, [Nx.template({2, 2}, :s32), [axes: [1]]])
       assert fun.(Nx.iota({2, 2})) == Nx.tensor([1, 5])
