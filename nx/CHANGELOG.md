@@ -4,6 +4,7 @@
 
 ### Enhancements
 
+  * [Nx.Defn] Add `recompute_checkpoint/2`, which computes a function's result again at every use instead of keeping it
   * [Nx.Defn.Expr] Compose adjacent transposes into one node at graph-build time; cancelling pairs produce no node at all
   * [Nx.Defn.Expr] Collapse adjacent reshapes into one node at graph-build time; chains that return to the original shape produce no node at all
 
