@@ -105,6 +105,43 @@ defmodule Torchx.NxTest do
       assert_equal(col, Nx.tensor([[10.0], [20.0]]))
     end
 
+    test "u64 remainder across the signed boundary" do
+      high_bit = 0x8000_0000_0000_0000
+      max = 0xFFFF_FFFF_FFFF_FFFF
+      dividends = [10, high_bit - 1, high_bit, high_bit + 1, max]
+      divisors = [1, 10, high_bit - 1, high_bit, high_bit + 1, max]
+      row = Nx.tensor([dividends], type: :u64)
+      col = Nx.tensor(Enum.map(divisors, &[&1]), type: :u64)
+
+      expected = for divisor <- divisors, dividend <- dividends, do: rem(dividend, divisor)
+      assert Nx.to_flat_list(Nx.remainder(row, col)) == expected
+    end
+
+    test "u64 remainder by signed integers" do
+      dividends = [
+        10,
+        2_706_001_704_013_606_892,
+        0x7FFF_FFFF_FFFF_FFFF,
+        0x8000_0000_0000_0000,
+        0xFFFF_FFFF_FFFF_FFFF
+      ]
+
+      row = Nx.tensor([dividends], type: :u64)
+
+      for bits <- [8, 16, 32, 64] do
+        large = if bits >= 32, do: [585_843_760, -585_843_760], else: []
+        divisors = [3, -7, 10, -Integer.pow(2, bits - 1)] ++ large
+        col = Nx.tensor(Enum.map(divisors, &[&1]), type: {:s, bits})
+
+        expected =
+          for divisor <- divisors do
+            for dividend <- dividends, do: rem(dividend, divisor)
+          end
+
+        assert_equal(Nx.remainder(row, col), Nx.tensor(expected, type: :s64))
+      end
+    end
+
     test "remainder with emulated u64 operands" do
       a = Nx.tensor([9_223_372_036_854_775_808, 18_446_744_073_709_551_321], type: :u64)
       b = Nx.tensor(10, type: :u64)
@@ -144,7 +181,7 @@ defmodule Torchx.NxTest do
       t = Nx.tensor([[3, 1, 3], [1, 2, 2]])
       assert_equal(Nx.argmax(t, tie_break: :high), 2)
       assert_equal(Nx.argmin(t, tie_break: :high), 3)
-      assert_equal(Nx.argmax(t, tie_break: :high, keep_axis: true), 2)
+      assert_equal(Nx.argmax(t, tie_break: :high, keep_axis: true), Nx.tensor([[2]]))
       assert_equal(Nx.argmax(Nx.tensor(7), tie_break: :high), 0)
       assert_equal(Nx.argmax(t, axis: -1, tie_break: :high), Nx.tensor([2, 2]))
     end
@@ -451,6 +488,41 @@ defmodule Torchx.NxTest do
       assert_equal(out, Nx.tensor([[1, 1], [2, 2], [3, 3]]))
     end
 
+    test "indexed_add accumulates repeated indices" do
+      indices = Nx.tensor([[0], [2], [0]])
+
+      for type <-
+            [u: 8, s: 8, s: 16, u: 16, u: 32, s: 32, s: 64, u: 64] ++
+              [f: 16, bf: 16, f: 32, c: 64] do
+        target = Nx.tensor([1, 1, 1], type: type)
+        updates = Nx.tensor([1, 2, 3], type: type)
+
+        assert_equal(
+          Nx.indexed_add(target, indices, updates),
+          Nx.tensor([5, 1, 3], type: type)
+        )
+      end
+
+      # This value has no exact f64 representation.
+      target = Nx.tensor([9_007_199_254_740_993], type: :s64)
+      updates = Nx.tensor([1], type: :s64)
+      result = Nx.indexed_add(target, Nx.tensor([[0]]), updates)
+
+      assert Nx.to_flat_list(result) == [9_007_199_254_740_994]
+    end
+
+    test "concatenate and stack mix real and complex tensors" do
+      complex = Nx.tensor([Complex.new(0, 1)])
+
+      for type <- [:u8, :s32, :f32] do
+        real = Nx.tensor([1], type: type)
+        expected = Nx.tensor([Complex.new(1, 0), Complex.new(0, 1)])
+
+        assert_equal(Nx.concatenate([real, complex]), expected)
+        assert_equal(Nx.stack([real[0], complex[0]]), expected)
+      end
+    end
+
     test "dot with vectors" do
       t1 = Nx.tensor([1, 2, 3])
       t2 = Nx.tensor([4, 5, 6])
@@ -634,9 +706,6 @@ defmodule Torchx.NxTest do
       )
     end
 
-    # TODO: MPS uses different rounding rules (half-to-even vs half-away-from-zero)
-    # Need to investigate if this can be fixed or if tests need to account for it
-    @tag :mps_round_difference
     test "round/1" do
       assert_all_close(
         Nx.tensor([-2.0, -0.0, 0.0, 2.0]),
@@ -809,7 +878,10 @@ defmodule Torchx.NxTest do
       Nx.tensor([1, 2], type: :u8)
       |> Nx.pad(-1, [{1, 1, 0}])
       |> assert_equal(Nx.tensor([-1, 1, 2, -1], type: :s16))
+    end
 
+    @tag :mps_f64_not_supported
+    test "pads an f32 tensor with an f64 pad value" do
       Nx.tensor([1.0], type: :f32)
       |> Nx.pad(Nx.tensor(1.0, type: :f64), [{1, 0, 0}])
       |> assert_equal(Nx.tensor([1.0, 1.0], type: :f64))
@@ -1379,6 +1451,20 @@ defmodule Torchx.NxTest do
       assert_equal(result[299], Nx.tensor(7, type: :u8))
       assert_equal(Nx.sum(result), Nx.tensor(7))
     end
+
+    test "keeps the init value" do
+      for device <- [:cpu, :cuda, :mps], Torchx.device_available?(device) do
+        backend = {TB, device: device}
+        t = Nx.tensor([1, 3, 2, 4], backend: backend)
+        source = Nx.tensor([5, 6], backend: backend)
+        init = Nx.tensor(0, backend: backend)
+
+        Nx.window_scatter_max(t, source, init, {2}, strides: [2])
+        Nx.window_scatter_min(t, source, init, {2}, strides: [2])
+
+        assert_equal(init, Nx.tensor(0, backend: backend))
+      end
+    end
   end
 
   describe "take_along_axis" do
@@ -1410,6 +1496,32 @@ defmodule Torchx.NxTest do
         result = t |> Nx.all_close(t) |> Nx.logical_and(mask)
 
         assert_equal(result, Nx.tensor([1, 0, 1], type: :u8, backend: backend))
+      end
+    end
+
+    test "keeps its inputs readable" do
+      for device <- [:cpu, :cuda, :mps], Torchx.device_available?(device) do
+        t = Nx.tensor([1, 2, 3], backend: {TB, device: device})
+        vectorized = Nx.vectorize(t, :x)
+
+        Nx.all_close(t, t)
+        Nx.all_close(vectorized, vectorized)
+
+        assert Nx.to_flat_list(t) == [1, 2, 3]
+        assert Nx.to_flat_list(vectorized) == [1, 2, 3]
+      end
+    end
+
+    test "evaluates vectorized integers under jit" do
+      for device <- [:cpu, :cuda, :mps], Torchx.device_available?(device) do
+        backend = {TB, device: device}
+        x = Nx.tensor([0, 1], type: :u8, backend: backend) |> Nx.vectorize(:x)
+        y = Nx.tensor([1, 1], type: :u8, backend: backend) |> Nx.vectorize(:x)
+        fun = Nx.Defn.jit(&Nx.all_close(&1, &2, atol: 0, rtol: 0), compiler: Nx.Defn.Evaluator)
+
+        expected = Nx.tensor([0, 1], type: :u8, backend: backend) |> Nx.vectorize(:x)
+
+        assert_equal(fun.(x, y), expected)
       end
     end
   end

@@ -1154,7 +1154,14 @@ defmodule Nx.LinAlg do
   Calculates the Moore-Penrose inverse, or the pseudoinverse, of a matrix.
 
   ## Options
-    * `:eps` - Rounding error threshold used to assume values as 0. Defaults to `1.0e-10`
+    * `:eps` - Rounding error threshold used to assume values as 0. Defaults to `1.0e-10`.
+      If `nil`, singular values at or below
+      `max(m, n) * machine_epsilon * largest_singular_value` are assumed as 0 instead.
+
+  The gradient assumes that the set of singular values assumed as 0 stays fixed.
+  The pseudoinverse can change discontinuously at the threshold. If singular values
+  assumed as 0 are not close to 0, second derivatives can be wrong or not finite when
+  the other singular values are repeated or close to each other.
 
   ## Examples
 
@@ -1209,7 +1216,13 @@ defmodule Nx.LinAlg do
   defn pinv(tensor, opts \\ []) do
     opts = keyword!(opts, eps: 1.0e-10)
 
-    if Nx.all(Nx.abs(tensor) <= opts[:eps]) do
+    threshold =
+      case opts[:eps] do
+        nil -> 0
+        eps -> eps
+      end
+
+    if Nx.all(Nx.abs(tensor) <= threshold) do
       pinv_zero(tensor)
     else
       pinv_non_zero(tensor, opts)
@@ -1250,18 +1263,133 @@ defmodule Nx.LinAlg do
 
       _ ->
         {u, s, vt} = Nx.LinAlg.svd(tensor, full_matrices?: false)
-        v = adjoint(vt)
-        ut = adjoint(u)
 
-        s_idx = Nx.abs(s) < opts[:eps]
+        s_idx =
+          case opts[:eps] do
+            nil ->
+              size = Kernel.max(Nx.axis_size(tensor, -2), Nx.axis_size(tensor, -1))
+              s_max = Nx.reduce_max(s, axes: [-1], keep_axes: true)
+              s <= size * Nx.Constants.epsilon(Nx.type(s)) * s_max
+
+            # An eps that underflows the type still discards zero singular values.
+            eps ->
+              Nx.abs(s) < eps or s == 0
+          end
+
         adjusted_s = Nx.select(s_idx, 1, s)
 
         s_inv_matrix = Nx.select(s_idx, 0, 1 / adjusted_s)
 
-        sut = Nx.new_axis(s_inv_matrix, -1) * ut
-        batch_axes = batch_axes(v)
-        Nx.dot(v, [-1], batch_axes, sut, [-2], batch_axes)
+        pinv_from_svd(tensor, u, s, s_inv_matrix, vt)
     end
+  end
+
+  # The input of custom_grad must be devectorized because its cotangent is. The
+  # vectorized axes come from s_inv too, as :eps may have some that A does not.
+  deftransformp pinv_from_svd(tensor, u, s, s_inv, vt) do
+    [%T{vectorized_axes: vectorized_axes} | _] =
+      tensors = Nx.broadcast_vectors([tensor, u, s, s_inv, vt])
+
+    [tensor, u, s, s_inv, vt] = Enum.map(tensors, &Nx.devectorize(&1, keep_names: false))
+
+    adjoint(vt)
+    |> batched_dot(Nx.multiply(Nx.new_axis(s_inv, -1), adjoint(u)))
+    |> pinv_custom_grad(tensor, {u, s, s_inv, vt})
+    |> Nx.vectorize(vectorized_axes)
+  end
+
+  # The gradient uses the pseudo-inverse, so it is wrapped again there. This way
+  # derivatives of any order use this rule instead of the gradient of the SVD.
+  deftransformp pinv_custom_grad(ans, tensor, {u, s, s_inv, vt} = factors) do
+    Nx.Defn.Kernel.custom_grad(ans, [tensor], fn g ->
+      pinv = pinv_custom_grad(ans, tensor, factors)
+
+      # pinv(Aᴴ) = pinv(A)ᴴ, so the wide case reuses the tall one
+      if Nx.axis_size(tensor, -2) < Nx.axis_size(tensor, -1) do
+        factors = {adjoint(vt), s, s_inv, adjoint(u)}
+        [adjoint(pinv_grad_tall(adjoint(pinv), adjoint(tensor), adjoint(g), factors))]
+      else
+        [pinv_grad_tall(pinv, tensor, g, factors)]
+      end
+    end)
+  end
+
+  # Differentiating through the SVD divides by the gaps between singular values,
+  # which gives NaN or wrong results when they are repeated or close. The derivative
+  # in Golub and Pereyra (1973), https://doi.org/10.1137/0710036, has no gaps. With
+  # P = pinv(A), it is
+  #
+  #     dP = -P dA P + P Pᴴ dAᴴ (I - A P) + (I - P A) dAᴴ Pᴴ P
+  #
+  # and moving dA to the other side of the inner product with the cotangent G gives
+  #
+  #     -Pᴴ G Pᴴ + (I - A P) Gᴴ P Pᴴ + Pᴴ P Gᴴ (I - P A)
+  #
+  # It assumes that the discarded singular values are zero. Otherwise, the last two
+  # terms, L and R, are the start of a series in D = (I - A P) A (I - P A), the
+  # discarded part of A. The next term is D Rᴴ Pᴴ + Pᴴ Lᴴ D. It is needed for the
+  # second derivative even if D is zero, because D changes with A. The rest is in
+  # pinv_grad_discarded/2.
+  defnp pinv_grad_tall(p, a, g, {u, s, s_inv, vt} = factors) do
+    ph = adjoint(p)
+    gh = adjoint(g)
+    kept = Nx.new_axis(s_inv != 0, -2)
+
+    pa = with_value(batched_dot(p, a), batched_dot(adjoint(vt) * kept, vt))
+
+    a_p_gh =
+      with_value(
+        batched_dot(a, batched_dot(p, gh)),
+        batched_dot(u * kept, batched_dot(adjoint(u), gh))
+      )
+
+    discarded =
+      with_value(
+        a - batched_dot(a, pa),
+        batched_dot(u * Nx.select(kept, 0, Nx.new_axis(s, -2)), vt)
+      )
+
+    left = batched_dot(gh - a_p_gh, batched_dot(p, ph))
+    right = batched_dot(ph, batched_dot(p, gh - batched_dot(gh, pa)))
+
+    left + right - batched_dot(ph, batched_dot(g, ph)) +
+      batched_dot(discarded, batched_dot(adjoint(right), ph)) +
+      batched_dot(ph, batched_dot(adjoint(left), discarded)) +
+      pinv_grad_discarded(gh, factors)
+  end
+
+  # A P and P A lose precision when A is ill-conditioned, and the factors of the SVD
+  # give the same projections accurately. The derivative must still come from A and P.
+  defnp with_value(expr, value), do: expr + stop_grad(value - expr)
+
+  # The remaining terms of the series, which are of second order in the ratios
+  # between discarded and kept singular values. They add up to a closed form in the
+  # factors of the SVD.
+  defnp pinv_grad_discarded(gh, {u, s, s_inv, vt}) do
+    # Values within rounding error count as zero. Then these terms do not contribute
+    # to the second derivative, which goes through the gradient of the SVD.
+    size = Kernel.max(Nx.axis_size(u, -2), Nx.axis_size(vt, -1))
+    s_max = Nx.reduce_max(s, axes: [-1], keep_axes: true)
+    discarded = s_inv == 0 and s > size * Nx.Constants.epsilon(Nx.type(s)) * s_max
+
+    # Rows are kept singular values and columns are discarded ones
+    kept_inv = Nx.new_axis(s_inv, -1)
+    ratio = Nx.select(Nx.new_axis(discarded, -2), Nx.new_axis(s, -2) * kept_inv, 0)
+    same_side = (kept_inv * ratio) ** 2 / (1 - ratio ** 2)
+    swapped_side = same_side * ratio
+
+    core = adjoint(u) |> batched_dot(gh) |> batched_dot(adjoint(vt))
+
+    inner =
+      (same_side + adjoint(same_side)) * core +
+        (swapped_side + adjoint(swapped_side)) * adjoint(core)
+
+    u |> batched_dot(inner) |> batched_dot(vt)
+  end
+
+  deftransformp batched_dot(left, right) do
+    axes = batch_axes(left)
+    Nx.dot(left, [-1], axes, right, [-2], axes)
   end
 
   @doc """
@@ -1412,8 +1540,25 @@ defmodule Nx.LinAlg do
       If `true`, `u` and `vt` are of shape (M, M), (N, N). Otherwise,
       the shapes are (M, K) and (K, N), where K = min(M, N).
 
+    * `:eps` - `float`. Defaults to the machine epsilon of the output type.
+      Only applies when `full_matrices?` is `false`. The default
+      implementation rounds singular values at or below
+      `max(M, N) * eps * s_max` to zero, along with the matching columns
+      of `u` (rows of `vt` when M < N). Unlike the `:eps` of `pinv/2`,
+      this cutoff is relative to the largest singular value. Set it to `0`
+      to keep every singular value and its vectors when differentiating
+      through `u` or `vt`.
+
   Note not all options apply to all backends, as backends may have
   specific optimizations that render these mechanisms unnecessary.
+
+  ## Gradient
+
+  The gradient of a function that only uses `s` is finite if the derivative of
+  the function with respect to `s` is finite. If the function uses `u` or `vt`,
+  the gradient can be wrong or not finite when two singular values are equal or
+  when one of them is zero, and inaccurate when they are close to that. The same
+  applies to second derivatives, even if the function only uses `s`.
 
   ## Examples
 
@@ -1495,8 +1640,14 @@ defmodule Nx.LinAlg do
       >
   """
   def svd(tensor, opts \\ []) do
-    opts = keyword!(opts, max_iter: 100, full_matrices?: true)
+    opts = keyword!(opts, max_iter: 100, full_matrices?: true, eps: nil)
     _ = opts[:max_iter] || raise ArgumentError, "missing option :max_iter"
+
+    eps = opts[:eps]
+
+    unless is_nil(eps) or (is_number(eps) and eps >= 0) do
+      raise ArgumentError, "expected :eps to be a non-negative number, got: #{inspect(eps)}"
+    end
 
     %T{vectorized_axes: vectorized_axes} = tensor = Nx.to_tensor(tensor)
 
@@ -2170,11 +2321,21 @@ defmodule Nx.LinAlg do
   end
 
   @doc """
-  Return the least-squares solution to a linear matrix equation Ax = b.
+  Returns the minimum-norm least-squares solution to `Ax = b`.
+
+  For an `m` by `n` matrix `A` of type `f32` or `f64`, the default keeps
+  singular values strictly greater than
+  `max(m, n) * machine_epsilon * largest_singular_value`.
+  The precision is determined by `A`, with integer matrices converted to `f32`.
+
+  The gradient assumes that the set of retained singular values stays fixed.
+  The solution can change discontinuously at the cutoff.
 
   ## Options
 
-    * `:eps` - Rounding error threshold used to assume values as 0. Defaults to `1.0e-15`
+    * `:eps` - Rounding error threshold used to assume singular values as 0.
+      When given, it is an absolute threshold. Defaults to the relative cutoff
+      above, or to `1.0e-15` for matrices of a lower precision than `f32`.
 
   ## Examples
 
@@ -2212,7 +2373,7 @@ defmodule Nx.LinAlg do
   """
   @doc from_backend: false
   defn least_squares(a, b, opts \\ []) do
-    opts = keyword!(opts, eps: 1.0e-15)
+    opts = keyword!(opts, eps: nil)
 
     %T{type: a_type, shape: a_shape} = Nx.to_tensor(a)
     a_size = Nx.rank(a_shape)
@@ -2261,10 +2422,49 @@ defmodule Nx.LinAlg do
       )
     end
 
-    a
-    |> Nx.LinAlg.pinv(eps: opts[:eps])
-    |> Nx.dot(b)
+    least_squares_impl(a, b, opts)
   end
+
+  deftransformp least_squares_impl(a, b, opts) do
+    type = Nx.Type.to_floating(a.type)
+    a = Nx.as_type(a, type)
+
+    case opts[:eps] do
+      # The options of a block cannot be tensors.
+      %T{} = eps ->
+        eps = move_vectorized_axes_to_front(eps, Keyword.keys(a.vectorized_axes))
+        [a, eps] = Nx.broadcast_vectors([a, eps])
+        b = move_vectorized_axes_to_front(Nx.to_tensor(b), Keyword.keys(a.vectorized_axes))
+        Nx.LinAlg.LeastSquares.least_squares(a, b, eps: eps)
+
+      eps ->
+        least_squares_block(a, b, eps || least_squares_default_eps(type))
+    end
+  end
+
+  defp least_squares_block(a, b, eps) do
+    # Only b takes the vectorized axes of A, so A is factorized once per
+    # matrix rather than once per right-hand side. The block expects them first.
+    b = move_vectorized_axes_to_front(Nx.to_tensor(b), Keyword.keys(a.vectorized_axes))
+    [_, %T{vectorized_axes: vectorized_axes} = b] = Nx.broadcast_vectors([a, b])
+
+    {_m, n} = a.shape
+    batch = Enum.map(vectorized_axes, &elem(&1, 1))
+    output = Nx.template(List.to_tuple(batch ++ [n]), Nx.Type.merge(a.type, b.type))
+
+    # A backend implementing this block receives A as {batch..., m, n} and b
+    # unconverted as {batch..., k..., m}. Batch axes of A can have size 1 where
+    # those of b are larger, and k... are axes only b has. It returns
+    # {batch..., k..., n}. An eps of nil is the relative cutoff. The gradient
+    # always comes from the default implementation.
+    Nx.block(%Nx.Block.LinAlg.LeastSquares{eps: eps}, [a, b], output, fn block, a, b ->
+      Nx.LinAlg.LeastSquares.least_squares(a, b, eps: block.eps)
+    end)
+  end
+
+  # nil is the cutoff relative to the largest singular value.
+  defp least_squares_default_eps({:f, bits}) when bits in [32, 64], do: nil
+  defp least_squares_default_eps(_), do: 1.0e-15
 
   defp apply_vectorized(tensor, fun) when is_function(fun, 1) do
     # same as Nx's apply_vectorized defp, but written in a "public-api" way!

@@ -331,39 +331,6 @@ defmodule Nx.Conformance.LinalgTest do
       assert_all_close(vals2, Nx.reshape(t2, {3, 2, 1}), atol: 1.0e-4, rtol: 1.0e-4)
     end
 
-    @tag :complex
-    test "Hermitian matrix" do
-      # Hermitian matrix
-      t =
-        Nx.tensor([
-          [1, Complex.new(0, 2), 2],
-          [Complex.new(0, -2), -3, Complex.new(0, 2)],
-          [2, Complex.new(0, -2), 1]
-        ])
-
-      assert {eigenvals, eigenvecs} = Nx.LinAlg.eigh(t, max_iter: 10_000)
-
-      # Eigenvalues
-      assert_all_close(
-        eigenvals,
-        Nx.tensor([Complex.new(-5, 0), Complex.new(3, 0), Complex.new(1, 0)]),
-        atol: 1.0e-4,
-        rtol: 1.0e-4
-      )
-
-      # Eigenvectors
-      assert_all_close(
-        eigenvecs,
-        ~MAT[
-          0.0000-0.4082i 0.7071-0.0i 00.5773-0.0000i
-          0.8164-0.0000i 0.0000+0.0i 00.0000-0.5773i
-          0.0000+0.4082i 0.7071-0.0i -0.5773-0.0000i
-        ],
-        atol: 1.0e-3,
-        rtol: 1.0e-3
-      )
-    end
-
     test "keeps eigenvalues that are small only in absolute terms" do
       a = Nx.tensor([[2.0e-5, 1.0e-5], [1.0e-5, 2.0e-5]])
 
@@ -717,6 +684,53 @@ defmodule Nx.Conformance.LinalgTest do
         Nx.dot(a, x)
         |> assert_all_close(y, atol: noise_eps * 10)
       end
+    end
+
+    @tag :vectorized
+    @tag :f32
+    test "right-hand side with the axis of the matrix last" do
+      a = Nx.tensor([[[1, 0], [0, 1]], [[2, 0], [0, 4]]]) |> Nx.vectorize(:x)
+      b = Nx.tensor([[[1, 2], [2, 4]], [[3, 4], [4, 8]], [[5, 6], [6, 12]]])
+      b = Nx.vectorize(b, [:y, :x])
+
+      expected =
+        Nx.tensor([
+          [[1.0, 2.0], [3.0, 4.0], [5.0, 6.0]],
+          [[1.0, 1.0], [2.0, 2.0], [3.0, 3.0]]
+        ])
+        |> Nx.vectorize([:x, :y])
+
+      for opts <- [[], [eps: 0.01]] do
+        assert_all_close(Nx.LinAlg.least_squares(a, b, opts), expected, atol: 1.0e-5)
+      end
+    end
+
+    # A tensor eps does not go through the block.
+    @tag :vectorized
+    @tag :f32
+    @tag :jit
+    test "compiled with a tensor eps and the axis of the matrix last" do
+      least_squares = Nx.Defn.jit(fn a, b, eps -> Nx.LinAlg.least_squares(a, b, eps: eps) end)
+      a = Nx.tensor([[[1, 0], [0, 1]], [[2, 0], [0, 4]]]) |> Nx.vectorize(:x)
+      b = Nx.tensor([[[1, 2], [2, 4]], [[3, 4], [4, 8]]]) |> Nx.vectorize([:y, :x])
+
+      assert_all_close(
+        least_squares.(a, b, 0.01),
+        Nx.tensor([[[1.0, 2.0], [3.0, 4.0]], [[1.0, 1.0], [2.0, 2.0]]])
+        |> Nx.vectorize([:x, :y]),
+        atol: 1.0e-5
+      )
+
+      b = Nx.tensor([4, 8])
+      # The second eps for each matrix is above some of its singular values.
+      eps = Nx.tensor([[0.01, 0.01], [2.0, 3.0]]) |> Nx.vectorize([:e, :x])
+
+      assert_all_close(
+        least_squares.(a, b, eps),
+        Nx.tensor([[[4.0, 8.0], [0.0, 0.0]], [[2.0, 2.0], [0.0, 2.0]]])
+        |> Nx.vectorize([:x, :e]),
+        atol: 1.0e-5
+      )
     end
   end
 

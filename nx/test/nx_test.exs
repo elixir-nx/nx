@@ -239,6 +239,18 @@ defmodule NxTest do
       x = Nx.left_shift(a, b)
       assert Nx.all_close(x, x) |> Nx.to_number() == 1
     end
+
+    test "vectorized integers under jit with the evaluator" do
+      x = Nx.tensor([[0, 1], [2, 3]], type: :u8) |> Nx.vectorize(:x)
+      y = Nx.tensor([[0, 1], [2, 4], [1, 2]], type: :u8) |> Nx.vectorize(:y)
+      fun = Nx.Defn.jit(&Nx.all_close(&1, &2, atol: 1, rtol: 0), compiler: Nx.Defn.Evaluator)
+
+      expected =
+        Nx.tensor([[1, 0, 1], [0, 1, 1]], type: :u8, names: [:x, :y])
+        |> Nx.vectorize([:x, :y])
+
+      assert_equal(fun.(x, y), expected)
+    end
   end
 
   describe "inspect" do
@@ -1269,6 +1281,43 @@ defmodule NxTest do
                      "expected base to be greater than 0 and different than 1, got: #{inspect(base)}",
                      fn -> Nx.log(Nx.tensor([2.0]), base) end
       end
+    end
+  end
+
+  describe "expm1/1 and log1p/1" do
+    # The lost digits are smaller than the absolute tolerance used elsewhere,
+    # so only a relative tolerance catches them.
+    test "keep full relative precision near zero" do
+      input = Nx.tensor([1.0e-10, -1.0e-10, 1.0e-5, -1.0e-5, 1.0e-3, -1.0e-3], type: :f64)
+
+      expm1 =
+        Nx.tensor(
+          [
+            1.00000000005e-10,
+            -9.999999999500001e-11,
+            1.0000050000166668e-5,
+            -9.999950000166666e-6,
+            0.0010005001667083417,
+            -0.0009995001666250085
+          ],
+          type: :f64
+        )
+
+      log1p =
+        Nx.tensor(
+          [
+            9.999999999500001e-11,
+            -1.00000000005e-10,
+            9.999950000333332e-6,
+            -1.0000050000333337e-5,
+            0.0009995003330835331,
+            -0.0010005003335835335
+          ],
+          type: :f64
+        )
+
+      assert_all_close(Nx.expm1(input), expm1, atol: 0.0, rtol: 1.0e-15)
+      assert_all_close(Nx.log1p(input), log1p, atol: 0.0, rtol: 1.0e-15)
     end
   end
 

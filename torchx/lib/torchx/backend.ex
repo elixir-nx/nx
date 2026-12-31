@@ -118,7 +118,11 @@ defmodule Torchx.Backend do
           top_k_impl(output, t, struct.k)
 
         {Nx.Block.AllClose, [a, b]} ->
-          all_close_impl(output, a, b, struct)
+          if Nx.Type.integer?(a.type) and Nx.Type.integer?(b.type) do
+            integer_all_close_impl(a, b, struct, fun)
+          else
+            all_close_impl(output, a, b, struct)
+          end
 
         {Nx.Block.CumulativeSum, [t]} ->
           cumulative_block_impl(output, t, struct, &Torchx.cumulative_sum/2)
@@ -520,7 +524,7 @@ defmodule Torchx.Backend do
       start_indices
       |> Enum.zip(lengths)
       |> Enum.with_index(fn {start, len}, axis ->
-        min(to_number(start), elem(input_shape, axis) - len)
+        min(max(to_number(start), 0), elem(input_shape, axis) - len)
       end)
 
     Torchx.slice(t, starts, lengths, strides, donate)
@@ -810,6 +814,22 @@ defmodule Torchx.Backend do
     |> to_nx(out)
   end
 
+  # torch::allclose compares integers in f32, so run the default function, which uses f64.
+  defp integer_all_close_impl(a, b, struct, fun) do
+    {device, _} = from_nx(a)
+
+    if device == :mps do
+      # MPS does not support f64.
+      a = backend_copy(a, __MODULE__, device: :cpu)
+      b = backend_copy(b, __MODULE__, device: :cpu)
+      result = integer_all_close_impl(a, b, struct, fun)
+      backend_copy(result, __MODULE__, device: :mps)
+    else
+      # Number literals in the default function are created on the default backend.
+      Nx.with_default_backend({__MODULE__, device: device}, fn -> fun.(struct, a, b) end)
+    end
+  end
+
   defp aggregate_whole_tensor(t, fun) when is_function(fun, 1) do
     t
     |> from_nx()
@@ -1034,62 +1054,60 @@ defmodule Torchx.Backend do
 
     {device, _} = left_tx
 
-    if l.type == {:u, 64} do
-      # We emulate u64 numbers with s64.
+    result =
+      case {l.type, r.type, out.type} do
+        {_, _, {:u, 64}} ->
+          unsigned_remainder(left_tx, right_tx, device)
 
-      # Numbers smaller than max_s64 are kept as positive s64 and fmod
-      # works fine for those.
+        {{:u, 64}, {:s, _}, _} ->
+          unsigned_remainder(left_tx, magnitude(right_tx, device), device)
 
-      remainder_from_positive = Torchx.fmod(left_tx, right_tx)
+        _ ->
+          Torchx.fmod(left_tx, right_tx)
+      end
 
-      # Numbers bigger than max_s64 are kept as negative s64. Consider
-      # such s64 number denoted as x. We can decompose x into two
-      # positive s64 numbers:
-      #
-      #   x = max_s64 + rest
-      #
-      # We can obtain rest as follows:
-      #
-      #   rest = x - max_s64
-      #
-      # We also know that the following holds:
-      #
-      #   x mod y = ((max_s64 mod y) + (rest mod y)) mod y
-      #
-      # We can safely compute operations on the right hand side using
-      # s64 numbers.
+    result
+    |> Torchx.to_type(to_torch_type(out.type, device))
+    |> to_nx(out)
+  end
 
-      max_s64_tx =
-        Nx.Constants.max_finite(:s64, backend: {Torchx.Backend, device: device}) |> from_nx()
+  # The minimum s64 already encodes its unsigned magnitude and cannot be
+  # negated safely.
+  defp magnitude(tensor, device) do
+    zero = Torchx.scalar_tensor(0, :long, device)
+    min = Torchx.scalar_tensor(-0x8000_0000_0000_0000, :long, device)
+    is_min = Torchx.equal(tensor, min)
+    safe = Torchx.where(is_min, zero, tensor)
 
-      rest_tx = Torchx.subtract(left_tx, max_s64_tx)
+    # Torchx.abs rounds large s64 values on MPS with LibTorch 2.8.
+    safe
+    |> Torchx.less(zero)
+    |> Torchx.where(Torchx.subtract(zero, safe), tensor)
+  end
 
-      remainder_from_negative =
-        Torchx.fmod(
-          Torchx.add(
-            Torchx.fmod(rest_tx, right_tx),
-            Torchx.fmod(max_s64_tx, right_tx)
-          ),
-          right_tx
-        )
+  defp unsigned_remainder(dividend, divisor, device) do
+    zero = Torchx.scalar_tensor(0, :long, device)
+    one = Torchx.scalar_tensor(1, :long, device)
+    mask = Torchx.scalar_tensor(0x7FFF_FFFF_FFFF_FFFF, :long, device)
 
-      zero = Torchx.scalar_tensor(0, to_torch_type(l.type, device), device)
+    # A divisor with the high bit set fits at most once. Compare the low
+    # bits when both operands have the high bit set.
+    large = Torchx.less(divisor, zero)
+    low = Torchx.bitwise_and(dividend, mask)
+    difference = Torchx.subtract(low, Torchx.bitwise_and(divisor, mask))
+    fits = Torchx.logical_and(Torchx.less(dividend, zero), Torchx.greater_equal(difference, zero))
+    large_result = Torchx.where(fits, difference, dividend)
 
-      left_tx
-      |> Torchx.less(zero)
-      |> Torchx.where(remainder_from_negative, remainder_from_positive)
-      |> then(fn result_tx ->
-        Torchx.to_type(result_tx, to_torch_type(out.type, device_from_ref(result_tx)))
-      end)
-      |> to_nx(out)
-    else
-      left_tx
-      |> Torchx.fmod(right_tx)
-      |> then(fn result_tx ->
-        Torchx.to_type(result_tx, to_torch_type(out.type, device_from_ref(result_tx)))
-      end)
-      |> to_nx(out)
-    end
+    # Reduce half the unsigned dividend, then restore the last bit.
+    # Subtract the divisor before doubling the remainder to stay in s64.
+    divisor = Torchx.where(large, one, divisor)
+    half = Torchx.bitwise_and(Torchx.right_shift(dividend, one), mask)
+    rest = Torchx.fmod(half, divisor)
+    delta = Torchx.subtract(rest, Torchx.subtract(divisor, rest))
+    delta = Torchx.add(delta, Torchx.bitwise_and(dividend, one))
+    small_result = Torchx.add(delta, Torchx.where(Torchx.less(delta, zero), divisor, zero))
+
+    Torchx.where(large, large_result, small_result)
   end
 
   defp maybe_upcast(%T{type: t} = left, %T{type: t} = right),
@@ -1528,8 +1546,8 @@ defmodule Torchx.Backend do
     {device, _} = from_nx(a)
 
     if device == :mps do
-      a_cpu = backend_transfer(a, Torchx.Backend, device: :cpu)
-      b_cpu = backend_transfer(b, Torchx.Backend, device: :cpu)
+      a_cpu = backend_copy(a, Torchx.Backend, device: :cpu)
+      b_cpu = backend_copy(b, Torchx.Backend, device: :cpu)
       res_cpu = triangular_solve_impl(out, a_cpu, b_cpu, opts)
       backend_transfer(res_cpu, Torchx.Backend, device: :mps)
     else
@@ -1983,7 +2001,7 @@ defmodule Torchx.Backend do
     flat_source = has_elements |> Nx.select(source, 0) |> Nx.flatten()
 
     init_value
-    |> Nx.backend_transfer({Torchx.Backend, device: device})
+    |> Nx.backend_copy({Torchx.Backend, device: device})
     |> Nx.as_type(out.type)
     |> Nx.broadcast(out.shape)
     |> Nx.indexed_add(indices, flat_source)

@@ -79,6 +79,9 @@ defmodule RecordingBackend do
     Process.put(:recording_backend, [{name, flags(args)} | Process.get(:recording_backend, [])])
   end
 
+  # Runs the block body on the wrapped tensors so that its operations are recorded.
+  def block(struct, _output, args, fun), do: apply(fun, [struct | args])
+
   funs =
     Nx.Backend.behaviour_info(:callbacks) --
       (Nx.Backend.behaviour_info(:optional_callbacks) ++ Module.definitions_in(__MODULE__, :def))
