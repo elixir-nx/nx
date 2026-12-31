@@ -4,6 +4,7 @@
 
 ### Enhancements
 
+  * [Nx.Defn] Add `grad_checkpoint/2`, which recomputes a function's intermediate results in the backward pass instead of keeping them
   * [Nx.Defn.Expr] Compose adjacent transposes into one node at graph-build time; cancelling pairs produce no node at all
   * [Nx.Defn.Expr] Collapse adjacent reshapes into one node at graph-build time; chains that return to the original shape produce no node at all
 
