@@ -323,8 +323,6 @@ defmodule Nx.Defn do
     opts = prepare_options(opts)
     compiled_fun = Nx.Defn.Compiler.__compile__(fun, params, opts)
 
-    # Keep only the argument templates for diagnostics. Capturing the original
-    # arguments would keep their buffers alive for as long as the function.
     template_args = Enum.map(params, &Nx.to_template/1)
 
     wrap(fun, fn args ->
