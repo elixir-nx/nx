@@ -2826,7 +2826,7 @@ defmodule Nx.DefnTest do
           %LazyOnly{a: 1, b: 2, c: 3}
         ])
 
-      assert_equal(fun.(%LazyOnly{a: 4, b: 5, c: 6}), Nx.tensor(10))
+      assert_equal(fun.(%LazyOnly{a: 2, b: 100, c: 8}), Nx.tensor(10))
     end
 
     @tag compiler: Evaluator
