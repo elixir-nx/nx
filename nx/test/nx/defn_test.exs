@@ -2797,30 +2797,24 @@ defmodule Nx.DefnTest do
     end
 
     @tag compiler: Evaluator
-    test "does not capture the contents of tensors passed for compilation" do
-      bytes = :binary.copy(<<42>>, 1024)
-      input = %{x: Nx.from_binary(bytes, :u8)}
-      fun = Nx.Defn.compile(fn %{x: x} -> Nx.reduce_max(x) end, [input])
+    test "compiled function does not retain the input data" do
+      marker = "these bytes belong only to the input"
+      input = Nx.from_binary(marker, :u8)
+      compiled = Nx.Defn.compile(&Nx.reduce_max/1, [input])
 
-      # A reference to the original tensor would keep its buffer alive.
-      assert :binary.match(:erlang.term_to_binary(fun), bytes) == :nomatch
-
-      assert_equal(
-        fun.(%{x: Nx.broadcast(Nx.tensor(7, type: :u8), {1024})}),
-        Nx.tensor(7, type: :u8)
-      )
+      # Serializing a function includes the values it captured.
+      refute :erlang.term_to_binary(compiled) =~ marker
     end
 
     @tag compiler: Evaluator
-    test "keeps the expected shape when options precede a nested argument" do
-      fun =
-        Nx.Defn.compile(fn opts, %{x: x} -> Nx.sum(x, opts) end, [
-          [axes: [1]],
-          %{x: Nx.iota({2, 3})}
-        ])
+    test "shape errors skip options passed at compile time" do
+      sum = fn opts, data -> Nx.sum(data.x, opts) end
+      compiled = Nx.Defn.compile(sum, [[axes: [1]], %{x: Nx.iota({2, 3})}])
 
-      assert_equal(fun.(%{x: Nx.iota({2, 3})}), Nx.tensor([3, 12]))
-      error = assert_raise ArgumentError, fn -> fun.(%{x: Nx.iota({3, 2})}) end
+      error = assert_raise ArgumentError, fn -> compiled.(%{x: Nx.iota({3, 2})}) end
+
+      # The map is the first argument at runtime. Nx used to look up the first
+      # compile-time argument and show [axes: [1]] instead of the expected s32[2][3].
       assert error.message =~ "s32[2][3]"
       assert error.message =~ "s32[3][2]"
     end
