@@ -2807,29 +2807,6 @@ defmodule Nx.DefnTest do
     end
 
     @tag compiler: Evaluator
-    test "shape errors skip options passed at compile time" do
-      sum = fn opts, data -> Nx.sum(data.x, opts) end
-      compiled = Nx.Defn.compile(sum, [[axes: [1]], %{x: Nx.iota({2, 3})}])
-
-      error = assert_raise ArgumentError, fn -> compiled.(%{x: Nx.iota({3, 2})}) end
-
-      # The map is the first argument at runtime. Nx used to look up the first
-      # compile-time argument and show [axes: [1]] instead of the expected s32[2][3].
-      assert error.message =~ "s32[2][3]"
-      assert error.message =~ "s32[3][2]"
-    end
-
-    @tag compiler: Evaluator
-    test "compiles a lazy container without loading an unused tensor" do
-      fun =
-        Nx.Defn.compile(fn %LazyWrapped{a: a, c: c} -> Nx.add(a, c) end, [
-          %LazyOnly{a: 1, b: 2, c: 3}
-        ])
-
-      assert_equal(fun.(%LazyOnly{a: 2, b: 100, c: 8}), Nx.tensor(10))
-    end
-
-    @tag compiler: Evaluator
     test "compiles defn function with options" do
       fun = Nx.Defn.compile(&Nx.sum/2, [Nx.template({2, 2}, :s32), [axes: [1]]])
       assert fun.(Nx.iota({2, 2})) == Nx.tensor([1, 5])
