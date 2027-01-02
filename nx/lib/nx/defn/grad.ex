@@ -521,10 +521,15 @@ defmodule Nx.Defn.Grad do
     grad_args_tuple = List.to_tuple(grad_args)
     grad_body_tuple = List.to_tuple(grad_body)
 
+    # A turn either takes one step of the body or one step of its gradient,
+    # and a cond runs only the one it takes.
+    {state, state_grads} =
+      Expr.cond([{remat?, {body, grad_args_tuple}}], {s0_arg, grad_body_tuple})
+
     reverse_body =
       {
-        select_composite(remat?, body, s0_arg),
-        select_composite(remat?, grad_args_tuple, grad_body_tuple),
+        state,
+        state_grads,
         Nx.select(remat?, k_arg, Nx.subtract(k_arg, 1)),
         Nx.select(remat?, Nx.add(j_arg, 1), zero),
         s0_arg
@@ -667,15 +672,6 @@ defmodule Nx.Defn.Grad do
   defp tuple_primal(:cond, [_, last]), do: last
   defp tuple_primal(:io_call, [tensor_expr | _]), do: tensor_expr
   defp tuple_primal(_, _), do: nil
-
-  defp select_composite(pred, left, right) do
-    {selected, []} =
-      Composite.traverse(left, Composite.flatten_list([right]), fn l, [r | rest] ->
-        {Nx.select(pred, l, r), rest}
-      end)
-
-    selected
-  end
 
   ## Gradients
 

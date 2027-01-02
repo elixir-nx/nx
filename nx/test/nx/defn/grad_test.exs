@@ -4550,6 +4550,35 @@ defmodule Nx.Defn.GradTest do
         assert_equal(result, 1)
       end
     end
+
+    defn grad_fifth_power_via_while(x) do
+      grad(x, fn x ->
+        {acc, _, _} =
+          while {acc = Nx.tensor(1.0), x, i = 0}, i < 5 do
+            # The gradient of the product, reporting each time it runs.
+            product =
+              custom_grad(acc * x, [acc, x], fn g ->
+                g = io_call(g, :gradient_step)
+                [g * x, g * acc]
+              end)
+
+            {product, x, i + 1}
+          end
+
+        acc
+      end)
+    end
+
+    test "runs the gradient of the body once per iteration" do
+      parent = self()
+      hooks = %{gradient_step: fn _ -> send(parent, :gradient_step) end}
+      fun = Nx.Defn.jit(&grad_fifth_power_via_while/1, hooks: hooks)
+
+      assert_all_close(fun.(Nx.tensor(1.5)), 5 * 1.5 ** 4)
+
+      for _ <- 1..5, do: assert_received(:gradient_step)
+      refute_received :gradient_step
+    end
   end
 
   describe "axes" do
