@@ -25,6 +25,10 @@ defmodule EXLA.Executable do
   Returns `{:ok, results}` or `{:error, code, message}`, where `code` is the
   lowercase name of the status the runtime failed with, such as
   `:resource_exhausted` when the device runs out of memory. Works across nodes.
+
+  ## Options
+
+    * `:async` - see the `:async` option of `EXLA.jit/2`. Defaults to `false`.
   """
   def run(executable, inputs, options \\ [])
 
@@ -166,6 +170,7 @@ defmodule EXLA.Executable do
 
   defp run(client, ref, device_id, inputs, options) do
     callback_server_pid = Keyword.get(options, :callback_server_pid)
+    async = Keyword.get(options, :async, false)
 
     inputs =
       for subinputs <- inputs do
@@ -179,8 +184,8 @@ defmodule EXLA.Executable do
       end
 
     case client.platform do
-      :host -> EXLA.NIF.run_cpu(ref, inputs, device_id, callback_server_pid)
-      _ -> EXLA.NIF.run_io(ref, inputs, device_id, callback_server_pid)
+      :host -> EXLA.NIF.run_cpu(ref, inputs, device_id, callback_server_pid, async)
+      _ -> EXLA.NIF.run_io(ref, inputs, device_id, callback_server_pid, async)
     end
   end
 

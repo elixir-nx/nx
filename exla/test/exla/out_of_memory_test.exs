@@ -22,7 +22,9 @@ defmodule EXLA.OutOfMemoryTest do
   test "raises EXLA.OutOfMemoryError when the run needs more memory than the device has" do
     error =
       assert_raise EXLA.OutOfMemoryError, fn ->
-        EXLA.jit(fn -> Nx.iota({100_000_000, 100_000_000}, type: :f32) |> Nx.add(1) end).()
+        EXLA.jit(fn -> Nx.iota({100_000_000, 100_000_000}, type: :f32) |> Nx.add(1) end,
+          async: true
+        ).()
       end
 
     assert error.device_id == 0

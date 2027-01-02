@@ -1,6 +1,7 @@
 #ifndef EXLA_CLIENT_H_
 #define EXLA_CLIENT_H_
 
+#include <atomic>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -35,9 +36,15 @@ public:
   tsl::StatusOr<ERL_NIF_TERM> ToBinary(ErlNifEnv *env, exla::int64 size);
   tsl::Status Deallocate();
 
-  tsl::StatusOr<std::uintptr_t> GetDevicePointer(xla::PjRtClient *client) {
-    return client->UnsafeBufferPointer(buffer_.get());
-  }
+  // Other code can read and write the memory behind the pointer, so this
+  // waits for the computation that writes the buffer and for all the
+  // computations that may still read it.
+  tsl::StatusOr<std::uintptr_t> GetDevicePointer(ExlaClient *client);
+
+  // Other code can read or write the memory of a shared buffer, through a
+  // pointer that EXLA gave out or that EXLA got from other code.
+  void SetShared() { shared_ = true; }
+  bool shared() { return shared_; }
 
   tsl::StatusOr<size_t> GetOnDeviceSizeInBytes() {
     return buffer_.get()->GetOnDeviceSizeInBytes();
@@ -63,6 +70,7 @@ private:
   bool tracked_ = false;
   size_t tracked_size_ = 0;
   int tracked_device_id_ = 0;
+  std::atomic<bool> shared_{false};
 };
 
 class ExlaExecutable {
@@ -83,7 +91,7 @@ public:
   xla::PjRtLoadedExecutable *executable() { return executable_.get(); }
 
   tsl::StatusOr<RunResult> Run(ErlNifEnv *env, RunArguments arguments,
-                               int device_id);
+                               int device_id, bool async);
 
   tsl::StatusOr<std::string> SerializeExecutable() {
     return executable_->SerializeExecutable();
@@ -97,11 +105,17 @@ private:
 
 class ExlaClient {
 public:
-  explicit ExlaClient(std::shared_ptr<xla::PjRtClient> client);
+  explicit ExlaClient(std::shared_ptr<xla::PjRtClient> client,
+                      bool async_runs = false);
 
   virtual ~ExlaClient() = default;
 
   xla::PjRtClient *client() { return client_.get(); }
+
+  // True when a run can return before its computation completes. This needs a
+  // client that launches in the calling thread and reports the errors of the
+  // launch before Execute returns.
+  bool async_runs() { return async_runs_; }
 
   // Compiles the given computation with the given compile options
 
@@ -132,8 +146,17 @@ public:
   void ResetPeakMemory();
   std::map<int, size_t> GetPerDeviceMemory() const;
 
+  // These keep the computations that may still run on each device, so that
+  // code that gives device memory to other code can wait for them.
+  void AddPendingRun(int device_id, tsl::Future<> run);
+  void AwaitPendingRuns(int device_id);
+
 private:
   std::shared_ptr<xla::PjRtClient> client_;
+  bool async_runs_;
+
+  std::mutex pending_runs_mutex_;
+  std::map<int, std::vector<tsl::Future<>>> pending_runs_;
 
   // Memory tracking state
   mutable std::mutex memory_mutex_;

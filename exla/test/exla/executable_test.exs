@@ -76,6 +76,31 @@ defmodule EXLA.ExecutableTest do
       assert <<4::32-native>> == DeviceBuffer.read(a)
     end
 
+    test "with inputs that earlier runs still compute and that are deallocated after the run" do
+      size = 1_000_000
+      typespec = Typespec.tensor({:s, 32}, {size})
+
+      exec =
+        compile([typespec, typespec], [], [typespec], fn _b, x, y ->
+          [Value.add(x, y, typespec)]
+        end)
+
+      ones = BinaryBuffer.from_binary(:binary.copy(<<1::32-native>>, size), typespec)
+      zeros = :binary.copy(<<0::32-native>>, size)
+      zeros = DeviceBuffer.place_on_device(zeros, typespec, client(), 0)
+
+      result =
+        Enum.reduce(1..50, zeros, fn _, previous ->
+          assert {:ok, [[next = %DeviceBuffer{}]]} =
+                   Executable.run(exec, [[previous, ones]], async: true)
+
+          DeviceBuffer.deallocate(previous)
+          next
+        end)
+
+      assert DeviceBuffer.read(result) == :binary.copy(<<50::32-native>>, size)
+    end
+
     test "with mixed data" do
       t1 =
         DeviceBuffer.place_on_device(

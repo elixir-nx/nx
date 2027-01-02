@@ -95,8 +95,8 @@ defmodule EXLA.NIF do
   def load_dylib(_path), do: err!()
   def get_device_count(_client), do: err!()
   def get_supported_platforms, do: err!()
-  def run_cpu(_executable, _arguments, _device_id, _callback_server_pid), do: err!()
-  def run_io(_executable, _arguments, _device_id, _callback_server_pid), do: err!()
+  def run_cpu(_executable, _arguments, _device_id, _callback_server_pid, _async), do: err!()
+  def run_io(_executable, _arguments, _device_id, _callback_server_pid, _async), do: err!()
   def serialize_executable(_executable), do: err!()
   def deserialize_executable(_client, _string), do: err!()
   def get_compiled_memory_stats(_executable), do: err!()
@@ -118,6 +118,10 @@ defmodule EXLA.NIF do
   # Writes `data` into the memory at `address + offset`.
   # In production builds, this only returns an error and doesn't touch memory.
   def write_to_pointer(_address, _data, _offset), do: err!()
+
+  # Returns true when the computation that writes the buffer completed.
+  # In production builds, this only returns an error.
+  def buffer_ready(_buffer), do: err!()
 
   defp err!(), do: :erlang.nif_error(:undef)
 end

@@ -12,6 +12,7 @@
 #include "xla/shape_util.h"
 #include "xla/tsl/platform/env.h"
 #include <erl_nif.h>
+#include <algorithm>
 #include <fine.hpp>
 #include <memory>
 
@@ -21,9 +22,20 @@ ExlaBuffer::ExlaBuffer(std::unique_ptr<xla::PjRtBuffer> buffer)
     : buffer_(std::move(buffer)) {}
 
 ExlaBuffer::~ExlaBuffer() {
-  // Theoretically this may block if a computation is running
-  // but we always block the host until the computation is done.
+  // PjRt frees the device memory once the computations that use the buffer
+  // finish, so this does not wait for them.
   TrackDeallocation();
+}
+
+tsl::StatusOr<std::uintptr_t>
+ExlaBuffer::GetDevicePointer(ExlaClient *client) {
+  auto status = buffer_->GetReadyFuture().Await();
+  if (!status.ok()) {
+    return status;
+  }
+  client->AwaitPendingRuns(device_id());
+  SetShared();
+  return client->client()->UnsafeBufferPointer(buffer_.get());
 }
 
 void ExlaBuffer::TrackAllocation() {
@@ -221,7 +233,7 @@ tsl::StatusOr<ExlaExecutable::RunResult>
 UnpackResult(ErlNifEnv *env,
              std::vector<std::vector<std::unique_ptr<xla::PjRtBuffer>>> result,
              xla::DeviceAssignment device_assignment, int device_id,
-             ExlaClient *client) {
+             ExlaClient *client, bool wait) {
   auto per_replica_results = std::vector<
       std::tuple<std::vector<fine::ResourcePtr<ExlaBuffer>>, int64_t>>();
 
@@ -239,12 +251,18 @@ UnpackResult(ErlNifEnv *env,
       device = device_assignment(i, 0);
     }
 
+    // Unless the run waits, the results are returned while the computation
+    // may still run on the device. Reading a result waits for it, and a later
+    // computation that takes a result as input is ordered after this one by
+    // PjRt. An error that is already known, such as an output that the device
+    // could not allocate, is returned now.
     for (auto &pjrt_buf : result.at(i)) {
-      // On CUDA, an error of the execution, such as out of memory, is the
-      // status of the result buffers
-      auto status = pjrt_buf->GetReadyFuture().Await();
-      if (!status.ok()) {
-        return status;
+      auto ready = pjrt_buf->GetReadyFuture();
+      if (wait || ready.IsReady()) {
+        auto status = ready.Await();
+        if (!status.ok()) {
+          return status;
+        }
       }
 
       auto result = fine::make_resource<ExlaBuffer>(std::move(pjrt_buf));
@@ -264,7 +282,7 @@ UnpackResult(ErlNifEnv *env,
 
 tsl::StatusOr<ExlaExecutable::RunResult>
 ExlaExecutable::Run(ErlNifEnv *env, ExlaExecutable::RunArguments arguments,
-                    int device_id) {
+                    int device_id, bool async) {
   xla::ExecuteOptions options;
   // we do not handle multi-device launches at this time, so this must always
   // be set to 0
@@ -274,9 +292,9 @@ ExlaExecutable::Run(ErlNifEnv *env, ExlaExecutable::RunArguments arguments,
   // on gpu
   options.strict_shape_checking = false;
   // execution mode determines whether or not to launch the executable in the
-  // calling thread or in a separate thread, default mode is either-or, here
-  // we specify synchronous because the Elixir side ensures execution is always
-  // synchronous
+  // calling thread or in a separate thread, default mode is either-or. PjRt
+  // applies it only on the CPU, where the computation then runs in the
+  // calling thread
   options.execution_mode = xla::ExecuteOptions::ExecutionMode::kSynchronous;
 
   // the number of replicas will equal the number of devices involved in
@@ -336,6 +354,19 @@ ExlaExecutable::Run(ErlNifEnv *env, ExlaExecutable::RunArguments arguments,
                                 num_replicas, num_partitions);
   }
 
+  // An async run returns before its computation completes. A run that reads a
+  // shared buffer waits for its computation, because other code cannot know
+  // when the computation stops using the memory.
+  bool wait = !async || !client_->async_runs();
+  for (const auto &replica_arguments : arguments) {
+    for (const auto &argument : replica_arguments) {
+      if (auto value =
+              std::get_if<fine::ResourcePtr<ExlaBuffer>>(&argument)) {
+        wait = wait || (*value)->shared();
+      }
+    }
+  }
+
   std::vector<std::vector<std::unique_ptr<xla::PjRtBuffer>>>
       per_replica_results;
 
@@ -350,9 +381,11 @@ ExlaExecutable::Run(ErlNifEnv *env, ExlaExecutable::RunArguments arguments,
     // because this is a portable executable, it only has 1 replica and so we
     // only need to get the arguments at the first position of the input buffers
     std::vector<xla::PjRtBuffer *> portable_args = input_buffers.at(0);
-    EXLA_ASSIGN_OR_RETURN(
-        auto portable_result,
-        executable_->ExecutePortable(portable_args, device, options));
+    std::optional<tsl::Future<>> run;
+    EXLA_ASSIGN_OR_RETURN(auto portable_result,
+                          executable_->ExecutePortable(portable_args, device,
+                                                       options, run, true));
+    client_->AddPendingRun(device->id(), std::move(*run));
     // the logic for handling unpacking of results is shared between portable
     // code path and the replicated code-path, so we take ownership of the
     // result buffers to unpack
@@ -361,8 +394,13 @@ ExlaExecutable::Run(ErlNifEnv *env, ExlaExecutable::RunArguments arguments,
     // no device ID is present, so it may be a replicated or SPMD executable
     // For SPMD with num_partitions > 1, Execute handles partitioned execution
     // using sharding annotations
+    std::optional<std::vector<tsl::Future<>>> runs(std::in_place);
     EXLA_ASSIGN_OR_RETURN(per_replica_results,
-                          executable_->Execute(input_buffers, options));
+                          executable_->Execute(input_buffers, options, runs));
+    auto devices = executable_->addressable_devices();
+    for (int i = 0; i < runs->size(); i++) {
+      client_->AddPendingRun(devices.at(i)->id(), std::move(runs->at(i)));
+    }
   }
 
   // EXLA_ASSIGN_OR_RETURN(per_replica_results,
@@ -399,11 +437,12 @@ ExlaExecutable::Run(ErlNifEnv *env, ExlaExecutable::RunArguments arguments,
   // buffers, the inner buffer represents a flattened output because we told
   // PjRt we would always return a tuple from the computation
   return UnpackResult(env, std::move(per_replica_results), device_assignment,
-                      device_id, client_);
+                      device_id, client_, wait);
 }
 
-ExlaClient::ExlaClient(std::shared_ptr<xla::PjRtClient> client)
-    : client_(std::move(client)) {}
+ExlaClient::ExlaClient(std::shared_ptr<xla::PjRtClient> client,
+                       bool async_runs)
+    : client_(std::move(client)), async_runs_(async_runs) {}
 
 tsl::StatusOr<fine::ResourcePtr<ExlaBuffer>>
 ExlaClient::BufferFromBinary(ERL_NIF_TERM source_term, xla::Shape &shape,
@@ -580,11 +619,15 @@ GetGpuClient(double memory_fraction, bool preallocate,
                                               .preallocate = preallocate};
 
   xla::GpuClientOptions client_options = {.allocator_config = allocator_config};
+  // The run NIF stops the callback server and returns the errors of the launch
+  // after Execute returns, so the launch must run in the calling thread.
+  client_options.use_async_dispatch = false;
 
   EXLA_ASSIGN_OR_RETURN(std::unique_ptr<xla::PjRtClient> client,
                         xla::GetStreamExecutorGpuClient(client_options));
 
-  return fine::make_resource<ExlaClient>(std::move(client));
+  return fine::make_resource<ExlaClient>(std::move(client),
+                                         /*async_runs=*/true);
 }
 
 tsl::StatusOr<fine::ResourcePtr<ExlaClient>> GetTpuClient() {
@@ -647,5 +690,26 @@ void ExlaClient::ResetPeakMemory() {
 std::map<int, size_t> ExlaClient::GetPerDeviceMemory() const {
   std::lock_guard<std::mutex> lock(memory_mutex_);
   return device_memory_;
+}
+
+void ExlaClient::AddPendingRun(int device_id, tsl::Future<> run) {
+  std::lock_guard<std::mutex> lock(pending_runs_mutex_);
+  auto &runs = pending_runs_[device_id];
+  runs.erase(std::remove_if(runs.begin(), runs.end(),
+                            [](const tsl::Future<> &f) { return f.IsReady(); }),
+             runs.end());
+  runs.push_back(std::move(run));
+}
+
+void ExlaClient::AwaitPendingRuns(int device_id) {
+  std::vector<tsl::Future<>> runs;
+  {
+    std::lock_guard<std::mutex> lock(pending_runs_mutex_);
+    runs = pending_runs_[device_id];
+  }
+  // The error of a run is returned when its results are read.
+  for (auto &run : runs) {
+    (void)run.Await();
+  }
 }
 } // namespace exla
