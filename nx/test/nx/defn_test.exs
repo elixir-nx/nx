@@ -2928,6 +2928,16 @@ defmodule Nx.DefnTest do
     end
 
     @tag compiler: Evaluator
+    test "compiled function does not retain the input data" do
+      marker = "these bytes belong only to the input"
+      input = Nx.from_binary(marker, :u8)
+      compiled = Nx.Defn.compile(&Nx.reduce_max/1, [input])
+
+      # Serializing a function includes the values it captured.
+      refute :erlang.term_to_binary(compiled) =~ marker
+    end
+
+    @tag compiler: Evaluator
     test "compiles defn function with options" do
       fun = Nx.Defn.compile(&Nx.sum/2, [Nx.template({2, 2}, :s32), [axes: [1]]])
       assert fun.(Nx.iota({2, 2})) == Nx.tensor([1, 5])

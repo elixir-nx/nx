@@ -323,6 +323,8 @@ defmodule Nx.Defn do
     opts = prepare_options(opts)
     compiled_fun = Nx.Defn.Compiler.__compile__(fun, params, opts)
 
+    template_args = Enum.map(params, &Nx.to_template/1)
+
     wrap(fun, fn args ->
       if Nx.Defn.Compiler.current() do
         raise "cannot invoke compiled function when there is a JIT compilation happening"
