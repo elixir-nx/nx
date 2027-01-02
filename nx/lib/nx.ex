@@ -977,10 +977,23 @@ defmodule Nx do
   @doc type: :creation
   def template(shape, type, opts \\ []) when is_tuple(shape) do
     opts = keyword!(opts, [:names])
+    Nx.Shape.validate!(shape, :template)
     type = Nx.Type.normalize!(type)
     names = Nx.Shape.named_axes!(opts[:names], shape)
     %T{shape: shape, type: type, names: names, data: %Nx.TemplateBackend{}}
   end
+
+  @doc """
+  Creates a symbolic dimension for use in `template/3`.
+
+  Options: `:min` (default `1`) and `:max` (default `nil`). Input dimensions
+  sharing the same name must match at runtime and declare identical bounds.
+
+      iex> Nx.dim(:seq, max: 4096)
+      #Nx.Dim<:seq, max: 4096>
+  """
+  @doc type: :creation
+  def dim(name, opts \\ []), do: Nx.Dim.new(name, opts)
 
   for t <-
         [:u2, :u4, :u8, :u16, :u32, :u64, :s2, :s4, :s8, :s16, :s32, :s64] ++

@@ -41,7 +41,8 @@ defmodule Nx.Defn.Compiler do
   It receives an opaque `key` used for caching, the function
   `vars`, the function `fun` which builds a defn expression,
   and the compiler options. It must call `fun` with the `vars`
-  as arguments.
+  as arguments. Shapes in `vars` may contain `Nx.Dim` symbolic
+  dimensions, which the compiler must either resolve or reject.
 
   It returns a function that receives a list of arguments and
   returns a list of results.

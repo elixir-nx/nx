@@ -321,6 +321,9 @@ defmodule Nx.Defn do
       when is_function(fun) and is_list(template_args) and is_list(opts) do
     {fun, params, templates, _flatten} = Nx.Defn.Compiler.to_lazy_params(fun, template_args)
     opts = prepare_options(opts)
+
+    dims = Nx.Dim.collect_dims!(templates)
+    initial_bindings = if dims == %{}, do: nil, else: %{}
     compiled_fun = Nx.Defn.Compiler.__compile__(fun, params, opts)
 
     wrap(fun, fn args ->
@@ -328,51 +331,55 @@ defmodule Nx.Defn do
         raise "cannot invoke compiled function when there is a JIT compilation happening"
       end
 
-      flatten = compile_flatten(args, templates, template_args, 1, [])
+      flatten = compile_flatten(args, templates, template_args, 1, [], initial_bindings)
       [res] = compiled_fun.([flatten])
       res
     end)
   end
 
-  defp compile_flatten([arg | args], templates, template_args, pos, acc) do
-    {_, {templates, acc}} =
-      Nx.LazyContainer.traverse(arg, {templates, acc}, fn
-        arg_template, fun, {[template | templates], acc} ->
-          unless Nx.compatible?(arg_template, template) do
-            raise ArgumentError, """
-            argument at position #{pos} is not compatible with compiled function template.
+  defp compile_flatten([arg | args], templates, template_args, pos, acc, bindings) do
+    {_, {templates, acc, bindings}} =
+      Nx.LazyContainer.traverse(arg, {templates, acc, bindings}, fn
+        arg_template, fun, {[template | templates], acc, bindings} ->
+          {template, bindings} =
+            if bindings != nil and Nx.Dim.symbolic_shape?(template.shape) do
+              bindings = Nx.Dim.bind_shape!(arg_template.shape, template.shape, bindings, pos)
+              {%{template | shape: arg_template.shape}, bindings}
+            else
+              {template, bindings}
+            end
 
-            #{Nx.Defn.TemplateDiff.build_and_inspect(Enum.fetch!(template_args, pos - 1), arg, "Expected", "Argument")}
-            """
-          end
+          check_compatible!(arg_template, template, template_args, arg, pos)
+          {:ok, {templates, [fun | acc], bindings}}
 
-          if arg_template.donatable? != template.donatable? do
-            raise ArgumentError,
-                  "argument at position #{pos} was compiled with donatable?: #{template.donatable?} but got #{arg_template.donatable?}"
-          end
-
-          {:ok, {templates, [fun | acc]}}
-
-        _arg_template, _fun, {[], acc} ->
-          raise ArgumentError, """
-          cannot invoke compiled function because the given arguments do not match compiled arguments
-
-          Compiled with:
-
-          #{inspect(template_args)}
-
-          Got:
-
-          #{inspect(Enum.reverse(acc, [arg | args]))}
-          """
+        _arg_template, _fun, {[], acc, _bindings} ->
+          raise_compiled_args_mismatch!(template_args, Enum.reverse(acc, [arg | args]))
       end)
 
-    compile_flatten(args, templates, template_args, pos + 1, acc)
+    compile_flatten(args, templates, template_args, pos + 1, acc, bindings)
   end
 
-  defp compile_flatten([], [], _template_args, _pos, acc), do: Enum.reverse(acc)
+  defp compile_flatten([], [], _template_args, _pos, acc, _bindings), do: Enum.reverse(acc)
 
-  defp compile_flatten([], _templates, template_args, _pos, acc) do
+  defp compile_flatten([], _templates, template_args, _pos, acc, _bindings),
+    do: raise_compiled_args_mismatch!(template_args, Enum.reverse(acc))
+
+  defp check_compatible!(arg_template, template, template_args, arg, pos) do
+    unless Nx.compatible?(arg_template, template) do
+      raise ArgumentError, """
+      argument at position #{pos} is not compatible with compiled function template.
+
+      #{Nx.Defn.TemplateDiff.build_and_inspect(Enum.fetch!(template_args, pos - 1), arg, "Expected", "Argument")}
+      """
+    end
+
+    if arg_template.donatable? != template.donatable? do
+      raise ArgumentError,
+            "argument at position #{pos} was compiled with donatable?: #{template.donatable?} but got #{arg_template.donatable?}"
+    end
+  end
+
+  defp raise_compiled_args_mismatch!(template_args, got) do
     raise ArgumentError, """
     cannot invoke compiled function because the given arguments do not match compiled arguments
 
@@ -382,7 +389,7 @@ defmodule Nx.Defn do
 
     Got:
 
-    #{inspect(Enum.reverse(acc))}
+    #{inspect(got)}
     """
   end
 
@@ -485,7 +492,8 @@ defmodule Nx.Defn do
   """
   def debug_expr_apply(fun, args, opts \\ []) when is_function(fun) and is_list(args) do
     opts = opts |> prepare_options() |> Keyword.put(:compiler, Nx.Defn.Debug)
-    {fun, params, _templates, flatten} = Nx.Defn.Compiler.to_lazy_params(fun, args)
+    {fun, params, templates, flatten} = Nx.Defn.Compiler.to_lazy_params(fun, args)
+    Nx.Dim.collect_dims!(templates)
     [res] = Nx.Defn.Compiler.__jit__(fun, params, [flatten], opts)
     res
   end

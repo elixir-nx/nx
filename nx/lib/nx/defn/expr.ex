@@ -279,7 +279,7 @@ defmodule Nx.Defn.Expr do
               Nx.as_type(expr, type)
           end
 
-        Nx.broadcast(typed_expr, shape, names: names)
+        Nx.broadcast(to_expr(typed_expr), %{last | shape: shape, names: names})
       end
 
     {result, vectorized_axes}
@@ -1759,28 +1759,32 @@ defmodule Nx.Defn.Expr do
   defp ensure_compatible(t, out) do
     t
     |> Nx.as_type(out.type)
-    |> Nx.broadcast(out.shape)
-    |> Map.replace!(:names, out.names)
+    |> Nx.broadcast(out)
   end
 
   # Rewrite commutative operations so the constant always come on the left
   defp commute(out, context, op, fun, s1, t1, t2) do
+    nil_names = List.duplicate(nil, tuple_size(out.shape))
+
     {a1, a2} =
       case t2 do
         %T{data: %Expr{op: ^op, args: [%T{data: %Expr{op: :constant, args: [s2]}}, t3]}} ->
           nullary_out = %{out | shape: {}, names: []}
 
           if s1 do
-            {constant(nullary_out, fun.(s1, s2)), t3 |> Nx.broadcast(out.shape)}
+            {constant(nullary_out, fun.(s1, s2)), t3 |> Nx.broadcast(out, names: nil_names)}
           else
-            {constant(nullary_out, s2), apply(Nx, op, [t1, t3]) |> Nx.broadcast(out.shape)}
+            {constant(nullary_out, s2),
+             apply(Nx, op, [t1, t3]) |> Nx.broadcast(out, names: nil_names)}
           end
 
         %T{} ->
           case t1 do
             %T{data: %Expr{op: ^op, args: [%T{data: %Expr{op: :constant, args: [s1]}}, t3]}} ->
               nullary_out = %{out | shape: {}, names: []}
-              {constant(nullary_out, s1), apply(Nx, op, [t2, t3]) |> Nx.broadcast(out.shape)}
+
+              {constant(nullary_out, s1),
+               apply(Nx, op, [t2, t3]) |> Nx.broadcast(out, names: nil_names)}
 
             %T{} ->
               {t1, t2}
@@ -2090,7 +2094,7 @@ defmodule Nx.Defn.Expr do
     brackets =
       shape
       |> Tuple.to_list()
-      |> Enum.map(&[?[, Integer.to_string(&1), ?]])
+      |> Enum.map(&[?[, to_string(&1), ?]])
 
     IO.iodata_to_binary([Nx.Type.to_string(type) | brackets])
   end

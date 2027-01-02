@@ -63,20 +63,29 @@ defmodule Nx.Defn.Evaluator do
   @impl true
   def __compile__(_key, vars, fun, opts) do
     hooks = Keyword.get(opts, :hooks, %{})
-
     gc? = Keyword.get(opts, :garbage_collect, false)
+
+    symbolic_params = Nx.Dim.symbolic_params(vars)
+
     {expr, output, cache, aliased_ids} = precompile(fun, vars, hooks)
 
     fn [params] ->
+      {params, bindings} =
+        case symbolic_params do
+          [] -> {params, nil}
+          _ -> Nx.Dim.bind_params(params, symbolic_params)
+        end
+
       state = %{
         params: params,
+        bindings: bindings,
         gc: gc?,
         hooks: hooks,
         aliased_ids: aliased_ids,
         held: %{}
       }
 
-      [expr |> composite_eval(state, [cache]) |> apply_output(output)]
+      [expr |> composite_eval(state, [cache]) |> apply_output(output, bindings)]
     end
   end
 
@@ -85,13 +94,30 @@ defmodule Nx.Defn.Evaluator do
     raise "sharding is not supported by Nx.Defn.Evaluator"
   end
 
-  defp apply_output({result, _cache}, output) do
+  defp apply_output({result, _cache}, output, bindings) do
     {result, []} =
       Composite.traverse(result, output, fn result, [out | acc] ->
+        out = Nx.Dim.resolve_tensor(out, bindings)
         {%{out | data: result.data, donatable?: false}, acc}
       end)
 
     result
+  end
+
+  defp resolve_composite(composite, nil), do: composite
+
+  defp resolve_composite(composite, bindings) do
+    Composite.traverse(composite, &Nx.Dim.resolve_tensor(&1, bindings))
+  end
+
+  defp resolve_op(_op, ans, args, nil), do: {ans, args}
+
+  defp resolve_op(:broadcast, ans, [tensor, shape, axes], bindings) do
+    {Nx.Dim.resolve_tensor(ans, bindings), [tensor, Nx.Dim.resolve_shape(shape, bindings), axes]}
+  end
+
+  defp resolve_op(_op, ans, args, bindings) do
+    {Nx.Dim.resolve_tensor(ans, bindings), args}
   end
 
   defp precompile(fun, vars, hooks) do
@@ -311,9 +337,11 @@ defmodule Nx.Defn.Evaluator do
     {%{Nx.devectorize(t) | donatable?: false}, caches}
   end
 
-  defp eval(%Nx.Tensor{data: %Expr{op: :constant, args: [constant]}} = ans, _state, caches) do
+  defp eval(%Nx.Tensor{data: %Expr{op: :constant, args: [constant]}} = ans, state, caches) do
     {backend, backend_options} = Nx.default_backend()
-    {backend.constant(ans, constant, backend_options), caches}
+
+    {backend.constant(Nx.Dim.resolve_tensor(ans, state.bindings), constant, backend_options),
+     caches}
   end
 
   defp eval(%Nx.Tensor{data: %Expr{op: op, id: id}} = ans, state, [cache | caches]) do
@@ -487,6 +515,8 @@ defmodule Nx.Defn.Evaluator do
         _ -> ans
       end
 
+    out = resolve_composite(out, state.bindings)
+
     callback = block_callback(in_args, expr, callback, state)
     {backend.block(struct, out, in_args, callback), caches}
   end
@@ -494,6 +524,7 @@ defmodule Nx.Defn.Evaluator do
   defp eval_apply(:runtime_call, [expr, fun, out_template, opts], _ans, state, caches) do
     {tensor_value, caches} = composite_eval(expr, state, caches)
     result = fun.(tensor_value, opts)
+    out_template = resolve_composite(out_template, state.bindings)
 
     if not Nx.compatible?(out_template, result) do
       raise "expected the runtime_call function to match the given output template"
@@ -514,6 +545,8 @@ defmodule Nx.Defn.Evaluator do
         {value, caches} = eval(arg, %{state | held: held}, caches)
         {value, {caches, hold(held, arg)}}
       end)
+
+    {ans, args} = resolve_op(op, ans, args, state.bindings)
 
     {mod, args} =
       cond do
