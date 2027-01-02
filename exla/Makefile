@@ -79,7 +79,7 @@ endif
 ifeq ($(UNAME_S), Darwin)
 	# Xcode 26.4+ errors on XLA headers specializing std::is_signed.
 	CFLAGS += -Wno-invalid-specialization
-	LDFLAGS += -flat_namespace -undefined dynamic_lookup -rpath @loader_path/xla_extension/lib
+	LDFLAGS += -flat_namespace -undefined dynamic_lookup -rpath @loader_path/xla_extension/lib -framework Accelerate
 else
 	# Use a relative RPATH, so at runtime libexla.so looks for libxla_extension.so
 	# in ./lib regardless of the absolute location. This way priv can be safely
