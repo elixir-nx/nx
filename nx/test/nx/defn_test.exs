@@ -621,39 +621,53 @@ defmodule Nx.DefnTest do
     test "collapsed broadcasts evaluate identically to eager broadcasts" do
       t = Nx.tensor([1, 2, 3])
 
-      assert broadcast_collapse1(t) == t |> Nx.broadcast({5, 3}) |> Nx.broadcast({7, 5, 3})
+      assert_equal(broadcast_collapse1(t), t |> Nx.broadcast({5, 3}) |> Nx.broadcast({7, 5, 3}))
 
-      assert broadcast_collapse2(t) ==
-               t |> Nx.broadcast({3, 5}, axes: [0]) |> Nx.broadcast({3, 5, 7}, axes: [0, 1])
+      assert_equal(
+        broadcast_collapse2(t),
+        t |> Nx.broadcast({3, 5}, axes: [0]) |> Nx.broadcast({3, 5, 7}, axes: [0, 1])
+      )
 
-      assert broadcast_collapse3(t) ==
-               t |> Nx.broadcast({3, 5}, axes: [0]) |> Nx.broadcast({3, 7, 5}, axes: [0, 2])
+      assert_equal(
+        broadcast_collapse3(t),
+        t |> Nx.broadcast({3, 5}, axes: [0]) |> Nx.broadcast({3, 7, 5}, axes: [0, 2])
+      )
 
-      assert broadcast_collapse4(t) ==
-               t |> Nx.broadcast({3, 5}, axes: [0]) |> Nx.broadcast({7, 3, 5}, axes: [1, 2])
+      assert_equal(
+        broadcast_collapse4(t),
+        t |> Nx.broadcast({3, 5}, axes: [0]) |> Nx.broadcast({7, 3, 5}, axes: [1, 2])
+      )
 
-      assert broadcast_collapse5(t) ==
-               t |> Nx.broadcast({5, 3}) |> Nx.broadcast({7, 5, 3, 9}, axes: [1, 2])
+      assert_equal(
+        broadcast_collapse5(t),
+        t |> Nx.broadcast({5, 3}) |> Nx.broadcast({7, 5, 3, 9}, axes: [1, 2])
+      )
 
-      assert broadcast_collapse6(t) ==
-               t
-               |> Nx.broadcast({5, 3, 7}, axes: [1])
-               |> Nx.broadcast({9, 5, 3, 7}, axes: [1, 2, 3])
+      assert_equal(
+        broadcast_collapse6(t),
+        t
+        |> Nx.broadcast({5, 3, 7}, axes: [1])
+        |> Nx.broadcast({9, 5, 3, 7}, axes: [1, 2, 3])
+      )
 
       t2 = Nx.iota({3, 7})
 
-      assert broadcast_collapse7(t2) ==
-               t2
-               |> Nx.broadcast({3, 5, 7}, axes: [0, 2])
-               |> Nx.broadcast({3, 9, 5, 7}, axes: [0, 2, 3])
+      assert_equal(
+        broadcast_collapse7(t2),
+        t2
+        |> Nx.broadcast({3, 5, 7}, axes: [0, 2])
+        |> Nx.broadcast({3, 9, 5, 7}, axes: [0, 2, 3])
+      )
 
       t3 = Nx.iota({1, 3})
 
-      assert broadcast_collapse8(t3) ==
-               t3 |> Nx.broadcast({5, 3}, axes: [0, 1]) |> Nx.broadcast({7, 5, 3}, axes: [1, 2])
+      assert_equal(
+        broadcast_collapse8(t3),
+        t3 |> Nx.broadcast({5, 3}, axes: [0, 1]) |> Nx.broadcast({7, 5, 3}, axes: [1, 2])
+      )
 
       s = Nx.tensor(42)
-      assert broadcast_collapse_scalar(s) == s |> Nx.broadcast({5}) |> Nx.broadcast({7, 5})
+      assert_equal(broadcast_collapse_scalar(s), s |> Nx.broadcast({5}) |> Nx.broadcast({7, 5}))
     end
 
     defn broadcast_collapse_grad(t, w) do
