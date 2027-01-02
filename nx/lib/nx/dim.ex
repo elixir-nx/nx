@@ -132,6 +132,210 @@ defmodule Nx.Dim do
     )
   end
 
+  @doc false
+  def symbolic_params(vars) do
+    vars
+    |> Nx.Defn.Composite.flatten_list()
+    |> Enum.flat_map(fn
+      %Nx.Tensor{data: %Nx.Defn.Expr{op: :parameter, args: [i]}, shape: shape} ->
+        if symbolic_shape?(shape), do: [{i, shape}], else: []
+
+      _ ->
+        []
+    end)
+  end
+
+  @doc false
+  def bind_params(params, symbolic_params) do
+    params_tuple = List.to_tuple(params)
+
+    {params_tuple, bindings} =
+      Enum.reduce(symbolic_params, {params_tuple, %{}}, fn {i, shape}, {tuple, bindings} ->
+        tensor = elem(tuple, i).()
+        bindings = bind_shape!(tensor.shape, shape, bindings, i + 1)
+        {put_elem(tuple, i, fn -> tensor end), bindings}
+      end)
+
+    {Tuple.to_list(params_tuple), bindings}
+  end
+
+  @doc false
+  def resolve_tensor(tensor, nil), do: tensor
+
+  def resolve_tensor(
+        %Nx.Tensor{shape: shape, vectorized_axes: vectorized_axes} = tensor,
+        bindings
+      ) do
+    vectorized_axes =
+      Enum.map(vectorized_axes, fn
+        {name, %__MODULE__{name: dim}} -> {name, resolve_dim!(dim, bindings)}
+        axis -> axis
+      end)
+
+    %{tensor | shape: resolve_shape(shape, bindings), vectorized_axes: vectorized_axes}
+  end
+
+  @doc false
+  def freeze_expr(expr) do
+    Nx.Defn.Composite.traverse(expr, %{}, &freeze_node(&1, &2))
+  end
+
+  defp freeze_node(%Nx.Tensor{data: %Nx.Defn.Expr{id: id}} = t, nodes) do
+    ref = %Nx.Tensor{
+      data: %Nx.Defn.Expr{id: id, op: :__dim_ref__, args: [], context: nil},
+      type: t.type,
+      shape: {},
+      names: []
+    }
+
+    case nodes do
+      %{^id => _} ->
+        {ref, nodes}
+
+      %{} ->
+        {frozen, nodes} = freeze_op(t, nodes)
+        {ref, Map.put(nodes, id, frozen)}
+    end
+  end
+
+  defp freeze_op(%Nx.Tensor{data: %Nx.Defn.Expr{op: op}} = t, nodes)
+       when op in [:constant, :parameter] do
+    {t, nodes}
+  end
+
+  defp freeze_op(
+         %Nx.Tensor{data: %Nx.Defn.Expr{op: :broadcast, args: [tensor, shape, axes]} = expr} = t,
+         nodes
+       ) do
+    {tensor_ref, nodes} = freeze_node(tensor, nodes)
+    {%{t | data: %{expr | args: [tensor_ref, shape, axes]}}, nodes}
+  end
+
+  defp freeze_op(%Nx.Tensor{data: %Nx.Defn.Expr{op: op} = expr} = t, nodes) do
+    {args, nodes} = Nx.Defn.Tree.apply_args(t, :all, nodes, &freeze_node(&1, &2))
+
+    if Enum.any?(args, &contains_dim?/1) do
+      raise ArgumentError,
+            "symbolic dimensions are not yet supported in op #{inspect(op)}"
+    end
+
+    {%{t | data: %{expr | args: args}}, nodes}
+  end
+
+  @doc false
+  def resolve_frozen_expr({roots, nodes}, bindings) do
+    {resolved, _cache} =
+      Nx.Defn.Composite.traverse(roots, %{}, fn %Nx.Tensor{data: %Nx.Defn.Expr{id: id}}, cache ->
+        thaw_node(id, nodes, bindings, cache)
+      end)
+
+    resolved
+  end
+
+  defp thaw_node(id, nodes, bindings, cache) do
+    case cache do
+      %{^id => resolved} ->
+        {resolved, cache}
+
+      %{} ->
+        {resolved, cache} = thaw_op(Map.fetch!(nodes, id), nodes, bindings, cache)
+        {resolved, Map.put(cache, id, resolved)}
+    end
+  end
+
+  defp thaw_op(%Nx.Tensor{data: %Nx.Defn.Expr{op: op}} = t, _nodes, bindings, cache)
+       when op in [:constant, :parameter] do
+    {resolve_tensor(t, bindings), cache}
+  end
+
+  defp thaw_op(
+         %Nx.Tensor{
+           data:
+             %Nx.Defn.Expr{
+               op: :broadcast,
+               args: [%Nx.Tensor{data: %Nx.Defn.Expr{id: cid}}, shape, axes]
+             } = expr
+         } = t,
+         nodes,
+         bindings,
+         cache
+       ) do
+    {tensor, cache} = thaw_node(cid, nodes, bindings, cache)
+    resolved_shape = resolve_shape(shape, bindings)
+    {%{resolve_tensor(t, bindings) | data: %{expr | args: [tensor, resolved_shape, axes]}}, cache}
+  end
+
+  defp thaw_op(%Nx.Tensor{data: %Nx.Defn.Expr{} = expr} = t, nodes, bindings, cache) do
+    {args, cache} =
+      Nx.Defn.Tree.apply_args(t, :all, cache, fn %Nx.Tensor{data: %Nx.Defn.Expr{id: cid}}, c ->
+        thaw_node(cid, nodes, bindings, c)
+      end)
+
+    {%{resolve_tensor(t, bindings) | data: %{expr | args: args}}, cache}
+  end
+
+  @doc false
+  def select_binding_params(symbolic_params, used_inputs, {_roots, nodes}, outputs) do
+    needed =
+      nodes
+      |> Map.values()
+      |> Enum.reduce(MapSet.new(), &collect_dim_names/2)
+      |> then(&Nx.Defn.Composite.reduce(outputs, &1, fn t, acc -> collect_dim_names(t, acc) end))
+
+    {selected, _covered} =
+      symbolic_params
+      |> Enum.sort_by(fn {i, _shape} -> not Map.has_key?(used_inputs, i) end)
+      |> Enum.reduce({[], MapSet.new()}, fn {_i, shape} = entry, {sel, cov} ->
+        names = collect_dim_names(shape, MapSet.new())
+
+        if Enum.any?(names, &(MapSet.member?(needed, &1) and not MapSet.member?(cov, &1))) do
+          {[entry | sel], MapSet.union(cov, names)}
+        else
+          {sel, cov}
+        end
+      end)
+
+    {Enum.reverse(selected), MapSet.to_list(needed)}
+  end
+
+  defp collect_dim_names(%__MODULE__{name: name}, acc), do: MapSet.put(acc, name)
+
+  defp collect_dim_names(
+         %Nx.Tensor{
+           shape: shape,
+           vectorized_axes: vec,
+           data: %Nx.Defn.Expr{op: :broadcast, args: [_t, bshape, _axes]}
+         },
+         acc
+       ) do
+    acc
+    |> then(&collect_dim_names(shape, &1))
+    |> then(&collect_dim_names(bshape, &1))
+    |> then(&Enum.reduce(vec, &1, fn {_k, v}, a -> collect_dim_names(v, a) end))
+  end
+
+  defp collect_dim_names(%Nx.Tensor{shape: shape, vectorized_axes: vec}, acc) do
+    acc = collect_dim_names(shape, acc)
+    Enum.reduce(vec, acc, fn {_k, v}, a -> collect_dim_names(v, a) end)
+  end
+
+  defp collect_dim_names(tuple, acc) when is_tuple(tuple) do
+    tuple |> Tuple.to_list() |> Enum.reduce(acc, &collect_dim_names/2)
+  end
+
+  defp collect_dim_names(_, acc), do: acc
+
+  defp contains_dim?(%__MODULE__{}), do: true
+
+  defp contains_dim?(%Nx.Tensor{shape: shape, vectorized_axes: vec}) do
+    symbolic_shape?(shape) or Enum.any?(vec, &contains_dim?(elem(&1, 1)))
+  end
+
+  defp contains_dim?(list) when is_list(list), do: Enum.any?(list, &contains_dim?/1)
+  defp contains_dim?(tuple) when is_tuple(tuple), do: tuple |> Tuple.to_list() |> contains_dim?()
+  defp contains_dim?(map) when is_map(map), do: map |> Map.values() |> contains_dim?()
+  defp contains_dim?(_), do: false
+
   defimpl String.Chars do
     def to_string(%Nx.Dim{name: name}), do: "<#{name}>"
   end

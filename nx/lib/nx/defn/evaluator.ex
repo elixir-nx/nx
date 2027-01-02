@@ -65,16 +65,7 @@ defmodule Nx.Defn.Evaluator do
     hooks = Keyword.get(opts, :hooks, %{})
     gc? = Keyword.get(opts, :garbage_collect, false)
 
-    symbolic_params =
-      vars
-      |> Composite.flatten_list()
-      |> Enum.flat_map(fn
-        %Nx.Tensor{data: %Expr{op: :parameter, args: [i]}, shape: shape} ->
-          if Nx.Dim.symbolic_shape?(shape), do: [{i, shape}], else: []
-
-        _ ->
-          []
-      end)
+    symbolic_params = Nx.Dim.symbolic_params(vars)
 
     {expr, output, cache, aliased_ids} = precompile(fun, vars, hooks)
 
@@ -82,7 +73,7 @@ defmodule Nx.Defn.Evaluator do
       {params, bindings} =
         case symbolic_params do
           [] -> {params, nil}
-          _ -> bind_params(params, symbolic_params)
+          _ -> Nx.Dim.bind_params(params, symbolic_params)
         end
 
       state = %{
@@ -106,55 +97,27 @@ defmodule Nx.Defn.Evaluator do
   defp apply_output({result, _cache}, output, bindings) do
     {result, []} =
       Composite.traverse(result, output, fn result, [out | acc] ->
-        out = resolve_tensor(out, bindings)
+        out = Nx.Dim.resolve_tensor(out, bindings)
         {%{out | data: result.data, donatable?: false}, acc}
       end)
 
     result
   end
 
-  defp bind_params(params, symbolic_params) do
-    params_tuple = List.to_tuple(params)
-
-    {params_tuple, bindings} =
-      Enum.reduce(symbolic_params, {params_tuple, %{}}, fn {i, shape}, {tuple, bindings} ->
-        tensor = elem(tuple, i).()
-        bindings = Nx.Dim.bind_shape!(tensor.shape, shape, bindings, i + 1)
-        {put_elem(tuple, i, fn -> tensor end), bindings}
-      end)
-
-    {Tuple.to_list(params_tuple), bindings}
-  end
-
-  defp resolve_tensor(tensor, nil), do: tensor
-
-  defp resolve_tensor(
-         %Nx.Tensor{shape: shape, vectorized_axes: vectorized_axes} = tensor,
-         bindings
-       ) do
-    vectorized_axes =
-      Enum.map(vectorized_axes, fn
-        {name, %Nx.Dim{name: dim}} -> {name, Nx.Dim.resolve_dim!(dim, bindings)}
-        axis -> axis
-      end)
-
-    %{tensor | shape: Nx.Dim.resolve_shape(shape, bindings), vectorized_axes: vectorized_axes}
-  end
-
   defp resolve_composite(composite, nil), do: composite
 
   defp resolve_composite(composite, bindings) do
-    Composite.traverse(composite, &resolve_tensor(&1, bindings))
+    Composite.traverse(composite, &Nx.Dim.resolve_tensor(&1, bindings))
   end
 
   defp resolve_op(_op, ans, args, nil), do: {ans, args}
 
   defp resolve_op(:broadcast, ans, [tensor, shape, axes], bindings) do
-    {resolve_tensor(ans, bindings), [tensor, Nx.Dim.resolve_shape(shape, bindings), axes]}
+    {Nx.Dim.resolve_tensor(ans, bindings), [tensor, Nx.Dim.resolve_shape(shape, bindings), axes]}
   end
 
   defp resolve_op(_op, ans, args, bindings) do
-    {resolve_tensor(ans, bindings), args}
+    {Nx.Dim.resolve_tensor(ans, bindings), args}
   end
 
   defp precompile(fun, vars, hooks) do
@@ -373,7 +336,9 @@ defmodule Nx.Defn.Evaluator do
 
   defp eval(%Nx.Tensor{data: %Expr{op: :constant, args: [constant]}} = ans, state, caches) do
     {backend, backend_options} = Nx.default_backend()
-    {backend.constant(resolve_tensor(ans, state.bindings), constant, backend_options), caches}
+
+    {backend.constant(Nx.Dim.resolve_tensor(ans, state.bindings), constant, backend_options),
+     caches}
   end
 
   defp eval(%Nx.Tensor{data: %Expr{op: op, id: id}} = ans, state, [cache | caches]) do

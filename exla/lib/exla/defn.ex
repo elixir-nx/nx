@@ -53,52 +53,88 @@ defmodule EXLA.Defn do
   def __compile__(key, vars, fun, options) do
     {run_options, compile_options} = Keyword.pop(options, :run_options, [])
     debug? = Keyword.get(compile_options, :debug, false)
-
     callback = &to_computation(&1, &2, &3, &4, &5, compile_options)
 
-    {executable, {used_inputs, outputs, outfeed, _input_typespecs?}} =
-      compile(key, vars, fun, compile_options, 0, [], callback)
+    case Nx.Dim.symbolic_params(vars) do
+      [] ->
+        {executable, {used_inputs, outputs, outfeed, _input_typespecs?}} =
+          compile(key, vars, fun, compile_options, 0, [], callback)
 
-    executable = bind_device(executable, compile_options)
+        executable = bind_device(executable, compile_options)
 
-    case compile_options[:module_compilation] do
-      :to_mlir ->
-        throw({:mlir_module, executable.ref, MapSet.new(Map.keys(used_inputs)), outputs})
+        case compile_options[:module_compilation] do
+          :to_mlir ->
+            throw({:mlir_module, executable.ref, MapSet.new(Map.keys(used_inputs)), outputs})
 
-      :to_executable ->
-        throw({:executable, executable})
+          :to_executable ->
+            throw({:executable, executable})
 
-      _ ->
-        :ok
-    end
+          _ ->
+            :ok
+        end
 
-    fn [args] ->
-      {time, lock} =
-        :timer.tc(fn ->
-          EXLA.Defn.Lock.lock(run_key(executable))
-        end)
-
-      debug? && Logger.debug("EXLA device #{executable.device_id} lock in #{us_to_ms(time)}ms")
-
-      {time, res} =
-        :timer.tc(fn ->
-          maybe_outfeed(
-            lock,
+        fn [args] ->
+          run_compiled(
             executable,
             args,
             used_inputs,
             outputs,
             outfeed,
             run_options,
+            debug?,
             !!options[:mesh]
           )
-        end)
+        end
 
-      debug? &&
-        Logger.debug("EXLA execution on device #{executable.device_id} in #{us_to_ms(time)}ms")
-
-      res
+      symbolic_params ->
+        compile_symbolic(
+          key,
+          vars,
+          fun,
+          symbolic_params,
+          compile_options,
+          run_options,
+          debug?,
+          callback
+        )
     end
+  end
+
+  defp run_compiled(
+         executable,
+         args,
+         used_inputs,
+         outputs,
+         outfeed,
+         run_options,
+         debug?,
+         is_sharded?
+       ) do
+    {time, lock} =
+      :timer.tc(fn ->
+        EXLA.Defn.Lock.lock(run_key(executable))
+      end)
+
+    debug? && Logger.debug("EXLA device #{executable.device_id} lock in #{us_to_ms(time)}ms")
+
+    {time, res} =
+      :timer.tc(fn ->
+        maybe_outfeed(
+          lock,
+          executable,
+          args,
+          used_inputs,
+          outputs,
+          outfeed,
+          run_options,
+          is_sharded?
+        )
+      end)
+
+    debug? &&
+      Logger.debug("EXLA execution on device #{executable.device_id} in #{us_to_ms(time)}ms")
+
+    res
   end
 
   defp to_computation(
@@ -283,25 +319,7 @@ defmodule EXLA.Defn do
             "input sharding configuration provided but no device mesh was provided"
     end
 
-    {args_key, {reverse_args_identifiers, donated_leaf_set, _idx}} =
-      Enum.map_reduce(vars, {[], MapSet.new(), 0}, fn var, acc ->
-        Nx.Defn.Composite.traverse(var, acc, fn
-          %T{vectorized_axes: vectorized_axes} = t, {acc, acc_donatable, idx} ->
-            %T{type: type, shape: shape, names: names} = Nx.devectorize(t)
-            identifier = {type, shape, names}
-            # Include donatable so donation sets miss the cache for non-donating ones.
-            cache_key = {type, shape, names, vectorized_axes, t.donatable?}
-
-            acc_donatable =
-              if t.donatable? do
-                MapSet.put(acc_donatable, idx)
-              else
-                acc_donatable
-              end
-
-            {cache_key, {[identifier | acc], acc_donatable, idx + 1}}
-        end)
-      end)
+    {args_key, {reverse_args_identifiers, donated_leaf_set, _idx}} = extract_args_key(vars)
 
     if MapSet.size(donated_leaf_set) > 0 and mesh != nil do
       raise ArgumentError,
@@ -317,41 +335,20 @@ defmodule EXLA.Defn do
     }
 
     EXLA.Defn.Disk.cache(cache, client, disk_key, debug?, fn ->
-      {{expr_cache_fun, comp_cache_fun}, options} =
-        if cache do
-          Keyword.pop(options, EXLA, {&EXLA.Defn.LockedCache.run/2, &EXLA.Defn.LockedCache.run/2})
-        else
-          cache_fun = fn _key, fun -> fun.() end
-          {{cache_fun, cache_fun}, Keyword.delete(options, EXLA)}
-        end
+      {{expr_cache_fun, comp_cache_fun}, options} = pop_cache_funs(cache, options)
 
       {eval_time, {expr, {ref, outputs, {used_inputs, defined_io_calls}}}} =
-        :timer.tc(fn ->
-          expr_cache_fun.({key, args_key, lazy_transfers}, fn ->
-            expr = fun.(vars)
-
-            inputs_and_io_calls =
-              Outfeed.used_inputs_and_io_calls(expr, used_inputs, lazy_transfers)
-
-            # A parameter returned as is keeps the donatable mark of the
-            # argument behind it. The caller owns whatever comes back and has
-            # not asked to donate it again, so results are never donatable.
-            outputs =
-              expr
-              |> Nx.to_template()
-              |> Nx.Defn.Composite.traverse(&%{&1 | donatable?: false})
-
-            {expr, {make_ref(), outputs, inputs_and_io_calls}}
-          end)
-        end)
-
-      if debug? do
-        hit_or_miss = if expr, do: "miss", else: "hit"
-
-        Logger.debug(
-          "EXLA defn evaluation #{inspect(key)} cache #{hit_or_miss} in #{us_to_ms(eval_time)}ms"
+        evaluate_expr(
+          expr_cache_fun,
+          {key, args_key, lazy_transfers},
+          key,
+          vars,
+          fun,
+          used_inputs,
+          lazy_transfers,
+          debug?,
+          false
         )
-      end
 
       outfeed = Outfeed.new(hooks, defined_io_calls)
 
@@ -362,123 +359,350 @@ defmodule EXLA.Defn do
       {comp_time, {evaled, {xla_time, executable, inputs_and_typespecs, outfeed}}} =
         :timer.tc(fn ->
           comp_cache_fun.(comp_key, fn ->
-            {reverse_inputs_and_typespecs, reverse_infeeds} =
-              reverse_args_identifiers
-              |> Enum.reverse()
-              |> EXLA.Defn.Buffers.split_by_value(used_inputs, fn
-                {type, shape, _names}, i, nil -> {i, Typespec.tensor(type, shape)}
-                {type, shape, _names}, i, depth -> {i, depth, Typespec.tensor(type, shape)}
-              end)
-
-            inputs_and_typespecs = Enum.reverse(reverse_inputs_and_typespecs)
-
-            out_typespecs =
-              [outputs]
-              |> Nx.Defn.Composite.flatten_list()
-              |> Enum.map(fn t ->
-                t
-                |> Nx.devectorize()
-                |> then(&Typespec.tensor(&1.type, &1.shape))
-              end)
-
             expr = expr || fun.(vars)
-            expr = Nx.Defn.Composite.traverse(expr, &Nx.devectorize/1)
-            callback_pid_typespec = EXLA.Executable.callback_server_pid_typespec()
 
-            user_args_with_leaf_index =
-              for {i, typespec} <- inputs_and_typespecs, i >= used_buffers, do: {i, typespec}
-
-            comp_typespecs = Enum.map(user_args_with_leaf_index, fn {_, ts} -> ts end)
-            comp_typespecs = [callback_pid_typespec | comp_typespecs]
-
-            alias_pairs =
-              compute_alias_pairs!(donated_leaf_set, user_args_with_leaf_index, out_typespecs)
-
-            EXLA.MLIR.Module.new(comp_typespecs, out_typespecs, fn builder ->
-              # Add device mesh to module if provided
-              if mesh do
-                EXLA.MLIR.Module.add_mesh(builder.module, mesh)
-
-                # Apply sharding annotations to function arguments if provided
-                Enum.with_index(input_shardings, fn sharding, arg_index ->
-                  Function.set_arg_sharding(builder, arg_index + 1, {mesh, sharding})
-                end)
-              end
-
-              for {arg_index, output_index} <- alias_pairs do
-                Function.set_arg_aliasing(builder, arg_index, output_index)
-              end
-
-              # Only create the token when it will actually be used, that is:
-              # streaming (infeed/outfeed) or lazy transfers
-
-              outfeed =
-                if reverse_infeeds != [] do
-                  outfeed
-                  |> Outfeed.with_token(Value.create_token(builder))
-                  |> Outfeed.add_infeeds(builder, reverse_infeeds)
-                else
-                  outfeed
-                end
-
-              outfeed = to_computation.(builder, expr, inputs_and_typespecs, outfeed, client)
-
-              # Compute num_partitions from mesh and enable SPMD if mesh is provided
-              options =
-                if mesh do
-                  num_partitions = Tuple.product(mesh.shape)
-
-                  options
-                  |> Keyword.put(:num_partitions, num_partitions)
-                  |> Keyword.put(:use_spmd, true)
-                else
-                  options
-                end
-
-              {xla_time, executable} =
-                :timer.tc(fn ->
-                  EXLA.MLIR.Module.compile(
-                    builder.module,
-                    client,
-                    comp_typespecs,
-                    builder.return_typespecs,
-                    options
-                  )
-                end)
-
-              {:ok, {xla_time, executable, inputs_and_typespecs, %{outfeed | infeeds: []}}}
-            end)
+            compile_mlir_executable(
+              expr,
+              reverse_args_identifiers,
+              used_inputs,
+              used_buffers,
+              outputs,
+              donated_leaf_set,
+              outfeed,
+              mesh,
+              input_shardings,
+              client,
+              options,
+              to_computation
+            )
           end)
         end)
 
-      cond do
-        not debug? ->
-          :ok
-
-        evaled ->
-          Logger.debug(
-            "EXLA compilation #{inspect(key)} cache miss in #{us_to_ms(comp_time)}ms (#{us_to_ms(xla_time)}ms in XLA)"
-          )
-
-        true ->
-          Logger.debug("EXLA compilation #{inspect(key)} cache hit in #{us_to_ms(comp_time)}ms")
-      end
-
-      if expr || evaled do
-        measurements = %{
-          eval_time: eval_time,
-          compile_time: comp_time,
-          total_time: eval_time + comp_time
-        }
-
-        :telemetry.execute([:exla, :compilation], measurements, %{key: key})
-      end
+      log_and_emit_compilation(
+        key,
+        eval_time,
+        comp_time,
+        xla_time,
+        expr || evaled,
+        evaled,
+        debug?
+      )
 
       if evaled && cache, do: check_recompilation(key, args_key, outputs)
 
       outfeed = Outfeed.with_user_io_calls(outfeed, hooks)
 
       {executable, {used_inputs, outputs, outfeed, inputs_and_typespecs}}
+    end)
+  end
+
+  defp compile_symbolic(
+         key,
+         vars,
+         fun,
+         symbolic_params,
+         compile_options,
+         run_options,
+         debug?,
+         to_computation
+       ) do
+    if compile_options[:module_compilation] do
+      raise ArgumentError, "module_compilation is not supported with symbolic dimensions"
+    end
+
+    if compile_options[:mesh] do
+      raise ArgumentError, "sharding is not supported with symbolic dimensions"
+    end
+
+    if Keyword.get(compile_options, :input_shardings, []) != [] do
+      raise ArgumentError,
+            "input sharding configuration provided but no device mesh was provided"
+    end
+
+    {cache, options} = Keyword.pop(compile_options, :cache, true)
+
+    if is_binary(cache) do
+      raise ArgumentError, "disk cache is not supported with symbolic dimensions"
+    end
+
+    {hooks, options} = Keyword.pop(options, :hooks, %{})
+    {_debug?, options} = Keyword.pop(options, :debug, false)
+    {lazy_transfers, options} = Keyword.pop(options, :lazy_transfers, :opt_in)
+    {client_name, options} = Keyword.pop_lazy(options, :client, &EXLA.Client.default_name/0)
+    client = EXLA.Client.fetch!(client_name)
+
+    {args_key, {reverse_args_identifiers, donated_leaf_set, _idx}} = extract_args_key(vars)
+    {{expr_cache_fun, comp_cache_fun}, options} = pop_cache_funs(cache, options)
+
+    {eval_time, {_miss, {ref, frozen_expr, outputs, {used_inputs, defined_io_calls}}}} =
+      evaluate_expr(
+        expr_cache_fun,
+        {:symbolic, key, args_key, lazy_transfers},
+        key,
+        vars,
+        fun,
+        [],
+        lazy_transfers,
+        debug?,
+        true
+      )
+
+    {binding_params, needed_dims} =
+      Nx.Dim.select_binding_params(symbolic_params, used_inputs, frozen_expr, outputs)
+
+    outfeed_base = Outfeed.new(hooks, defined_io_calls)
+    device_opts = device_agnostic(options, client, nil)
+    args_identifiers = Enum.reverse(reverse_args_identifiers)
+
+    fn [args] ->
+      {args, bindings} = Nx.Dim.bind_params(args, binding_params)
+      cache_bindings = Map.take(bindings, needed_dims)
+
+      comp_key =
+        {ref, cache_bindings, client.name, outfeed_base.used_io_call_names, lazy_transfers,
+         device_opts}
+
+      {comp_time, {evaled, {xla_time, executable, concrete_outputs, outfeed}}} =
+        :timer.tc(fn ->
+          comp_cache_fun.(comp_key, fn ->
+            resolved_reverse_args =
+              args_identifiers
+              |> Enum.with_index(fn {type, shape, names}, idx ->
+                if Map.has_key?(used_inputs, idx),
+                  do: {type, Nx.Dim.resolve_shape(shape, cache_bindings), names},
+                  else: {type, shape, names}
+              end)
+              |> Enum.reverse()
+
+            concrete_outputs =
+              Nx.Defn.Composite.traverse(outputs, &Nx.Dim.resolve_tensor(&1, cache_bindings))
+
+            concrete_expr = Nx.Dim.resolve_frozen_expr(frozen_expr, cache_bindings)
+
+            {:ok, {xla_time, executable, _inputs_and_typespecs, outfeed}} =
+              compile_mlir_executable(
+                concrete_expr,
+                resolved_reverse_args,
+                used_inputs,
+                0,
+                concrete_outputs,
+                donated_leaf_set,
+                outfeed_base,
+                nil,
+                [],
+                client,
+                options,
+                to_computation
+              )
+
+            {:ok, {xla_time, executable, concrete_outputs, outfeed}}
+          end)
+        end)
+
+      log_and_emit_compilation(key, eval_time, comp_time, xla_time, evaled, evaled, debug?)
+
+      executable = bind_device(executable, compile_options)
+      outfeed = Outfeed.with_user_io_calls(outfeed, hooks)
+
+      run_compiled(
+        executable,
+        args,
+        used_inputs,
+        concrete_outputs,
+        outfeed,
+        run_options,
+        debug?,
+        false
+      )
+    end
+  end
+
+  defp log_and_emit_compilation(key, eval_time, comp_time, xla_time, emit?, evaled, debug?) do
+    if debug? do
+      if evaled do
+        Logger.debug(
+          "EXLA compilation #{inspect(key)} cache miss in #{us_to_ms(comp_time)}ms (#{us_to_ms(xla_time)}ms in XLA)"
+        )
+      else
+        Logger.debug("EXLA compilation #{inspect(key)} cache hit in #{us_to_ms(comp_time)}ms")
+      end
+    end
+
+    if emit? do
+      measurements = %{
+        eval_time: eval_time,
+        compile_time: comp_time,
+        total_time: eval_time + comp_time
+      }
+
+      :telemetry.execute([:exla, :compilation], measurements, %{key: key})
+    end
+  end
+
+  defp extract_args_key(vars) do
+    Enum.map_reduce(vars, {[], MapSet.new(), 0}, fn var, acc ->
+      Nx.Defn.Composite.traverse(var, acc, fn
+        %T{vectorized_axes: vectorized_axes} = t, {acc, acc_donatable, idx} ->
+          %T{type: type, shape: shape, names: names} = Nx.devectorize(t)
+          identifier = {type, shape, names}
+          # Include donatable so donation sets miss the cache for non-donating ones.
+          cache_key = {type, shape, names, vectorized_axes, t.donatable?}
+
+          acc_donatable =
+            if t.donatable?, do: MapSet.put(acc_donatable, idx), else: acc_donatable
+
+          {cache_key, {[identifier | acc], acc_donatable, idx + 1}}
+      end)
+    end)
+  end
+
+  defp pop_cache_funs(cache, options) when cache not in [false, nil] do
+    Keyword.pop(options, EXLA, {&EXLA.Defn.LockedCache.run/2, &EXLA.Defn.LockedCache.run/2})
+  end
+
+  defp pop_cache_funs(_cache, options) do
+    cache_fun = fn _key, fun -> fun.() end
+    {{cache_fun, cache_fun}, Keyword.delete(options, EXLA)}
+  end
+
+  defp evaluate_expr(
+         expr_cache_fun,
+         cache_key,
+         key,
+         vars,
+         fun,
+         used_inputs,
+         lazy_transfers,
+         debug?,
+         freeze?
+       ) do
+    {eval_time, {miss, _} = result} =
+      :timer.tc(fn ->
+        expr_cache_fun.(cache_key, fn ->
+          expr = fun.(vars)
+
+          inputs_and_io_calls =
+            Outfeed.used_inputs_and_io_calls(expr, used_inputs, lazy_transfers)
+
+          # A parameter returned as is keeps the donatable mark of the
+          # argument behind it. The caller owns whatever comes back and has
+          # not asked to donate it again, so results are never donatable.
+          outputs =
+            expr
+            |> Nx.to_template()
+            |> Nx.Defn.Composite.traverse(&%{&1 | donatable?: false})
+
+          if freeze? do
+            {:ok, {make_ref(), Nx.Dim.freeze_expr(expr), outputs, inputs_and_io_calls}}
+          else
+            {expr, {make_ref(), outputs, inputs_and_io_calls}}
+          end
+        end)
+      end)
+
+    if debug? do
+      hit_or_miss = if miss, do: "miss", else: "hit"
+
+      Logger.debug(
+        "EXLA defn evaluation #{inspect(key)} cache #{hit_or_miss} in #{us_to_ms(eval_time)}ms"
+      )
+    end
+
+    {eval_time, result}
+  end
+
+  defp compile_mlir_executable(
+         expr,
+         reverse_args_identifiers,
+         used_inputs,
+         used_buffers,
+         outputs,
+         donated_leaf_set,
+         outfeed,
+         mesh,
+         input_shardings,
+         client,
+         options,
+         to_computation
+       ) do
+    {reverse_inputs_and_typespecs, reverse_infeeds} =
+      reverse_args_identifiers
+      |> Enum.reverse()
+      |> EXLA.Defn.Buffers.split_by_value(used_inputs, fn
+        {type, shape, _names}, i, nil -> {i, Typespec.tensor(type, shape)}
+        {type, shape, _names}, i, depth -> {i, depth, Typespec.tensor(type, shape)}
+      end)
+
+    inputs_and_typespecs = Enum.reverse(reverse_inputs_and_typespecs)
+
+    out_typespecs =
+      [outputs]
+      |> Nx.Defn.Composite.flatten_list()
+      |> Enum.map(fn t ->
+        t
+        |> Nx.devectorize()
+        |> then(&Typespec.tensor(&1.type, &1.shape))
+      end)
+
+    expr = Nx.Defn.Composite.traverse(expr, &Nx.devectorize/1)
+    callback_pid_typespec = EXLA.Executable.callback_server_pid_typespec()
+
+    user_args_with_leaf_index =
+      for {i, typespec} <- inputs_and_typespecs, i >= used_buffers, do: {i, typespec}
+
+    comp_typespecs = Enum.map(user_args_with_leaf_index, fn {_, ts} -> ts end)
+    comp_typespecs = [callback_pid_typespec | comp_typespecs]
+
+    alias_pairs =
+      compute_alias_pairs!(donated_leaf_set, user_args_with_leaf_index, out_typespecs)
+
+    EXLA.MLIR.Module.new(comp_typespecs, out_typespecs, fn builder ->
+      if mesh do
+        EXLA.MLIR.Module.add_mesh(builder.module, mesh)
+
+        Enum.with_index(input_shardings, fn sharding, arg_index ->
+          Function.set_arg_sharding(builder, arg_index + 1, {mesh, sharding})
+        end)
+      end
+
+      for {arg_index, output_index} <- alias_pairs do
+        Function.set_arg_aliasing(builder, arg_index, output_index)
+      end
+
+      outfeed =
+        if reverse_infeeds != [] do
+          outfeed
+          |> Outfeed.with_token(Value.create_token(builder))
+          |> Outfeed.add_infeeds(builder, reverse_infeeds)
+        else
+          outfeed
+        end
+
+      outfeed = to_computation.(builder, expr, inputs_and_typespecs, outfeed, client)
+
+      options =
+        if mesh do
+          num_partitions = Tuple.product(mesh.shape)
+
+          options
+          |> Keyword.put(:num_partitions, num_partitions)
+          |> Keyword.put(:use_spmd, true)
+        else
+          options
+        end
+
+      {xla_time, executable} =
+        :timer.tc(fn ->
+          EXLA.MLIR.Module.compile(
+            builder.module,
+            client,
+            comp_typespecs,
+            builder.return_typespecs,
+            options
+          )
+        end)
+
+      {:ok, {xla_time, executable, inputs_and_typespecs, %{outfeed | infeeds: []}}}
     end)
   end
 

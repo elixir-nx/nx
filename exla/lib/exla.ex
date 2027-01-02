@@ -497,12 +497,16 @@ defmodule EXLA do
   end
 
   defp cached_check do
-    expr_cache_fun = fn key, _callback ->
-      if res = EXLA.Defn.LockedCache.get(key) do
-        {nil, res}
-      else
-        throw({:cached?, false})
-      end
+    expr_cache_fun = fn
+      {:symbolic, _, _, _} = key, _callback ->
+        throw({:cached?, EXLA.Defn.LockedCache.get(key) != nil})
+
+      key, _callback ->
+        if res = EXLA.Defn.LockedCache.get(key) do
+          {nil, res}
+        else
+          throw({:cached?, false})
+        end
     end
 
     comp_cache_fun = fn key, _callback ->
