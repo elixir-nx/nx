@@ -1291,13 +1291,11 @@ defmodule Nx.Defn.Expr do
   def broadcast(out, tensor, shape, axes) do
     tensor = to_expr(tensor)
 
-    with %T{data: %Expr{op: :broadcast, args: [inner_tensor, inner_shape, inner_axes]}} <- tensor,
-         true <-
-           (contiguous?(inner_axes, 0) and contiguous?(axes, 0)) or
-             (contiguous_last?(inner_axes, inner_shape, inner_tensor) and
-                contiguous_last?(axes, shape, tensor)) do
-      expr(out, tensor.data.context, :broadcast, [inner_tensor, shape, inner_axes])
-    else
+    case tensor do
+      %T{data: %Expr{op: :broadcast, args: [inner_tensor, _inner_shape, inner_axes]}} ->
+        composed_axes = Enum.map(inner_axes, &Enum.at(axes, &1))
+        expr(out, inner_tensor.data.context, :broadcast, [inner_tensor, shape, composed_axes])
+
       _ ->
         if c = maybe_constant(tensor) do
           constant(out, c)
@@ -1306,13 +1304,6 @@ defmodule Nx.Defn.Expr do
         end
     end
   end
-
-  defp contiguous_last?(axes, out_shape, in_shape),
-    do: contiguous?(axes, Nx.rank(out_shape) - Nx.rank(in_shape))
-
-  defp contiguous?([], _), do: true
-  defp contiguous?([i | rest], i), do: contiguous?(rest, i + 1)
-  defp contiguous?(_, _), do: false
 
   @impl true
   def dot(out, t1, c1, b1, t2, c2, b2) do

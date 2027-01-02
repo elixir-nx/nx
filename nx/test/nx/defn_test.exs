@@ -529,27 +529,144 @@ defmodule Nx.DefnTest do
         t |> Nx.broadcast({3, 5, 7}, axes: [0, 2]) |> Nx.broadcast({3, 9, 5, 7}, axes: [0, 2, 3])
     )
 
+    defn(broadcast_collapse8(t),
+      do: t |> Nx.broadcast({5, 3}, axes: [0, 1]) |> Nx.broadcast({7, 5, 3}, axes: [1, 2])
+    )
+
+    defn(broadcast_collapse_scalar(t), do: t |> Nx.broadcast({5}) |> Nx.broadcast({7, 5}))
+
+    defn(broadcast_collapse_with_stop_grad(t),
+      do: t |> Nx.broadcast({5, 3}) |> stop_grad() |> Nx.broadcast({7, 5, 3})
+    )
+
     test "collapses" do
-      assert %T{data: %Expr{op: :broadcast, args: [_, {7, 5, 3}, [1]]}, shape: {7, 5, 3}} =
-               broadcast_collapse1(Nx.tensor([1, 2, 3]))
+      assert %T{
+               data: %Expr{
+                 op: :broadcast,
+                 args: [%T{data: %Expr{op: :parameter}}, {7, 5, 3}, [2]]
+               },
+               shape: {7, 5, 3}
+             } = broadcast_collapse1(Nx.tensor([1, 2, 3]))
 
-      assert %T{data: %Expr{op: :broadcast, args: [_, {3, 5, 7}, [0]]}, shape: {3, 5, 7}} =
-               broadcast_collapse2(Nx.tensor([1, 2, 3]))
+      assert %T{
+               data: %Expr{
+                 op: :broadcast,
+                 args: [%T{data: %Expr{op: :parameter}}, {3, 5, 7}, [0]]
+               },
+               shape: {3, 5, 7}
+             } = broadcast_collapse2(Nx.tensor([1, 2, 3]))
 
-      assert %T{data: %Expr{op: :broadcast, args: [_, {3, 7, 5}, [0, 2]]}} =
-               broadcast_collapse3(Nx.tensor([1, 2, 3]))
+      assert %T{
+               data: %Expr{
+                 op: :broadcast,
+                 args: [%T{data: %Expr{op: :parameter}}, {3, 7, 5}, [0]]
+               },
+               shape: {3, 7, 5}
+             } = broadcast_collapse3(Nx.tensor([1, 2, 3]))
 
-      assert %T{data: %Expr{op: :broadcast, args: [_, {7, 3, 5}, [1, 2]]}} =
-               broadcast_collapse4(Nx.tensor([1, 2, 3]))
+      assert %T{
+               data: %Expr{
+                 op: :broadcast,
+                 args: [%T{data: %Expr{op: :parameter}}, {7, 3, 5}, [1]]
+               },
+               shape: {7, 3, 5}
+             } = broadcast_collapse4(Nx.tensor([1, 2, 3]))
 
-      assert %T{data: %Expr{op: :broadcast, args: [_, {7, 5, 3, 9}, [1, 2]]}} =
-               broadcast_collapse5(Nx.tensor([1, 2, 3]))
+      assert %T{
+               data: %Expr{
+                 op: :broadcast,
+                 args: [%T{data: %Expr{op: :parameter}}, {7, 5, 3, 9}, [2]]
+               },
+               shape: {7, 5, 3, 9}
+             } = broadcast_collapse5(Nx.tensor([1, 2, 3]))
 
-      assert %T{data: %Expr{op: :broadcast, args: [_, {9, 5, 3, 7}, [1, 2, 3]]}} =
-               broadcast_collapse6(Nx.tensor([1, 2, 3]))
+      assert %T{
+               data: %Expr{
+                 op: :broadcast,
+                 args: [%T{data: %Expr{op: :parameter}}, {9, 5, 3, 7}, [2]]
+               },
+               shape: {9, 5, 3, 7}
+             } = broadcast_collapse6(Nx.tensor([1, 2, 3]))
 
-      assert %T{data: %Expr{op: :broadcast, args: [_, {3, 9, 5, 7}, [0, 2, 3]]}} =
-               broadcast_collapse7(Nx.iota({3, 7}))
+      assert %T{
+               data: %Expr{
+                 op: :broadcast,
+                 args: [%T{data: %Expr{op: :parameter}}, {3, 9, 5, 7}, [0, 3]]
+               },
+               shape: {3, 9, 5, 7}
+             } = broadcast_collapse7(Nx.iota({3, 7}))
+
+      assert %T{
+               data: %Expr{
+                 op: :broadcast,
+                 args: [%T{data: %Expr{op: :parameter}}, {7, 5, 3}, [1, 2]]
+               },
+               shape: {7, 5, 3}
+             } = broadcast_collapse8(Nx.iota({1, 3}))
+
+      assert %T{
+               data: %Expr{op: :broadcast, args: [%T{data: %Expr{op: :parameter}}, {7, 5}, []]},
+               shape: {7, 5}
+             } = broadcast_collapse_scalar(Nx.tensor(42))
+
+      assert %T{
+               data: %Expr{
+                 op: :broadcast,
+                 args: [%T{data: %Expr{op: :metadata}}, {7, 5, 3}, [1, 2]]
+               }
+             } = broadcast_collapse_with_stop_grad(Nx.tensor([1, 2, 3]))
+    end
+
+    @tag compiler: Evaluator
+    test "collapsed broadcasts evaluate identically to eager broadcasts" do
+      t = Nx.tensor([1, 2, 3])
+
+      assert broadcast_collapse1(t) == t |> Nx.broadcast({5, 3}) |> Nx.broadcast({7, 5, 3})
+
+      assert broadcast_collapse2(t) ==
+               t |> Nx.broadcast({3, 5}, axes: [0]) |> Nx.broadcast({3, 5, 7}, axes: [0, 1])
+
+      assert broadcast_collapse3(t) ==
+               t |> Nx.broadcast({3, 5}, axes: [0]) |> Nx.broadcast({3, 7, 5}, axes: [0, 2])
+
+      assert broadcast_collapse4(t) ==
+               t |> Nx.broadcast({3, 5}, axes: [0]) |> Nx.broadcast({7, 3, 5}, axes: [1, 2])
+
+      assert broadcast_collapse5(t) ==
+               t |> Nx.broadcast({5, 3}) |> Nx.broadcast({7, 5, 3, 9}, axes: [1, 2])
+
+      assert broadcast_collapse6(t) ==
+               t
+               |> Nx.broadcast({5, 3, 7}, axes: [1])
+               |> Nx.broadcast({9, 5, 3, 7}, axes: [1, 2, 3])
+
+      t2 = Nx.iota({3, 7})
+
+      assert broadcast_collapse7(t2) ==
+               t2
+               |> Nx.broadcast({3, 5, 7}, axes: [0, 2])
+               |> Nx.broadcast({3, 9, 5, 7}, axes: [0, 2, 3])
+
+      t3 = Nx.iota({1, 3})
+
+      assert broadcast_collapse8(t3) ==
+               t3 |> Nx.broadcast({5, 3}, axes: [0, 1]) |> Nx.broadcast({7, 5, 3}, axes: [1, 2])
+
+      s = Nx.tensor(42)
+      assert broadcast_collapse_scalar(s) == s |> Nx.broadcast({5}) |> Nx.broadcast({7, 5})
+    end
+
+    defn broadcast_collapse_grad(t, w) do
+      grad(t, fn x ->
+        x |> Nx.broadcast({5, 3}) |> Nx.broadcast({7, 5, 3}) |> Nx.multiply(w) |> Nx.sum()
+      end)
+    end
+
+    @tag compiler: Evaluator
+    test "collapsed broadcast preserves gradient" do
+      t = Nx.tensor([1.0, 2.0, 3.0])
+      w = Nx.iota({7, 5, 3}, type: :f32)
+      assert_all_close(broadcast_collapse_grad(t, w), Nx.sum(w, axes: [0, 1]))
     end
   end
 
